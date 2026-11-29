@@ -6,19 +6,22 @@ Load package.jam ;
 
 # Posix-Configure-Api
 #
-# Sets TARGET_OSAPI to posix when not already set.
-# Returns posix. Does not use the Package interface.
+# Detects the POSIX API by compiling a small program that includes unistd.h.
+# On success sets TARGET_OSAPI to posix and returns posix.
+# Does not use the Package interface.
 
 rule Posix-Configure-Api
 {
-    if ! $(TARGET_OSAPI)
+    local is_posix = [ CheckBuildC++ "#include <unistd.h>"
+                                     "int main() { return getpid(); }" ] ;
+
+    if $(is_posix)
     {
         TARGET_OSAPI = posix ;
         EchoOption TARGET_OSAPI : "Target OS API" ;
         Configure TARGET_OSAPI ;
+        return posix ;
     }
-
-    return posix ;
 }
 
 # Posix-Configure-Clock [pkg]
