@@ -2,10 +2,13 @@ if ! $(JAMBASE_WIN32_JAM_INCLUDED)
 {
 JAMBASE_WIN32_JAM_INCLUDED = true ;
 
+Load package.jam ;
+
 # Win32-Configure-Api
 #
 # Detects the Win32 API by compiling a small program that includes windows.h.
 # Sets WITH_OSAPI to win32 when successful and not already set.
+# Exception: does not use the Package interface.
 
 rule Win32-Configure-Api
 {
@@ -27,118 +30,149 @@ rule Win32-Configure-Api
     }
 }
 
-# Win32-Configure-Psapi
+# Win32-Configure-Psapi [pkg]
 #
 # Detects GetProcessMemoryInfo from Psapi.h.
 # Tries Psapi.lib first, then -lPsapi.
-# Sets WITH_PSAPI and PSAPI_LINKLIBS.
+# On success sets pkg.LINKLIBS and returns pkg. Default pkg is win32.psapi.
 
-rule Win32-Configure-Psapi
+rule Win32-Configure-Psapi ( pkg ? )
 {
-    PSAPI_LINKLIBS ?= Psapi.lib ;
+    pkg ?= win32.psapi ;
 
-    WITH_PSAPI = [ CheckBuildC++ "#include <windows.h>"
-                                 "#include <Psapi.h>"
-                                 "int main() { PROCESS_MEMORY_COUNTERS pmc;"
-                                 "GetProcessMemoryInfo( NULL, &pmc, sizeof(pmc) );"
-                                 "return 0; }"
-                                : ""
-                                : $(PSAPI_LINKLIBS) ] ;
+    local result ;
+    local linklibs = [ Package-LinkLibs $(pkg) ] ;
+    local defines  = [ Package-Defines $(pkg) ] ;
 
-    if ! $(WITH_PSAPI)
+    if ! $(linklibs)
     {
-        PSAPI_LINKLIBS = -lPsapi ;
-        WITH_PSAPI = [ CheckBuildC++ "#include <windows.h>"
-                                     "#include <Psapi.h>"
-                                     "int main() { PROCESS_MEMORY_COUNTERS pmc;"
-                                     "GetProcessMemoryInfo( NULL, &pmc, sizeof(pmc) );"
-                                     "return 0; }"
-                                    : ""
-                                    : $(PSAPI_LINKLIBS) ] ;
+        linklibs = Psapi.lib ;
     }
 
-    EchoOption PSAPI_LINKLIBS : "Psapi libs" ;
+    local ok = [ CheckBuildC++ "#include <windows.h>"
+                               "#include <Psapi.h>"
+                               "int main() { PROCESS_MEMORY_COUNTERS pmc;"
+                               "GetProcessMemoryInfo( NULL, &pmc, sizeof(pmc) );"
+                               "return 0; }"
+                             : $(defines)
+                             : $(linklibs) ] ;
 
-    if $(WITH_PSAPI)
+    if ! $(ok)
     {
-        Configure WITH_PSAPI ;
-        Configure PSAPI_LINKLIBS ;
+        linklibs = -lPsapi ;
+        ok = [ CheckBuildC++ "#include <windows.h>"
+                             "#include <Psapi.h>"
+                             "int main() { PROCESS_MEMORY_COUNTERS pmc;"
+                             "GetProcessMemoryInfo( NULL, &pmc, sizeof(pmc) );"
+                             "return 0; }"
+                           : $(defines)
+                           : $(linklibs) ] ;
     }
+
+    if $(ok)
+    {
+        Package-SetLinkLibs $(pkg) : $(linklibs) ;
+        Package-Configure $(pkg) ;
+        result = $(pkg) ;
+    }
+
+    return $(result) ;
 }
 
-# Win32-Configure-Bcrypt
+# Win32-Configure-Bcrypt [pkg]
 #
-# Detects BCryptOpenAlgorithmProvider. Sets WITH_BCRYPT and BCRYPT_LINKLIBS.
+# Detects BCryptOpenAlgorithmProvider.
+# On success sets pkg.LINKLIBS and returns pkg. Default pkg is win32.bcrypt.
 
-rule Win32-Configure-Bcrypt
+rule Win32-Configure-Bcrypt ( pkg ? )
 {
-    BCRYPT_LINKLIBS ?= [ FLinkLibs bcrypt ] ;
+    pkg ?= win32.bcrypt ;
 
-    WITH_BCRYPT = [ CheckBuildC++ "#include <windows.h>"
-                                  "#include <bcrypt.h>"
-                                  "int main() { BCRYPT_ALG_HANDLE h = 0;"
-                                  "BCryptOpenAlgorithmProvider(&h,"
-                                  "BCRYPT_RNG_ALGORITHM, 0, 0); return 0; }"
-                                 : ""
-                                 : $(BCRYPT_LINKLIBS) ] ;
+    local result ;
+    local linklibs = [ Package-LinkLibs $(pkg) ] ;
+    local defines  = [ Package-Defines $(pkg) ] ;
 
-    EchoOption BCRYPT_LINKLIBS : "BCrypt libs" ;
-
-    if $(WITH_BCRYPT)
+    if ! $(linklibs)
     {
-        Configure WITH_BCRYPT ;
-        Configure BCRYPT_LINKLIBS ;
+        linklibs = [ FLinkLibs bcrypt ] ;
     }
+
+    local ok = [ CheckBuildC++ "#include <windows.h>"
+                               "#include <bcrypt.h>"
+                               "int main() { BCRYPT_ALG_HANDLE h = 0;"
+                               "BCryptOpenAlgorithmProvider(&h,"
+                               "BCRYPT_RNG_ALGORITHM, 0, 0); return 0; }"
+                             : $(defines)
+                             : $(linklibs) ] ;
+
+    if $(ok)
+    {
+        Package-SetLinkLibs $(pkg) : $(linklibs) ;
+        Package-Configure $(pkg) ;
+        result = $(pkg) ;
+    }
+
+    return $(result) ;
 }
 
-# Win32-Configure-Wsa
+# Win32-Configure-Wsa [pkg]
 #
 # Detects WSAStartup. Tries several common library combinations.
-# Sets WITH_WSA and WSA_LINKLIBS.
+# On success sets pkg.LINKLIBS and returns pkg. Default pkg is win32.wsa.
 
-rule Win32-Configure-Wsa
+rule Win32-Configure-Wsa ( pkg ? )
 {
-    WSA_LINKLIBS ?= ws2_32.lib Iphlpapi.lib ;
+    pkg ?= win32.wsa ;
 
-    WITH_WSA = [ CheckBuildC++ "#define WIN32_LEAN_AND_MEAN"
+    local result ;
+    local linklibs = [ Package-LinkLibs $(pkg) ] ;
+    local defines  = [ Package-Defines $(pkg) ] ;
+
+    if ! $(linklibs)
+    {
+        linklibs = ws2_32.lib Iphlpapi.lib ;
+    }
+
+    local ok = [ CheckBuildC++ "#define WIN32_LEAN_AND_MEAN"
                                "#include <windows.h>"
                                "#include <winsock2.h>"
                                "int main() { WSADATA wd; WSAStartup(MAKEWORD(2,2), &wd);"
                                "return 0; }"
-                              : ""
-                              : $(WSA_LINKLIBS) ] ;
+                             : $(defines)
+                             : $(linklibs) ] ;
 
-    if ! $(WITH_WSA)
+    if ! $(ok)
     {
-        WSA_LINKLIBS = Ws2.lib Iphlpapi.lib ;
-        WITH_WSA = [ CheckBuildC++ "#define WIN32_LEAN_AND_MEAN"
-                                   "#include <windows.h>"
-                                   "#include <winsock2.h>"
-                                   "int main() { WSADATA wd; WSAStartup(MAKEWORD(2,2), &wd);"
-                                   "return 0; }"
-                                  : ""
-                                  : $(WSA_LINKLIBS) ] ;
+        linklibs = Ws2.lib Iphlpapi.lib ;
+        ok = [ CheckBuildC++ "#define WIN32_LEAN_AND_MEAN"
+                             "#include <windows.h>"
+                             "#include <winsock2.h>"
+                             "int main() { WSADATA wd; WSAStartup(MAKEWORD(2,2), &wd);"
+                             "return 0; }"
+                           : $(defines)
+                           : $(linklibs) ] ;
     }
 
-    if ! $(WITH_WSA)
+    if ! $(ok)
     {
-        WSA_LINKLIBS = -lws2_32 -lIphlpapi ;
-        WITH_WSA = [ CheckBuildC++ "#define WIN32_LEAN_AND_MEAN"
-                                   "#include <windows.h>"
-                                   "#include <winsock2.h>"
-                                   "int main() { WSADATA wd; WSAStartup(MAKEWORD(2,2), &wd);"
-                                   "return 0; }"
-                                  : ""
-                                  : $(WSA_LINKLIBS) ] ;
+        linklibs = -lws2_32 -lIphlpapi ;
+        ok = [ CheckBuildC++ "#define WIN32_LEAN_AND_MEAN"
+                             "#include <windows.h>"
+                             "#include <winsock2.h>"
+                             "int main() { WSADATA wd; WSAStartup(MAKEWORD(2,2), &wd);"
+                             "return 0; }"
+                           : $(defines)
+                           : $(linklibs) ] ;
     }
 
-    EchoOption WSA_LINKLIBS : "WSA2 libs" ;
-
-    if $(WITH_WSA)
+    if $(ok)
     {
-        Configure WITH_WSA ;
-        Configure WSA_LINKLIBS ;
+        Package-SetLinkLibs $(pkg) : $(linklibs) ;
+        Package-Configure $(pkg) ;
+        result = $(pkg) ;
     }
+
+    return $(result) ;
 }
 
 } # JAMBASE_WIN32_JAM_INCLUDED
