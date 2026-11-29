@@ -1,134 +1,178 @@
-rule ConfigurePosixClock
+if ! $(JAMBASE_POSIX_JAM_INCLUDED)
 {
+JAMBASE_POSIX_JAM_INCLUDED = true ;
+
+# Posix-Configure-Clock
+#
+# Detects clock_gettime(CLOCK_MONOTONIC). Tries without extra library first,
+# then -lrt. Falls back to mach_absolute_time on Apple platforms.
+# Sets WITH_POSIX_CLOCK / POSIX_CLOCK_LINKLIBS or WITH_MACH_CLOCK.
+
+rule Posix-Configure-Clock
+{
+    local linklibs = $(POSIX_CLOCK_LINKLIBS) ;
+    if ! $(linklibs)
+    {
+        linklibs = -lrt ;
+    }
+
     WITH_POSIX_CLOCK = [ CheckBuildC++ "#include <time.h>"
                                        "#include <sys/time.h>"
                                        "int main() { timespec tp;"
                                        "clock_gettime(CLOCK_MONOTONIC, &tp);"
                                        "return 0; }"
-                            : ""
-                            : -lc ] ;
+                                      : ""
+                                      : $(linklibs) ] ;
 
     if ! $(WITH_POSIX_CLOCK)
     {
+        POSIX_CLOCK_LINKLIBS = "" ;
         WITH_POSIX_CLOCK = [ CheckBuildC++ "#include <time.h>"
                                            "#include <sys/time.h>"
                                            "int main() { timespec tp;"
                                            "clock_gettime(CLOCK_MONOTONIC, &tp);"
                                            "return 0; }"
-                                : ""
-                                : -lrt ] ;
-
-        if $(WITH_POSIX_CLOCK)
-        {
-            POSIX_CLOCK_LIBS += -lrt ;
-        }
-    }
-
-    EchoOption WITH_POSIX_CLOCK : "Posix clock" ;
-    Configure WITH_POSIX_CLOCK ;
-
-    if $(WITH_POSIX_CLOCK)
-    {
-        EchoOption POSIX_CLOCK_LIBS : "Posix clock lib flags" ;
-        Configure POSIX_CLOCK_LIBS ;
-    }
-}
-
-rule ConfigureDl
-{
-    WITH_DL = [ CheckBuildC++ "#include <dlfcn.h>"
-                              "int main() { dlopen(0,0); return 0; }"
-                            : ""
-                            : -lc ] ;
-
-    if ! $(WITH_DL)
-    {
-        WITH_DL = [ CheckBuildC++ "#include <dlfcn.h>"
-                                  "int main() { dlopen(0,0); return 0; }"
-                                : ""
-                                : -ldl ] ;
-
-        if $(WITH_DL)
-        {
-            DL_LIBS += -ldl ;
-        }
-    }
-
-    EchoOption WITH_DL : "Dl library" ;
-    Configure WITH_DL ;
-
-    if $(WITH_DL)
-    {
-        EchoOption DL_LIBS : "Dl lib flags" ;
-        Configure DL_LIBS ;
-    }
-}
-
-rule ConfigurePThread
-{
-    WITH_PTHREADS = [ CheckBuildC++ "#include <pthread.h>"
-                                    "int main() { pthread_t id; void* p; pthread_join(id, &p); return 0; }"
-                                  : ""
-                                  : -lc ] ;
-
-    if ! $(WITH_PTHREADS)
-    {
-        WITH_PTHREADS = [ CheckBuildC++ "#include <pthread.h>"
-                                        "int main() { pthread_t id; void* p; pthread_join(id, &p); return 0; }"
-                                      : ""
-                                      : -lpthread ] ;
-
-        if $(WITH_PTHREADS)
-        {
-            PTHREAD_LIBS += -lpthread ;
-        }
-    }
-
-    EchoOption WITH_PTHREADS : "Pthreads library" ;
-    Configure WITH_PTHREADS ;
-
-    if $(WITH_PTHREADS)
-    {
-        EchoOption PTHREAD_LIBS : "Pthread lib flags"  ;
-        Configure PTHREAD_LIBS ;
-    }
-}
-
-rule ConfigureUnixSockets
-{
-    # QNX can link programs without -lsocket, but needs it for libraries
-
-    WITH_UNIX_SOCKETS = [ CheckBuildC++ "#include <sys/types.h>"
-                                        "#include <sys/socket.h>"
-                                        "int main() { return socket(0,0,0); }"
-                                      : ""
-                                      : "-lsocket" ] ;
-                                      
-    if $(WITH_UNIX_SOCKETS)
-    {
-        UNIX_SOCKET_LIBS += -lsocket ;
-    }
-
-    if ! $(WITH_UNIX_SOCKETS)
-    {
-        WITH_UNIX_SOCKETS = [ CheckBuildC++ "#include <sys/types.h>"
-                                            "#include <sys/socket.h>"
-                                            "int main() { return socket(0,0,0); }"
                                           : ""
                                           : -lc ] ;
     }
 
-    EchoOption WITH_UNIX_SOCKETS : "Unix sockets..." ;
-    Configure WITH_UNIX_SOCKETS ;
-
-    if $(WITH_UNIX_SOCKETS)
+    if ! $(WITH_POSIX_CLOCK)
     {
-        EchoOption UNIX_SOCKET_LIBS : "Unix socket lib flags" ;
-        Configure UNIX_SOCKET_LIBS ;
+        WITH_MACH_CLOCK = [ CheckBuildC++ "#include <mach/mach_time.h>"
+                                          "int main() { mach_absolute_time(); return 0; }"
+                                         : ""
+                                         : "" ] ;
+    }
+
+    EchoOption POSIX_CLOCK_LINKLIBS : "Realtime clock libs" ;
+
+    if $(WITH_MACH_CLOCK)
+    {
+        EchoOption WITH_MACH_CLOCK : "Mach clock" : $(WITH_MACH_CLOCK:E="no") ;
+        Configure WITH_MACH_CLOCK ;
+    }
+    else if $(WITH_POSIX_CLOCK)
+    {
+        EchoOption WITH_POSIX_CLOCK : "POSIX clock" : $(WITH_POSIX_CLOCK:E="no") ;
+        Configure WITH_POSIX_CLOCK ;
+        if $(POSIX_CLOCK_LINKLIBS)
+        {
+            Configure POSIX_CLOCK_LINKLIBS ;
+        }
     }
 }
 
-rule ConfigureNsl
+# Posix-Configure-Dl
+#
+# Detects dlopen. Tries without extra library first, then -ldl.
+# Sets WITH_DL and DL_LINKLIBS.
+
+rule Posix-Configure-Dl
+{
+    WITH_DL = [ CheckBuildC++ "#include <dlfcn.h>"
+                              "int main() { dlopen(0,0); return 0; }"
+                             : ""
+                             : -lc ] ;
+
+    if ! $(WITH_DL)
+    {
+        DL_LINKLIBS = -ldl ;
+        WITH_DL = [ CheckBuildC++ "#include <dlfcn.h>"
+                                  "int main() { dlopen(0,0); return 0; }"
+                                 : ""
+                                 : $(DL_LINKLIBS) ] ;
+    }
+
+    EchoOption DL_LINKLIBS : "Dl libs" ;
+
+    if $(WITH_DL)
+    {
+        Configure WITH_DL ;
+        if $(DL_LINKLIBS)
+        {
+            Configure DL_LINKLIBS ;
+        }
+    }
+}
+
+# Posix-Configure-Pthread
+#
+# Detects pthread_join. Tries without extra library first, then -lpthread.
+# Sets WITH_PTHREADS and PTHREAD_LINKLIBS.
+
+rule Posix-Configure-Pthread
+{
+    WITH_PTHREADS = [ CheckBuildC++ "#include <pthread.h>"
+                                    "int main() { pthread_t id; void* p;"
+                                    "pthread_join(id, &p); return 0; }"
+                                   : ""
+                                   : -lc ] ;
+
+    if ! $(WITH_PTHREADS)
+    {
+        PTHREAD_LINKLIBS = -lpthread ;
+        WITH_PTHREADS = [ CheckBuildC++ "#include <pthread.h>"
+                                        "int main() { pthread_t id; void* p;"
+                                        "pthread_join(id, &p); return 0; }"
+                                       : ""
+                                       : $(PTHREAD_LINKLIBS) ] ;
+    }
+
+    EchoOption PTHREAD_LINKLIBS : "Pthread libs" ;
+
+    if $(WITH_PTHREADS)
+    {
+        Configure WITH_PTHREADS ;
+        if $(PTHREAD_LINKLIBS)
+        {
+            Configure PTHREAD_LINKLIBS ;
+        }
+    }
+}
+
+# Posix-Configure-Socket
+#
+# Detects socket(). Tries -lsocket first (QNX and similar), then without.
+# Sets WITH_UNIX_SOCKETS and UNIX_SOCKETS_LINKLIBS.
+
+rule Posix-Configure-Socket
+{
+    UNIX_SOCKETS_LINKLIBS ?= -lsocket ;
+
+    WITH_UNIX_SOCKETS = [ CheckBuildC++ "#include <sys/types.h>"
+                                        "#include <sys/socket.h>"
+                                        "int main() { return socket(0,0,0); }"
+                                       : ""
+                                       : $(UNIX_SOCKETS_LINKLIBS) ] ;
+
+    if ! $(WITH_UNIX_SOCKETS)
+    {
+        UNIX_SOCKETS_LINKLIBS = "" ;
+        WITH_UNIX_SOCKETS = [ CheckBuildC++ "#include <sys/types.h>"
+                                            "#include <sys/socket.h>"
+                                            "int main() { return socket(0,0,0); }"
+                                           : ""
+                                           : -lc ] ;
+    }
+
+    EchoOption UNIX_SOCKETS_LINKLIBS : "Unix sockets libs" ;
+
+    if $(WITH_UNIX_SOCKETS)
+    {
+        Configure WITH_UNIX_SOCKETS ;
+        if $(UNIX_SOCKETS_LINKLIBS)
+        {
+            Configure UNIX_SOCKETS_LINKLIBS ;
+        }
+    }
+}
+
+# Posix-Configure-Nsl
+#
+# Detects gethostbyname. Tries without extra library first, then -lnsl,
+# then -lsocket. Sets WITH_NSL and NSL_LINKLIBS.
+
+rule Posix-Configure-Nsl
 {
     WITH_NSL = [ CheckBuildC++ "#include <netdb.h>"
                                "int main() { gethostbyname(\"1.2.3.4\"); return 0; }"
@@ -137,50 +181,153 @@ rule ConfigureNsl
 
     if ! $(WITH_NSL)
     {
-        # check for nsl library
+        NSL_LINKLIBS ?= -lnsl ;
         WITH_NSL = [ CheckBuildC++ "#include <netdb.h>"
                                    "int main() { gethostbyname(\"1.2.3.4\"); return 0; }"
-                                   : ""
-                                   : -lnsl ] ;
-
-        if $(WITH_NSL)
-        {
-            NSL_LIBS += -lnsl ;
-        }
+                                  : ""
+                                  : $(NSL_LINKLIBS) ] ;
     }
-    
+
     if ! $(WITH_NSL)
     {
-        # check for nsl library
+        NSL_LINKLIBS = -lsocket ;
         WITH_NSL = [ CheckBuildC++ "#include <netdb.h>"
                                    "int main() { gethostbyname(\"1.2.3.4\"); return 0; }"
-                                   : ""
-                                   : -lsocket ] ;
-
-        if $(WITH_NSL)
-        {
-            NSL_LIBS += -lsocket ;
-        }
+                                  : ""
+                                  : $(NSL_LINKLIBS) ] ;
     }
 
-    EchoOption WITH_NSL : "Nsl library" ;
-    Configure WITH_NSL ;
+    EchoOption NSL_LINKLIBS : "network services libs" ;
 
     if $(WITH_NSL)
     {
-        EchoOption NSL_LIBS : "Nsl lib flags" ;
-        Configure NSL_LIBS ;
+        Configure WITH_NSL ;
+        if $(NSL_LINKLIBS)
+        {
+            Configure NSL_LINKLIBS ;
+        }
     }
 }
 
+# Posix-Configure-Math
+#
+# Detects sin from math.h. Tries without extra library first, then -lm.
+# Sets WITH_M and M_LINKLIBS.
 
-rule ConfigureGetIfAddrs
+rule Posix-Configure-Math
+{
+    WITH_M = [ CheckBuildC++ "#include <math.h>"
+                             "int main() { return (int) sin(42); }"
+                            : ""
+                            : -lc ] ;
+
+    if ! $(WITH_M)
+    {
+        M_LINKLIBS = -lm ;
+        WITH_M = [ CheckBuildC++ "#include <math.h>"
+                                 "int main() { return (int) sin(42); }"
+                                : ""
+                                : $(M_LINKLIBS) ] ;
+    }
+
+    EchoOption M_LINKLIBS : "Math libs" ;
+
+    if $(WITH_M)
+    {
+        Configure WITH_M ;
+        if $(M_LINKLIBS)
+        {
+            Configure M_LINKLIBS ;
+        }
+    }
+}
+
+# Posix-Configure-Getentropy
+#
+# Detects getentropy. Tries unistd.h first, then sys/random.h.
+# Sets WITH_GETENTROPY and optionally WITH_GETENTROPY_SYS_RANDOM.
+
+rule Posix-Configure-Getentropy
+{
+    WITH_RANDOM = [ CheckBuildC++ "#include <unistd.h>"
+                                  "int main() { unsigned char b[1];"
+                                  "return getentropy(b, 1); }" ] ;
+
+    if $(WITH_RANDOM)
+    {
+        WITH_GETENTROPY = yes ;
+    }
+
+    if ! $(WITH_RANDOM)
+    {
+        WITH_RANDOM = [ CheckBuildC++ "#include <sys/random.h>"
+                                      "int main() { unsigned char b[1];"
+                                      "return getentropy(b, 1); }" ] ;
+        if $(WITH_RANDOM)
+        {
+            WITH_GETENTROPY = yes ;
+            WITH_GETENTROPY_SYS_RANDOM = yes ;
+        }
+    }
+
+    if $(WITH_GETENTROPY)
+    {
+        EchoOption WITH_GETENTROPY : "Using getentropy" : $(WITH_GETENTROPY:E="no") ;
+        Configure WITH_GETENTROPY ;
+    }
+
+    if $(WITH_GETENTROPY_SYS_RANDOM)
+    {
+        EchoOption WITH_GETENTROPY_SYS_RANDOM : "Using getentropy from sys/random.h" : $(WITH_GETENTROPY_SYS_RANDOM:E="no") ;
+        Configure WITH_GETENTROPY_SYS_RANDOM ;
+    }
+}
+
+# Posix-Configure-Getrandom
+#
+# Detects getrandom from sys/random.h. Sets WITH_GETRANDOM.
+
+rule Posix-Configure-Getrandom
+{
+    WITH_GETRANDOM = [ CheckBuildC++ "#include <sys/random.h>"
+                                     "int main() { unsigned char b[1];"
+                                     "return (int) getrandom(b, 1, 0); }" ] ;
+
+    if $(WITH_GETRANDOM)
+    {
+        EchoOption WITH_GETRANDOM : "getrandom" : $(WITH_GETRANDOM:E="no") ;
+        Configure WITH_GETRANDOM ;
+    }
+}
+
+# Posix-Configure-Urandom
+#
+# Marks /dev/urandom as the fallback random source when neither
+# getentropy nor getrandom is available. Sets WITH_URANDOM.
+
+rule Posix-Configure-Urandom
+{
+    EchoOption WITH_URANDOM : "/dev/urandom" : "yes" ;
+    Configure WITH_URANDOM ;
+}
+
+# Posix-Configure-Getifaddrs
+#
+# Detects getifaddrs. Sets WITH_GETIFADDRS.
+
+rule Posix-Configure-Getifaddrs
 {
     WITH_GETIFADDRS = [ CheckBuildC++ "#include <ifaddrs.h>"
-                        "int main() { struct ifaddrs* ifa; getifaddrs(&ifa); return 0; }"
-                        : ""
-                        : "" ] ;
+                                      "int main() { struct ifaddrs* ifa; getifaddrs(&ifa); return 0; }"
+                                     : ""
+                                     : "" ] ;
 
     EchoOption WITH_GETIFADDRS : "getifaddrs" ;
-    Configure WITH_GETIFADDRS ;
+
+    if $(WITH_GETIFADDRS)
+    {
+        Configure WITH_GETIFADDRS ;
+    }
 }
+
+} # JAMBASE_POSIX_JAM_INCLUDED
