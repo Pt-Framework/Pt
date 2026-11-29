@@ -7,26 +7,24 @@ Load package.jam ;
 # Win32-Configure-Api
 #
 # Detects the Win32 API by compiling a small program that includes windows.h.
-# Sets WITH_OSAPI to win32 when successful and not already set.
-# Exception: does not use the Package interface.
+# Sets TARGET_OSAPI to win32 when successful and not already set.
+# Returns win32 on success. Does not use the Package interface.
 
 rule Win32-Configure-Api
 {
-    if ! $(WITH_OSAPI)
-    {
-        local is_win32 = [ CheckBuildC++ "#include <windows.h>"
-                                         "int main() { OSVERSIONINFO osvi; return 0; }" ] ;
+    local is_win32 = [ CheckBuildC++ "#include <windows.h>"
+                                     "int main() { OSVERSIONINFO osvi; return 0; }" ] ;
 
-        if $(is_win32)
+    if $(is_win32)
+    {
+        if ! $(TARGET_OSAPI)
         {
-            WITH_OSAPI = win32 ;
+            TARGET_OSAPI = win32 ;
+            EchoOption TARGET_OSAPI : "Target OS API" ;
+            Configure TARGET_OSAPI ;
         }
-    }
 
-    if $(WITH_OSAPI) = win32
-    {
-        EchoOption WITH_OSAPI : "OS API" ;
-        Configure WITH_OSAPI ;
+        return win32 ;
     }
 }
 
