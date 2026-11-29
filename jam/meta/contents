@@ -29,7 +29,7 @@
 3443  lib/openssl.jam
 5455  lib/package.jam
 4036  lib/pkgconfig.jam
-5411  lib/posix.jam
+11059  lib/posix.jam
 9290  lib/prebuilt.jam
 2750  lib/pt.jam
 2512  lib/qcc.jam
@@ -56,7 +56,7 @@
 4595  lib/vcpkg.jam
 1011  lib/vswhere.jam
 4503  lib/wayland.jam
-3227  lib/win32.jam
+4994  lib/win32.jam
 593  lib/wince.jam
 573  lib/winrt.jam
 1603  lib/winui.jam
