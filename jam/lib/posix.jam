@@ -2,6 +2,24 @@ if ! $(JAMBASE_POSIX_JAM_INCLUDED)
 {
 JAMBASE_POSIX_JAM_INCLUDED = true ;
 
+# Posix-Configure-Api
+#
+# Sets WITH_OSAPI to posix when not already set.
+
+rule Posix-Configure-Api
+{
+    if ! $(WITH_OSAPI)
+    {
+        WITH_OSAPI = posix ;
+    }
+
+    if $(WITH_OSAPI) = posix
+    {
+        EchoOption WITH_OSAPI : "OS API" ;
+        Configure WITH_OSAPI ;
+    }
+}
+
 # Posix-Configure-Clock
 #
 # Detects clock_gettime(CLOCK_MONOTONIC). Tries without extra library first,
