@@ -2,6 +2,31 @@ if ! $(JAMBASE_WIN32_JAM_INCLUDED)
 {
 JAMBASE_WIN32_JAM_INCLUDED = true ;
 
+# Win32-Configure-Api
+#
+# Detects the Win32 API by compiling a small program that includes windows.h.
+# Sets WITH_OSAPI to win32 when successful and not already set.
+
+rule Win32-Configure-Api
+{
+    if ! $(WITH_OSAPI)
+    {
+        local is_win32 = [ CheckBuildC++ "#include <windows.h>"
+                                         "int main() { OSVERSIONINFO osvi; return 0; }" ] ;
+
+        if $(is_win32)
+        {
+            WITH_OSAPI = win32 ;
+        }
+    }
+
+    if $(WITH_OSAPI) = win32
+    {
+        EchoOption WITH_OSAPI : "OS API" ;
+        Configure WITH_OSAPI ;
+    }
+}
+
 # Win32-Configure-Psapi
 #
 # Detects GetProcessMemoryInfo from Psapi.h.
