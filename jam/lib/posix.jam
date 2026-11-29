@@ -2,9 +2,12 @@ if ! $(JAMBASE_POSIX_JAM_INCLUDED)
 {
 JAMBASE_POSIX_JAM_INCLUDED = true ;
 
+Load package.jam ;
+
 # Posix-Configure-Api
 #
 # Sets WITH_OSAPI to posix when not already set.
+# Exception: does not use the Package interface.
 
 rule Posix-Configure-Api
 {
@@ -20,332 +23,387 @@ rule Posix-Configure-Api
     }
 }
 
-# Posix-Configure-Clock
+# Posix-Configure-Clock [pkg]
 #
 # Detects clock_gettime(CLOCK_MONOTONIC). Tries without extra library first,
 # then -lrt. Falls back to mach_absolute_time on Apple platforms.
-# Sets WITH_POSIX_CLOCK / POSIX_CLOCK_LINKLIBS or WITH_MACH_CLOCK.
+# On success sets pkg.LINKLIBS (and optionally pkg.DEFINES for Mach)
+# and returns pkg. Default pkg is posix.clock.
 
-rule Posix-Configure-Clock
+rule Posix-Configure-Clock ( pkg ? )
 {
-    local linklibs = $(POSIX_CLOCK_LINKLIBS) ;
+    pkg ?= posix.clock ;
+
+    local result ;
+    local linklibs = [ Package-LinkLibs $(pkg) ] ;
+    local defines  = [ Package-Defines $(pkg) ] ;
+
     if ! $(linklibs)
     {
         linklibs = -lrt ;
     }
 
-    WITH_POSIX_CLOCK = [ CheckBuildC++ "#include <time.h>"
-                                       "#include <sys/time.h>"
-                                       "int main() { timespec tp;"
-                                       "clock_gettime(CLOCK_MONOTONIC, &tp);"
-                                       "return 0; }"
-                                      : ""
-                                      : $(linklibs) ] ;
+    local ok = [ CheckBuildC++ "#include <time.h>"
+                               "#include <sys/time.h>"
+                               "int main() { timespec tp;"
+                               "clock_gettime(CLOCK_MONOTONIC, &tp);"
+                               "return 0; }"
+                             : $(defines)
+                             : $(linklibs) ] ;
 
-    if ! $(WITH_POSIX_CLOCK)
+    if ! $(ok)
     {
-        POSIX_CLOCK_LINKLIBS = "" ;
-        WITH_POSIX_CLOCK = [ CheckBuildC++ "#include <time.h>"
-                                           "#include <sys/time.h>"
-                                           "int main() { timespec tp;"
-                                           "clock_gettime(CLOCK_MONOTONIC, &tp);"
-                                           "return 0; }"
-                                          : ""
-                                          : -lc ] ;
+        linklibs = "" ;
+        ok = [ CheckBuildC++ "#include <time.h>"
+                             "#include <sys/time.h>"
+                             "int main() { timespec tp;"
+                             "clock_gettime(CLOCK_MONOTONIC, &tp);"
+                             "return 0; }"
+                           : $(defines)
+                           : -lc ] ;
     }
 
-    if ! $(WITH_POSIX_CLOCK)
+    if ! $(ok)
     {
-        WITH_MACH_CLOCK = [ CheckBuildC++ "#include <mach/mach_time.h>"
-                                          "int main() { mach_absolute_time(); return 0; }"
-                                         : ""
-                                         : "" ] ;
-    }
-
-    EchoOption POSIX_CLOCK_LINKLIBS : "Realtime clock libs" ;
-
-    if $(WITH_MACH_CLOCK)
-    {
-        EchoOption WITH_MACH_CLOCK : "Mach clock" : $(WITH_MACH_CLOCK:E="no") ;
-        Configure WITH_MACH_CLOCK ;
-    }
-    else if $(WITH_POSIX_CLOCK)
-    {
-        EchoOption WITH_POSIX_CLOCK : "POSIX clock" : $(WITH_POSIX_CLOCK:E="no") ;
-        Configure WITH_POSIX_CLOCK ;
-        if $(POSIX_CLOCK_LINKLIBS)
+        local mach = [ CheckBuildC++ "#include <mach/mach_time.h>"
+                                     "int main() { mach_absolute_time(); return 0; }"
+                                   : $(defines)
+                                   : "" ] ;
+        if $(mach)
         {
-            Configure POSIX_CLOCK_LINKLIBS ;
+            defines += [ FDefines MACH_CLOCK ] ;
+            ok = $(mach) ;
         }
     }
+
+    if $(ok)
+    {
+        Package-SetLinkLibs $(pkg) : $(linklibs) ;
+        Package-SetDefines $(pkg) : $(defines) ;
+        Package-Configure $(pkg) ;
+        result = $(pkg) ;
+    }
+
+    return $(result) ;
 }
 
-# Posix-Configure-Dl
+# Posix-Configure-Dl [pkg]
 #
 # Detects dlopen. Tries without extra library first, then -ldl.
-# Sets WITH_DL and DL_LINKLIBS.
+# On success sets pkg.LINKLIBS and returns pkg. Default pkg is posix.dl.
 
-rule Posix-Configure-Dl
+rule Posix-Configure-Dl ( pkg ? )
 {
-    WITH_DL = [ CheckBuildC++ "#include <dlfcn.h>"
-                              "int main() { dlopen(0,0); return 0; }"
-                             : ""
+    pkg ?= posix.dl ;
+
+    local result ;
+    local linklibs = [ Package-LinkLibs $(pkg) ] ;
+    local defines  = [ Package-Defines $(pkg) ] ;
+
+    local ok = [ CheckBuildC++ "#include <dlfcn.h>"
+                               "int main() { dlopen(0,0); return 0; }"
+                             : $(defines)
                              : -lc ] ;
 
-    if ! $(WITH_DL)
+    if ! $(ok)
     {
-        DL_LINKLIBS = -ldl ;
-        WITH_DL = [ CheckBuildC++ "#include <dlfcn.h>"
-                                  "int main() { dlopen(0,0); return 0; }"
-                                 : ""
-                                 : $(DL_LINKLIBS) ] ;
+        linklibs = -ldl ;
+        ok = [ CheckBuildC++ "#include <dlfcn.h>"
+                             "int main() { dlopen(0,0); return 0; }"
+                           : $(defines)
+                           : $(linklibs) ] ;
     }
 
-    EchoOption DL_LINKLIBS : "Dl libs" ;
-
-    if $(WITH_DL)
+    if $(ok)
     {
-        Configure WITH_DL ;
-        if $(DL_LINKLIBS)
-        {
-            Configure DL_LINKLIBS ;
-        }
+        Package-SetLinkLibs $(pkg) : $(linklibs) ;
+        Package-Configure $(pkg) ;
+        result = $(pkg) ;
     }
+
+    return $(result) ;
 }
 
-# Posix-Configure-Pthread
+# Posix-Configure-Pthread [pkg]
 #
 # Detects pthread_join. Tries without extra library first, then -lpthread.
-# Sets WITH_PTHREADS and PTHREAD_LINKLIBS.
+# On success sets pkg.LINKLIBS and returns pkg. Default pkg is posix.pthread.
 
-rule Posix-Configure-Pthread
+rule Posix-Configure-Pthread ( pkg ? )
 {
-    WITH_PTHREADS = [ CheckBuildC++ "#include <pthread.h>"
-                                    "int main() { pthread_t id; void* p;"
-                                    "pthread_join(id, &p); return 0; }"
-                                   : ""
-                                   : -lc ] ;
+    pkg ?= posix.pthread ;
 
-    if ! $(WITH_PTHREADS)
+    local result ;
+    local linklibs = [ Package-LinkLibs $(pkg) ] ;
+    local defines  = [ Package-Defines $(pkg) ] ;
+
+    local ok = [ CheckBuildC++ "#include <pthread.h>"
+                               "int main() { pthread_t id; void* p;"
+                               "pthread_join(id, &p); return 0; }"
+                             : $(defines)
+                             : -lc ] ;
+
+    if ! $(ok)
     {
-        PTHREAD_LINKLIBS = -lpthread ;
-        WITH_PTHREADS = [ CheckBuildC++ "#include <pthread.h>"
-                                        "int main() { pthread_t id; void* p;"
-                                        "pthread_join(id, &p); return 0; }"
-                                       : ""
-                                       : $(PTHREAD_LINKLIBS) ] ;
+        linklibs = -lpthread ;
+        ok = [ CheckBuildC++ "#include <pthread.h>"
+                             "int main() { pthread_t id; void* p;"
+                             "pthread_join(id, &p); return 0; }"
+                           : $(defines)
+                           : $(linklibs) ] ;
     }
 
-    EchoOption PTHREAD_LINKLIBS : "Pthread libs" ;
-
-    if $(WITH_PTHREADS)
+    if $(ok)
     {
-        Configure WITH_PTHREADS ;
-        if $(PTHREAD_LINKLIBS)
-        {
-            Configure PTHREAD_LINKLIBS ;
-        }
+        Package-SetLinkLibs $(pkg) : $(linklibs) ;
+        Package-Configure $(pkg) ;
+        result = $(pkg) ;
     }
+
+    return $(result) ;
 }
 
-# Posix-Configure-Socket
+# Posix-Configure-Socket [pkg]
 #
 # Detects socket(). Tries -lsocket first (QNX and similar), then without.
-# Sets WITH_UNIX_SOCKETS and UNIX_SOCKETS_LINKLIBS.
+# On success sets pkg.LINKLIBS and returns pkg. Default pkg is posix.socket.
 
-rule Posix-Configure-Socket
+rule Posix-Configure-Socket ( pkg ? )
 {
-    UNIX_SOCKETS_LINKLIBS ?= -lsocket ;
+    pkg ?= posix.socket ;
 
-    WITH_UNIX_SOCKETS = [ CheckBuildC++ "#include <sys/types.h>"
-                                        "#include <sys/socket.h>"
-                                        "int main() { return socket(0,0,0); }"
-                                       : ""
-                                       : $(UNIX_SOCKETS_LINKLIBS) ] ;
+    local result ;
+    local linklibs = [ Package-LinkLibs $(pkg) ] ;
+    local defines  = [ Package-Defines $(pkg) ] ;
 
-    if ! $(WITH_UNIX_SOCKETS)
+    if ! $(linklibs)
     {
-        UNIX_SOCKETS_LINKLIBS = "" ;
-        WITH_UNIX_SOCKETS = [ CheckBuildC++ "#include <sys/types.h>"
-                                            "#include <sys/socket.h>"
-                                            "int main() { return socket(0,0,0); }"
-                                           : ""
-                                           : -lc ] ;
+        linklibs = -lsocket ;
     }
 
-    EchoOption UNIX_SOCKETS_LINKLIBS : "Unix sockets libs" ;
+    local ok = [ CheckBuildC++ "#include <sys/types.h>"
+                               "#include <sys/socket.h>"
+                               "int main() { return socket(0,0,0); }"
+                             : $(defines)
+                             : $(linklibs) ] ;
 
-    if $(WITH_UNIX_SOCKETS)
+    if ! $(ok)
     {
-        Configure WITH_UNIX_SOCKETS ;
-        if $(UNIX_SOCKETS_LINKLIBS)
-        {
-            Configure UNIX_SOCKETS_LINKLIBS ;
-        }
+        linklibs = "" ;
+        ok = [ CheckBuildC++ "#include <sys/types.h>"
+                             "#include <sys/socket.h>"
+                             "int main() { return socket(0,0,0); }"
+                           : $(defines)
+                           : -lc ] ;
     }
+
+    if $(ok)
+    {
+        Package-SetLinkLibs $(pkg) : $(linklibs) ;
+        Package-Configure $(pkg) ;
+        result = $(pkg) ;
+    }
+
+    return $(result) ;
 }
 
-# Posix-Configure-Nsl
+# Posix-Configure-Nsl [pkg]
 #
 # Detects gethostbyname. Tries without extra library first, then -lnsl,
-# then -lsocket. Sets WITH_NSL and NSL_LINKLIBS.
+# then -lsocket. On success sets pkg.LINKLIBS and returns pkg.
+# Default pkg is posix.nsl.
 
-rule Posix-Configure-Nsl
+rule Posix-Configure-Nsl ( pkg ? )
 {
-    WITH_NSL = [ CheckBuildC++ "#include <netdb.h>"
+    pkg ?= posix.nsl ;
+
+    local result ;
+    local linklibs = [ Package-LinkLibs $(pkg) ] ;
+    local defines  = [ Package-Defines $(pkg) ] ;
+
+    local ok = [ CheckBuildC++ "#include <netdb.h>"
                                "int main() { gethostbyname(\"1.2.3.4\"); return 0; }"
-                              : ""
-                              : "-lc" ] ;
+                             : $(defines)
+                             : "-lc" ] ;
 
-    if ! $(WITH_NSL)
+    if ! $(ok)
     {
-        NSL_LINKLIBS ?= -lnsl ;
-        WITH_NSL = [ CheckBuildC++ "#include <netdb.h>"
-                                   "int main() { gethostbyname(\"1.2.3.4\"); return 0; }"
-                                  : ""
-                                  : $(NSL_LINKLIBS) ] ;
+        linklibs ?= -lnsl ;
+        ok = [ CheckBuildC++ "#include <netdb.h>"
+                             "int main() { gethostbyname(\"1.2.3.4\"); return 0; }"
+                           : $(defines)
+                           : $(linklibs) ] ;
     }
 
-    if ! $(WITH_NSL)
+    if ! $(ok)
     {
-        NSL_LINKLIBS = -lsocket ;
-        WITH_NSL = [ CheckBuildC++ "#include <netdb.h>"
-                                   "int main() { gethostbyname(\"1.2.3.4\"); return 0; }"
-                                  : ""
-                                  : $(NSL_LINKLIBS) ] ;
+        linklibs = -lsocket ;
+        ok = [ CheckBuildC++ "#include <netdb.h>"
+                             "int main() { gethostbyname(\"1.2.3.4\"); return 0; }"
+                           : $(defines)
+                           : $(linklibs) ] ;
     }
 
-    EchoOption NSL_LINKLIBS : "network services libs" ;
-
-    if $(WITH_NSL)
+    if $(ok)
     {
-        Configure WITH_NSL ;
-        if $(NSL_LINKLIBS)
-        {
-            Configure NSL_LINKLIBS ;
-        }
+        Package-SetLinkLibs $(pkg) : $(linklibs) ;
+        Package-Configure $(pkg) ;
+        result = $(pkg) ;
     }
+
+    return $(result) ;
 }
 
-# Posix-Configure-Math
+# Posix-Configure-Math [pkg]
 #
 # Detects sin from math.h. Tries without extra library first, then -lm.
-# Sets WITH_M and M_LINKLIBS.
+# On success sets pkg.LINKLIBS and returns pkg. Default pkg is posix.math.
 
-rule Posix-Configure-Math
+rule Posix-Configure-Math ( pkg ? )
 {
-    WITH_M = [ CheckBuildC++ "#include <math.h>"
+    pkg ?= posix.math ;
+
+    local result ;
+    local linklibs = [ Package-LinkLibs $(pkg) ] ;
+    local defines  = [ Package-Defines $(pkg) ] ;
+
+    local ok = [ CheckBuildC++ "#include <math.h>"
+                               "int main() { return (int) sin(42); }"
+                             : $(defines)
+                             : -lc ] ;
+
+    if ! $(ok)
+    {
+        linklibs = -lm ;
+        ok = [ CheckBuildC++ "#include <math.h>"
                              "int main() { return (int) sin(42); }"
-                            : ""
-                            : -lc ] ;
-
-    if ! $(WITH_M)
-    {
-        M_LINKLIBS = -lm ;
-        WITH_M = [ CheckBuildC++ "#include <math.h>"
-                                 "int main() { return (int) sin(42); }"
-                                : ""
-                                : $(M_LINKLIBS) ] ;
+                           : $(defines)
+                           : $(linklibs) ] ;
     }
 
-    EchoOption M_LINKLIBS : "Math libs" ;
-
-    if $(WITH_M)
+    if $(ok)
     {
-        Configure WITH_M ;
-        if $(M_LINKLIBS)
-        {
-            Configure M_LINKLIBS ;
-        }
+        Package-SetLinkLibs $(pkg) : $(linklibs) ;
+        Package-Configure $(pkg) ;
+        result = $(pkg) ;
     }
+
+    return $(result) ;
 }
 
-# Posix-Configure-Getentropy
+# Posix-Configure-Getentropy [pkg]
 #
 # Detects getentropy. Tries unistd.h first, then sys/random.h.
-# Sets WITH_GETENTROPY and optionally WITH_GETENTROPY_SYS_RANDOM.
+# On success sets pkg.DEFINES and returns pkg. Default pkg is posix.getentropy.
 
-rule Posix-Configure-Getentropy
+rule Posix-Configure-Getentropy ( pkg ? )
 {
-    WITH_RANDOM = [ CheckBuildC++ "#include <unistd.h>"
-                                  "int main() { unsigned char b[1];"
-                                  "return getentropy(b, 1); }" ] ;
+    pkg ?= posix.getentropy ;
 
-    if $(WITH_RANDOM)
+    local result ;
+    local defines = [ Package-Defines $(pkg) ] ;
+
+    local ok = [ CheckBuildC++ "#include <unistd.h>"
+                               "int main() { unsigned char b[1];"
+                               "return getentropy(b, 1); }"
+                             : $(defines) ] ;
+
+    if $(ok)
     {
-        WITH_GETENTROPY = yes ;
+        defines += [ FDefines GETENTROPY ] ;
     }
-
-    if ! $(WITH_RANDOM)
+    else
     {
-        WITH_RANDOM = [ CheckBuildC++ "#include <sys/random.h>"
-                                      "int main() { unsigned char b[1];"
-                                      "return getentropy(b, 1); }" ] ;
-        if $(WITH_RANDOM)
+        ok = [ CheckBuildC++ "#include <sys/random.h>"
+                             "int main() { unsigned char b[1];"
+                             "return getentropy(b, 1); }"
+                           : $(defines) ] ;
+        if $(ok)
         {
-            WITH_GETENTROPY = yes ;
-            WITH_GETENTROPY_SYS_RANDOM = yes ;
+            defines += [ FDefines GETENTROPY ] ;
+            defines += [ FDefines GETENTROPY_SYS_RANDOM ] ;
         }
     }
 
-    if $(WITH_GETENTROPY)
+    if $(ok)
     {
-        EchoOption WITH_GETENTROPY : "Using getentropy" : $(WITH_GETENTROPY:E="no") ;
-        Configure WITH_GETENTROPY ;
+        Package-SetDefines $(pkg) : $(defines) ;
+        Package-Configure $(pkg) ;
+        result = $(pkg) ;
     }
 
-    if $(WITH_GETENTROPY_SYS_RANDOM)
-    {
-        EchoOption WITH_GETENTROPY_SYS_RANDOM : "Using getentropy from sys/random.h" : $(WITH_GETENTROPY_SYS_RANDOM:E="no") ;
-        Configure WITH_GETENTROPY_SYS_RANDOM ;
-    }
+    return $(result) ;
 }
 
-# Posix-Configure-Getrandom
+# Posix-Configure-Getrandom [pkg]
 #
-# Detects getrandom from sys/random.h. Sets WITH_GETRANDOM.
+# Detects getrandom from sys/random.h.
+# On success sets pkg.DEFINES and returns pkg. Default pkg is posix.getrandom.
 
-rule Posix-Configure-Getrandom
+rule Posix-Configure-Getrandom ( pkg ? )
 {
-    WITH_GETRANDOM = [ CheckBuildC++ "#include <sys/random.h>"
-                                     "int main() { unsigned char b[1];"
-                                     "return (int) getrandom(b, 1, 0); }" ] ;
+    pkg ?= posix.getrandom ;
 
-    if $(WITH_GETRANDOM)
+    local result ;
+    local defines = [ Package-Defines $(pkg) ] ;
+
+    local ok = [ CheckBuildC++ "#include <sys/random.h>"
+                               "int main() { unsigned char b[1];"
+                               "return (int) getrandom(b, 1, 0); }"
+                             : $(defines) ] ;
+
+    if $(ok)
     {
-        EchoOption WITH_GETRANDOM : "getrandom" : $(WITH_GETRANDOM:E="no") ;
-        Configure WITH_GETRANDOM ;
+        defines += [ FDefines GETRANDOM ] ;
+        Package-SetDefines $(pkg) : $(defines) ;
+        Package-Configure $(pkg) ;
+        result = $(pkg) ;
     }
+
+    return $(result) ;
 }
 
-# Posix-Configure-Urandom
+# Posix-Configure-Urandom [pkg]
 #
-# Marks /dev/urandom as the fallback random source when neither
-# getentropy nor getrandom is available. Sets WITH_URANDOM.
+# Marks /dev/urandom as the fallback random source.
+# Sets pkg.DEFINES and returns pkg. Default pkg is posix.urandom.
 
-rule Posix-Configure-Urandom
+rule Posix-Configure-Urandom ( pkg ? )
 {
-    EchoOption WITH_URANDOM : "/dev/urandom" : "yes" ;
-    Configure WITH_URANDOM ;
+    pkg ?= posix.urandom ;
+
+    local defines = [ Package-Defines $(pkg) ] ;
+    defines += [ FDefines URANDOM ] ;
+
+    Package-SetDefines $(pkg) : $(defines) ;
+    Package-Configure $(pkg) ;
+
+    return $(pkg) ;
 }
 
-# Posix-Configure-Getifaddrs
+# Posix-Configure-Getifaddrs [pkg]
 #
-# Detects getifaddrs. Sets WITH_GETIFADDRS.
+# Detects getifaddrs.
+# On success returns pkg. Default pkg is posix.getifaddrs.
 
-rule Posix-Configure-Getifaddrs
+rule Posix-Configure-Getifaddrs ( pkg ? )
 {
-    WITH_GETIFADDRS = [ CheckBuildC++ "#include <ifaddrs.h>"
-                                      "int main() { struct ifaddrs* ifa; getifaddrs(&ifa); return 0; }"
-                                     : ""
-                                     : "" ] ;
+    pkg ?= posix.getifaddrs ;
 
-    EchoOption WITH_GETIFADDRS : "getifaddrs" ;
+    local result ;
+    local defines = [ Package-Defines $(pkg) ] ;
 
-    if $(WITH_GETIFADDRS)
+    local ok = [ CheckBuildC++ "#include <ifaddrs.h>"
+                               "int main() { struct ifaddrs* ifa; getifaddrs(&ifa); return 0; }"
+                             : $(defines) ] ;
+
+    if $(ok)
     {
-        Configure WITH_GETIFADDRS ;
+        Package-Configure $(pkg) ;
+        result = $(pkg) ;
     }
+
+    return $(result) ;
 }
 
 } # JAMBASE_POSIX_JAM_INCLUDED
