@@ -6,21 +6,19 @@ Load package.jam ;
 
 # Posix-Configure-Api
 #
-# Sets WITH_OSAPI to posix when not already set.
-# Exception: does not use the Package interface.
+# Sets TARGET_OSAPI to posix when not already set.
+# Returns posix. Does not use the Package interface.
 
 rule Posix-Configure-Api
 {
-    if ! $(WITH_OSAPI)
+    if ! $(TARGET_OSAPI)
     {
-        WITH_OSAPI = posix ;
+        TARGET_OSAPI = posix ;
+        EchoOption TARGET_OSAPI : "Target OS API" ;
+        Configure TARGET_OSAPI ;
     }
 
-    if $(WITH_OSAPI) = posix
-    {
-        EchoOption WITH_OSAPI : "OS API" ;
-        Configure WITH_OSAPI ;
-    }
+    return posix ;
 }
 
 # Posix-Configure-Clock [pkg]
