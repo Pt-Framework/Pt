@@ -477,23 +477,22 @@ libraries that every application needs (@c INSTALL_BIN, @c INSTALL_LIB).
 Programs, scripts, plugins and modules such as the OpenSSL @c ossl-modules/
 are not listed.
 
-The project decides what to stage and install and with which rules. For every
-package:
+The project decides what to copy into its build output, what to install, and
+with which rules. For every package:
 
 @code
-rule StageRuntimeFile ( pkg : sourceDir : rel : installDir )
+rule CopyRuntimeFile ( sourceDir : rel )
 {
-    local SEARCH_SOURCE = [ FDirName $(sourceDir) $(rel:D) ] ;
-    local SOURCE_GRIST = [ FGrist prebuilt $(pkg) $(rel:D) ] ;
+    local file = [ FGristFiles $(rel:BS) ] ;
 
-    local name = $(rel:BS) ;
-    local staged = $(name:G=stage!$(SOURCE_GRIST)) ;
+    File $(file) : [ FDirName $(sourceDir) $(rel) ] ;
+    MakeLocate $(file) : [ FDirName $(LOCATE_TARGET) $(rel:D) ] ;
+    Clean clean : $(file) ;
+}
 
-    File $(staged) : [ FGristFiles $(name) ] ;
-    MakeLocate $(staged) : [ FDirName $(LOCATE_TARGET) $(rel:D) ] ;
-    Clean clean : $(staged) ;
-
-    InstallFile [ FDirName $(installDir) $(rel:D) ] : $(name) ;
+rule InstallRuntimeFile ( rel : installDir )
+{
+    InstallFile [ FDirName $(installDir) $(rel:D) ] : $(rel:BS) ;
 }
 
 Prebuilt-Import $(PT_PREBUILT_ROOT) ;
@@ -502,16 +501,18 @@ for local pkg in [ Prebuilt-Packages ]
 {
     for local rel in [ Prebuilt-Install-Bin $(pkg) ]
     {
-        StageRuntimeFile $(pkg) : [ Prebuilt-Bin $(pkg) ] : $(rel) : $(BINDIR) ;
+        CopyRuntimeFile [ Prebuilt-Bin $(pkg) ] : $(rel) ;
+        InstallRuntimeFile $(rel) : $(BINDIR) ;
     }
 }
 @endcode
 
-@c Prebuilt-Install-Lib works the same with @c Prebuilt-Lib. The paths keep
-their subdirectories. @c SEARCH_SOURCE locates the source file, and the
-grist keeps equal file names of different packages and directories apart.
-For a smaller set, name the packages directly. To include packages that
-one of them depends on, first use @c local packages = [ Prebuilt-Depends openssl ] ;.
+The copy lets a program run and be debugged from its build output. The install
+takes that copy. @c Prebuilt-Install-Lib works the same with @c Prebuilt-Lib.
+The paths keep their subdirectories. File names must be unique across the
+listed packages, because they end up in the same directory. For a smaller set,
+name the packages directly. To include packages that one of them depends on,
+first use @c local packages = [ Prebuilt-Depends openssl ] ;.
 
 An application that needs modules, such as OpenSSL providers, finds them with
 @c Prebuilt-Lib and @c Prebuilt-Files, and chooses the destination and search

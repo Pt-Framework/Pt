@@ -39,10 +39,45 @@ Load unittest.jam ;
 Load lsbpkg.jam ;
 Load package.jam ;
 Load builtin.jam ;
+Load prebuilt.jam ;
 
 # set default directory to build objects and targets
 # ALL_LOCATE_OBJECTS ?= [ FDirName $(PT_TOP) output ] ;
 # ALL_LOCATE_TARGET ?= [ FDirName $(PT_TOP) output ] ;
+
+#############################################################################
+# Prebuilt runtime libraries
+#############################################################################
+
+if $(PT_PREBUILT_ROOT)
+{
+    Prebuilt-Import $(PT_PREBUILT_ROOT) ;
+
+    for local pkg in [ Prebuilt-Packages ]
+    {
+        for local rel in [ Prebuilt-Install-Bin $(pkg) ]
+        {
+            local _file = $(rel:BS:G=prebuilt) ;
+
+            File $(_file) : [ FDirName [ Prebuilt-Bin $(pkg) ] $(rel) ] ;
+            MakeLocate $(_file) : [ FDirName $(PT_OUTPUT_TARGET) $(rel:D) ] ;
+            Clean clean : $(_file) ;
+
+            InstallFile [ FDirName $(PT_INSTALL_BINDIR) $(rel:D) ] : $(_file) ;
+        }
+
+        for local rel in [ Prebuilt-Install-Lib $(pkg) ]
+        {
+            local _file = $(rel:BS:G=prebuilt) ;
+
+            File $(_file) : [ FDirName [ Prebuilt-Lib $(pkg) ] $(rel) ] ;
+            MakeLocate $(_file) : [ FDirName $(PT_OUTPUT_TARGET) $(rel:D) ] ;
+            Clean clean : $(_file) ;
+
+            InstallFile [ FDirName $(PT_INSTALL_LIBDIR) $(rel:D) ] : $(_file) ;
+        }
+    }
+}
 
 #############################################################################
 # Pt Header Files
@@ -168,46 +203,6 @@ PT_INCLUDES_SUBDIR = [ FDirName $(PT_TOP) include Pt Forms ] ;
 PT_INSTALL_INCLUDES = [ GLOB $(PT_INCLUDES_SUBDIR) : *.h  ] ;
 PT_INSTALL_INCLUDES += [ GLOB $(PT_INCLUDES_SUBDIR) : *.tpp  ] ;
 InstallFile [ FDirName $(PT_INSTALL_INCLUDEDIR) Pt Forms ] : $(PT_INSTALL_INCLUDES:BS) ;
-
-#############################################################################
-# Prebuilt runtime libraries
-#############################################################################
-
-rule PrebuiltRuntimeFile ( pkg : sourceDir : rel : installDir )
-{
-    local SEARCH_SOURCE = [ FDirName $(sourceDir) $(rel:D) ] ;
-    local SOURCE_GRIST = [ FGrist prebuilt $(pkg) $(rel:D) ] ;
-
-    local _name = $(rel:BS) ;
-    local _staged = $(_name:G=stage!$(SOURCE_GRIST)) ;
-
-    File $(_staged) : [ FGristFiles $(_name) ] ;
-    MakeLocate $(_staged) : [ FDirName $(PT_OUTPUT_TARGET) $(rel:D) ] ;
-    Clean clean : $(_staged) ;
-
-    InstallFile [ FDirName $(installDir) $(rel:D) ] : $(_name) ;
-}
-
-if $(PT_PREBUILT_ROOT)
-{
-    Load prebuilt.jam ;
-    Prebuilt-Import $(PT_PREBUILT_ROOT) ;
-
-    for local pkg in [ Prebuilt-Packages ]
-    {
-        for local rel in [ Prebuilt-Install-Bin $(pkg) ]
-        {
-            PrebuiltRuntimeFile $(pkg) : [ Prebuilt-Bin $(pkg) ] : $(rel)
-                                : $(PT_INSTALL_BINDIR) ;
-        }
-
-        for local rel in [ Prebuilt-Install-Lib $(pkg) ]
-        {
-            PrebuiltRuntimeFile $(pkg) : [ Prebuilt-Lib $(pkg) ] : $(rel)
-                                : $(PT_INSTALL_LIBDIR) ;
-        }
-    }
-}
 
 #############################################################################
 # Pt Build Targets

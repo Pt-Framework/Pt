@@ -94,7 +94,7 @@ obtain the closure, then iterates `Prebuilt-Install-Bin` and
 `Prebuilt-Install-Lib` per package, with `Prebuilt-Bin` and `Prebuilt-Lib` as
 base directories. `Prebuilt-Files-Bin` and `Prebuilt-Files-Lib` list all files
 of a package for consumers that need modules or plugins. The bundle does not
-choose staging or installation. `Prebuilt-Enable` does not select runtime files.
+choose copying into the build output or installation. `Prebuilt-Enable` does not select runtime files.
 
 OpenSSL is one package `openssl`. Its entry is the complete public
 usage (libraries `ssl` and `crypto`, extra include or lib paths when

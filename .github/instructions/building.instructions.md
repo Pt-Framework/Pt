@@ -83,7 +83,8 @@ not select how files are installed. The manifest lists runtime libraries per
 package (`INSTALL_BIN`, `INSTALL_LIB`). A consuming Jamfile iterates
 `Prebuilt-Packages` or `Prebuilt-Depends`, reads `Prebuilt-Install-Bin` and
 `Prebuilt-Install-Lib` relative to `Prebuilt-Bin` and `Prebuilt-Lib`, then
-explicitly stages or installs them with its own `File`, `MakeLocate`, and
+explicitly copies them into its build output and installs them with its own
+`File`, `MakeLocate`, and
 `InstallFile` rules. `Prebuilt-Files-Bin` and `Prebuilt-Files-Lib` return all
 files, for example to locate plugins.
 
