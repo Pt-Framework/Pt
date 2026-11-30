@@ -49,26 +49,28 @@ description: "Build system & setup"
 Third-party libraries (zlib, png, jpeg, FreeType, OpenSSL) can come from a
 prebuilt root instead of system or vendrized inline sources.
 
-- `--with-prebuilt` - default `<id>`, check the remote SHA-256, download
-  `<id>.tar.gz` into `prebuilt/<id>/` when it changed, then configure.
+- `--with-prebuilt` - default `<id>`, use `prebuilt/<id>/` when it exists and
+  its `meta/version` equals `PREBUILT_RELEASE`, else download `<id>.tar.gz`
+  into it, then configure.
 - `--with-prebuilt=<id>` - same, with that explicit identity.
-- `--prebuilt-local` - modifier of `--with-prebuilt`. Skip the network and
-  use `prebuilt/<id>/` on disk. Error if that directory is missing. Alone it
-  does not select a prebuilt.
+- `--prebuilt-update` - modifier of `--with-prebuilt`. Also check the remote
+  SHA-256 and download when it differs from `meta/sha256`. Alone it does not
+  select a prebuilt.
 
 `<id>` is `<os>-<arch>-<toolset>[-<abi>]`, e.g. `windows-x64-msvc-md`.
 Windows always has an ABI tag. Other OS omit it until an ABI split exists.
 
 - Default cache: `prebuilt/<id>/`
-- Release tag: `PREBUILT_RELEASE` (default `prebuilt-2026.11.0`), form
-  `prebuilt-YYYY.MM.N` (`MM` always two digits, `N` starts at `0` each month).
-- Fetch URL: `https://github.com/Pt-Framework/Pt/releases/download/$(PREBUILT_RELEASE)/$(id).tar.gz`
+- Release version: `PREBUILT_RELEASE` (default `2026.11.0`), form
+  `YYYY.MM.N` (`MM` always two digits, `N` starts at `0` each month).
+  Release tag: `PREBUILT_NAME` = `prebuilt-$(PREBUILT_RELEASE)`.
+- Fetch URL: `https://github.com/Pt-Framework/Pt/releases/download/$(PREBUILT_NAME)/$(id).tar.gz`
   The checksum is the same URL with `.sha256` appended. It is one line.
   After a download it is stored at `prebuilt/<id>/meta/sha256`.
 
 User overrides still win: `--with-inline-zlib` / `--with-inline-libpng` /
 `--with-inline-libjpeg` / `--with-inline-freetype`, and dotted package
-flags (`-szlib.INCLUDES=...` and the rest). `Prebuilt-Use` does not
+flags (`-szlib.INCLUDES=...` and the rest). `Prebuilt-Enable` does not
 overwrite already set values.
 
 SSL backends: `--with-inline-openssl` / `--with-inline-mbedtls` select

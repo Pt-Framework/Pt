@@ -47,11 +47,40 @@ rule Prebuilt-Id ( abi ? )
     return $(id) ;
 }
 
+# Prebuilt-Exists <root> : <version>
+#
+# Returns root when a bundle is present and, if <version> is given,
+# meta/version equals it.
+rule Prebuilt-Exists ( root : version ? )
+{
+    local result ;
+
+    if [ FILE_GET_CONTENTS [ FDirName $(root) meta sha256 ] ]
+    {
+        if ! $(version) || [ Prebuilt-Version $(root) ] = $(version)
+        {
+            result = $(root) ;
+        }
+    }
+
+    return $(result) ;
+}
+
+# Prebuilt-Version <root>
+#
+# Release version from meta/version. Empty for a bundle that was not
+# fetched (hand-made or vendor bundle) or when root does not exist.
+#
+rule Prebuilt-Version ( root )
+{
+    return [ FILE_GET_CONTENTS [ FDirName $(root) meta version ] ] ;
+}
+
 # Prebuilt-Fetch-Url <url> : <root> : <headers>
 #
 # Download <url> when <url>.sha256 differs from root/meta/sha256.
 # Each side is one line. The download is temporary. After extract,
-# that line is written to root/meta/sha256. meta/format, meta/version
+# that line is added to root/meta/sha256. meta/format, meta/version
 # and meta/id come with the archive and are one line each. <headers>
 # is an optional list of Name: value lines. Returns root when
 # fetched, empty when up to date.
@@ -61,7 +90,7 @@ rule Prebuilt-Fetch-Url ( url : root : headers * )
     Fetch-Configure ;
 
     local shaTmp     = $(root).sha256.tmp ;
-    local archiveTmp = $(root).tmp ;
+    local archiveTmp = $(root)-archive.tmp ;
     local sha        = [ FDirName $(root) meta sha256 ] ;
     local fetched    = ;
 
@@ -71,16 +100,32 @@ rule Prebuilt-Fetch-Url ( url : root : headers * )
 
     if $(remote) != $(current)
     {
+        Fetch-RmDir $(root).tmp ;
+        FILE_REMOVE $(archiveTmp) ;
+
         Fetch-Url $(url) : $(archiveTmp) : $(headers) ;
-        Fetch-RmDir $(root) ;
-        Fetch-Unzip $(archiveTmp) : $(root) ;
+        Fetch-Unzip $(archiveTmp) : $(root).tmp ;
+        FILE_REMOVE $(archiveTmp) ;
+
+        if ! [ FILE_RENAME $(shaTmp) : [ FDirName $(root).tmp meta sha256 ] ]
+        {
+            Exit "Error: cannot write prebuilt checksum:" $(root).tmp ;
+        }
+
         FILE_REMOVE $(sha) ;
-        FILE_WRITE $(sha) : $(remote) ;
+        Fetch-RmDir $(root) ;
+
+        if ! [ FILE_RENAME $(root).tmp : $(root) ]
+        {
+            Exit "Error: cannot install prebuilt:" $(root) ;
+        }
+
         fetched = $(root) ;
     }
-
-    FILE_REMOVE $(shaTmp) ;
-    FILE_REMOVE $(archiveTmp) ;
+    else
+    {
+        FILE_REMOVE $(shaTmp) ;
+    }
 
     return $(fetched) ;
 }
@@ -99,18 +144,11 @@ rule Prebuilt-Import ( root )
     {
         local jamfile = [ FDirName $(prebuilt.ROOT) prebuilt.jam ] ;
 
-        if ! [ CHECK_IF_FILE $(jamfile) ]
-        {
-            Exit "Error: prebuilt prebuilt.jam not found:" $(jamfile) ;
-        }
-        else
-        {
-            include $(jamfile) ;
+        include $(jamfile) ;
 
-            if $(prebuilt.VERSION) != 1
-            {
-                Exit "Error: unsupported prebuilt.VERSION:" $(prebuilt.VERSION) ;
-            }
+        if $(prebuilt.VERSION) != 1
+        {
+            Exit "Error: unsupported prebuilt.VERSION:" $(prebuilt.VERSION) ;
         }
     }
 }

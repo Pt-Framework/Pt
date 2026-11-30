@@ -273,7 +273,7 @@ rule GetOption
 #
 # Returns yes when an option is present in ARGV, with or without =value.
 #
-# PREBUILT_LOCAL = [ HasOption --prebuilt-local ] ;
+# PREBUILT_UPDATE = [ HasOption --prebuilt-update ] ;
 #
 rule HasOption
 {

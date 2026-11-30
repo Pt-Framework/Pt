@@ -541,12 +541,13 @@ Load builtin.jam ;
 
 WITH_PREBUILT = [ HasOption --with-prebuilt ] ;
 PREBUILT_ID ?= [ GetOption --with-prebuilt ] ;
-PREBUILT_LOCAL = [ HasOption --prebuilt-local ] ;
-PREBUILT_RELEASE ?= prebuilt-2026.11.0 ;
+PREBUILT_UPDATE = [ HasOption --prebuilt-update ] ;
+PREBUILT_RELEASE ?= "2026.11.0" ;
+PREBUILT_NAME = prebuilt-$(PREBUILT_RELEASE) ;
 PREBUILT_DIST_ROOT = "https://github.com/Pt-Framework/Pt/releases/download" ;
-PREBUILT_DIST_ROOT = "$(PREBUILT_DIST_ROOT)/$(PREBUILT_RELEASE)" ;
+PREBUILT_DIST_ROOT = "$(PREBUILT_DIST_ROOT)/$(PREBUILT_NAME)" ;
 
-EchoOption --prebuilt-local : "Local prebuilt" : $(PREBUILT_LOCAL:E="no") ;
+EchoOption --prebuilt-update : "Update prebuilt" : $(PREBUILT_UPDATE:E="no") ;
 EchoOption --with-prebuilt=<id> : "Enable prebuilt" : $(WITH_PREBUILT:E="no") ;
 
 if $(WITH_PREBUILT)
@@ -565,19 +566,20 @@ if $(WITH_PREBUILT)
         }
     }
 
-    PT_PREBUILT_ROOT = [ FDirName $(PT_TOP) prebuilt $(PREBUILT_ID) ] ;
+    PT_PREBUILT_ROOT ?= [ FDirName $(PT_TOP) prebuilt $(PREBUILT_ID) ] ;
     EchoOption PREBUILT_ID : "Using prebuilt" ;
 
-    if ! $(PREBUILT_LOCAL)
+    if ! [ Prebuilt-Exists $(PT_PREBUILT_ROOT) : $(PREBUILT_RELEASE) ] ||
+       $(PREBUILT_UPDATE)
     {
-        local bundleUrl = $(PREBUILT_DIST_ROOT)/$(PREBUILT_ID:S=.tar.gz) ;
-        Prebuilt-Fetch-Url $(bundleUrl) : $(PT_PREBUILT_ROOT) ;
-        EchoOption PREBUILT_RELEASE : "Fetched prebuilt" ;
+        local distUrl = $(PREBUILT_DIST_ROOT)/$(PREBUILT_ID:S=.tar.gz) ;
+        local fetched = [ Prebuilt-Fetch-Url $(distUrl) : $(PT_PREBUILT_ROOT) ] ;
+        EchoOption PREBUILT_NAME : "Prebuilt update" : $(fetched:E="up to date") ;
     }
 
+    Prebuilt-Import $(PT_PREBUILT_ROOT) ;
     Configure PT_PREBUILT_ROOT ;
 
-    Prebuilt-Import $(PT_PREBUILT_ROOT) ;
     local packages = [ Prebuilt-Packages ] ;
     PT_PREBUILT_BIN_FILES = [ Prebuilt-Bin $(packages) ] ;
     PT_PREBUILT_LIB_FILES = [ Prebuilt-Lib $(packages) ] ;

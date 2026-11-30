@@ -16,8 +16,9 @@ flags. See @ref jam-usage for the rest of the configure and build process.
 
 @section jam-prebuilt-page-Using Using Prebuilt Dependencies
 
-The usual command checks the matching bundle on the server, downloads it when
-the checksum changed, then configures the build:
+The usual command uses the matching bundle under @c prebuilt when it is
+present and belongs to the current release, downloads it otherwise, then
+configures the build:
 
 @code
 jam.bat configure --with-prebuilt
@@ -32,15 +33,29 @@ name pins the folder under @c prebuilt:
 ./jam.sh configure --with-prebuilt=macos-arm64-clang
 @endcode
 
-@c --with-prebuilt always contacts the network. A dropped connection fails
-configure even when a cached folder is present. To use the tree on disk without
-checking the server, add @c --prebuilt-local. That flag does nothing on its
-own; it only modifies @c --with-prebuilt. A local-only name that is not on the
-server uses the same pair. The command fails if the folder is missing.
+A download happens only when the folder has no @c prebuilt.jam or when its
+@c meta/version differs from @c PREBUILT_RELEASE (the version without the
+@c prebuilt- prefix). Otherwise configure does not contact the network, so
+it also works offline with a present folder. A folder without @c meta/version,
+such as a hand-made bundle, does not match and is downloaded; write
+@c meta/version with the release to keep it.
+
+To keep working offline with a bundle that is older than @c PREBUILT_RELEASE,
+pass the installed version, which is the content of @c meta/version:
 
 @code
-./jam.sh configure --with-prebuilt --prebuilt-local
-./jam.sh configure --with-prebuilt=my-vendor --prebuilt-local
+./jam.sh configure --with-prebuilt -sPREBUILT_RELEASE=<installed version>
+@endcode
+
+To check the server for a changed archive although the folder is current, add
+@c --prebuilt-update. Jam compares the remote @c .sha256 line with
+@c meta/sha256 and downloads only when they differ. That flag does nothing on
+its own; it only modifies @c --with-prebuilt. A dropped connection fails
+configure.
+
+@code
+./jam.sh configure --with-prebuilt --prebuilt-update
+./jam.sh configure --with-prebuilt=windows-x64-msvc-md --prebuilt-update
 @endcode
 
 The platform folder name is @c os-arch-toolset, with an extra suffix on
@@ -64,19 +79,22 @@ setting and that Windows suffix are separate: on Linux and macOS the same
 folder is used for both debug and release builds.
 
 The default location is @c prebuilt/<name> in the project root. The download
-uses the release tag @c PREBUILT_RELEASE (default @c prebuilt-2026.11.0).
+uses the release tag @c PREBUILT_NAME, which is @c prebuilt- followed by
+@c PREBUILT_RELEASE (default @c 2026.11.0, so the tag is
+@c prebuilt-2026.11.0).
 Published tags have the form @c prebuilt-YYYY.MM.N: the month is always two
 digits, and @c N starts at @c 0 for the first bundle of that month. The
 archive URL ends with the tag and the platform name:
 
 @verbatim
-https://github.com/Pt-Framework/Pt/releases/download/<PREBUILT_RELEASE>/<name>.tar.gz
+https://github.com/Pt-Framework/Pt/releases/download/<PREBUILT_NAME>/<name>.tar.gz
 @endverbatim
 
 The checksum is the same URL with @c .sha256 appended, for example
 @c windows-x64-msvc-md.tar.gz.sha256. That file is one line, the SHA-256
 of the archive. After a download Jam stores the same line at
-@c prebuilt/<name>/meta/sha256. The next configure compares the two lines.
+@c prebuilt/<name>/meta/sha256. A configure with @c --prebuilt-update
+compares the two lines.
 The archive also contains @c meta/format, @c meta/version and @c meta/id,
 each one line. @c format is @c 1. @c version is the release tag without
 the @c prebuilt- prefix. @c id is the platform folder name.
@@ -117,7 +135,8 @@ Builtin-Configure fallback
 then reads those values: prebuilt paths, @c -s hints, or an empty system
 probe (pkg-config and compiler paths). There is no fallback from one
 platform folder to another. If the chosen folder is missing, configure
-reports an error. If the probe fails, zlib, png, jpeg and FreeType fall
+downloads it; it reports an error only when that download fails. If the
+probe fails, zlib, png, jpeg and FreeType fall
 back to sources in the tree.
 
 OpenSSL and mbedTLS are the Pt-Ssl backends. Builtin runs only for
@@ -367,13 +386,23 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
   Builds the platform folder name from @c TARGET_OS, @c TARGET_OSPLAT and
   @c TOOLSET, with an optional extra suffix such as @c md.
 
+- @c Prebuilt-Exists ( root : version ? ) \n
+  Returns @c root when @c root/prebuilt.jam exists and, if @c version is
+  given, @c meta/version equals it. Empty otherwise. Does not check
+  integrity.
+
+- @c Prebuilt-Version ( root ) \n
+  Returns the content of @c root/meta/version. Empty when it does not
+  exist.
+
 - @c Prebuilt-Fetch-Url ( url : root : headers * ) \n
   Downloads @c url when the remote @c url.sha256 line differs from
-  @c root/meta/sha256. Replaces @c root with the unzipped archive and
-  writes that line to @c root/meta/sha256. The downloaded checksum is
-  removed. @c headers is an optional list of @c Name: value lines applied
-  to both downloads of that bundle. Any download failure exits. Detects
-  curl and tar itself.
+  @c root/meta/sha256; a missing @c meta/sha256 always downloads. Replaces
+  @c root with the unzipped archive and writes that line to
+  @c root/meta/sha256. The downloaded checksum is removed. Returns @c root
+  after a download, empty when up to date. @c headers is an optional list
+  of @c Name: value lines applied to both downloads of that bundle. Any
+  download failure exits. Detects curl and tar itself.
 
 - @c Prebuilt-Import ( root ) \n
   Binds the bundle at @c root, sets @c prebuilt.ROOT, includes @c prebuilt.jam,
@@ -460,9 +489,10 @@ redistributable. Release products use @c md. Local debug builds may place
 @section jam-prebuilt-page-Produce Creating Prebuilt Dependencies
 
 A bundle can be written by hand: fill the per-package directories, write
-@c prebuilt.jam, and point @c --with-prebuilt --prebuilt-local at the
-platform folder under @c prebuilt. Conan is not required. @c prebuilt.jam is
-@c KEY = value assignments and is readable without running Jam.
+@c prebuilt.jam, write @c meta/version with the value of @c PREBUILT_RELEASE,
+and point @c --with-prebuilt at the platform folder under @c prebuilt. Conan
+is not required. @c prebuilt.jam is @c KEY = value assignments and is readable
+without running Jam.
 
 A generator, including one driven by Conan in CI, writes the same layout:
 
