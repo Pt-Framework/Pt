@@ -66,6 +66,9 @@ bundle root:
 - `prebuilt.<pkg>.LIBDIR` — library paths relative to the bundle root
   (only when not `<pkg>/lib`)
 - `prebuilt.<pkg>.LINKFLAGS` — extra linker flags
+- `prebuilt.<pkg>.INSTALL_BIN` — runtime libraries every application needs,
+  relative to `<pkg>/bin`, written with `/`. Plugins and modules are not listed
+- `prebuilt.<pkg>.INSTALL_LIB` — the same relative to `<pkg>/lib`
 - `prebuilt.<pkg>.VERSION` — version string
 
 Optional fields (ignored by Jam, available for other tools):
@@ -87,8 +90,11 @@ it only for include paths and library search directories. There is no
 linkage field and no walk for `LINKLIBS`, `DEFINES` or `LINKFLAGS`.
 
 Deployment uses the same graph. A consumer calls `Prebuilt-Depends` to
-obtain the closure, then `Prebuilt-Bin` and `Prebuilt-Lib` to collect
-the files to install. `Prebuilt-Enable` does not select runtime files.
+obtain the closure, then iterates `Prebuilt-Install-Bin` and
+`Prebuilt-Install-Lib` per package, with `Prebuilt-Bin` and `Prebuilt-Lib` as
+base directories. `Prebuilt-Files-Bin` and `Prebuilt-Files-Lib` list all files
+of a package for consumers that need modules or plugins. The bundle does not
+choose staging or installation. `Prebuilt-Enable` does not select runtime files.
 
 OpenSSL is one package `openssl`. Its entry is the complete public
 usage (libraries `ssl` and `crypto`, extra include or lib paths when

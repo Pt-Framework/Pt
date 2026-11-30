@@ -170,22 +170,41 @@ PT_INSTALL_INCLUDES += [ GLOB $(PT_INCLUDES_SUBDIR) : *.tpp  ] ;
 InstallFile [ FDirName $(PT_INSTALL_INCLUDEDIR) Pt Forms ] : $(PT_INSTALL_INCLUDES:BS) ;
 
 #############################################################################
-# Prebuilt prefix files
+# Prebuilt runtime libraries
 #############################################################################
+
+rule PrebuiltRuntimeFile ( pkg : sourceDir : rel : installDir )
+{
+    local SEARCH_SOURCE = [ FDirName $(sourceDir) $(rel:D) ] ;
+    local SOURCE_GRIST = [ FGrist prebuilt $(pkg) $(rel:D) ] ;
+
+    local _name = $(rel:BS) ;
+    local _staged = $(_name:G=stage!$(SOURCE_GRIST)) ;
+
+    File $(_staged) : [ FGristFiles $(_name) ] ;
+    MakeLocate $(_staged) : [ FDirName $(PT_OUTPUT_TARGET) $(rel:D) ] ;
+    Clean clean : $(_staged) ;
+
+    InstallFile [ FDirName $(installDir) $(rel:D) ] : $(_name) ;
+}
 
 if $(PT_PREBUILT_ROOT)
 {
-    local sources = $(PT_PREBUILT_BIN_FILES) $(PT_PREBUILT_LIB_FILES) ;
+    Load prebuilt.jam ;
+    Prebuilt-Import $(PT_PREBUILT_ROOT) ;
 
-    for local src in $(sources)
+    for local pkg in [ Prebuilt-Packages ]
     {
-        if $(src:S) = $(SUFDLL)
+        for local rel in [ Prebuilt-Install-Bin $(pkg) ]
         {
-            local dest = $(src:BS) ;
-            File $(dest) : $(src) ;
-            MakeLocate $(dest) : $(PT_OUTPUT_TARGET) ;
-            Clean clean : $(dest) ;
-            InstallFile $(PT_INSTALL_BINDIR) : $(src) ;
+            PrebuiltRuntimeFile $(pkg) : [ Prebuilt-Bin $(pkg) ] : $(rel)
+                                : $(PT_INSTALL_BINDIR) ;
+        }
+
+        for local rel in [ Prebuilt-Install-Lib $(pkg) ]
+        {
+            PrebuiltRuntimeFile $(pkg) : [ Prebuilt-Lib $(pkg) ] : $(rel)
+                                : $(PT_INSTALL_LIBDIR) ;
         }
     }
 }

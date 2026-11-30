@@ -569,8 +569,8 @@ if $(WITH_PREBUILT)
     PT_PREBUILT_ROOT ?= [ FDirName $(PT_TOP) prebuilt $(PREBUILT_ID) ] ;
     EchoOption PREBUILT_ID : "Using prebuilt" ;
 
-    if ! [ Prebuilt-Exists $(PT_PREBUILT_ROOT) : $(PREBUILT_RELEASE) ] ||
-       $(PREBUILT_UPDATE)
+    if $(PREBUILT_UPDATE) || ! [ Prebuilt-Exists $(PT_PREBUILT_ROOT) :
+                                                 $(PREBUILT_RELEASE) ]
     {
         local distUrl = $(PREBUILT_DIST_ROOT)/$(PREBUILT_ID:S=.tar.gz) ;
         local fetched = [ Prebuilt-Fetch-Url $(distUrl) : $(PT_PREBUILT_ROOT) ] ;
@@ -579,12 +579,6 @@ if $(WITH_PREBUILT)
 
     Prebuilt-Import $(PT_PREBUILT_ROOT) ;
     Configure PT_PREBUILT_ROOT ;
-
-    local packages = [ Prebuilt-Packages ] ;
-    PT_PREBUILT_BIN_FILES = [ Prebuilt-Bin $(packages) ] ;
-    PT_PREBUILT_LIB_FILES = [ Prebuilt-Lib $(packages) ] ;
-    Configure PT_PREBUILT_BIN_FILES ;
-    Configure PT_PREBUILT_LIB_FILES ;
 }
 
 #############################################################################

@@ -227,6 +227,11 @@ never raw flags (@c -l, @c -I, @c -D, @c -framework, @c /LIBPATH):
 - @c prebuilt.<pkg>.LIBDIR: library paths relative to
   @c prebuilt.ROOT, only if not @c $(pkg)/lib.
 - @c prebuilt.<pkg>.LINKFLAGS: extra linker flags.
+- @c prebuilt.<pkg>.INSTALL_BIN: runtime libraries every application needs,
+  relative to @c $(pkg)/bin and written with @c /. Omit it for static
+  packages. Plugins and modules do not belong here.
+- @c prebuilt.<pkg>.INSTALL_LIB: the same relative to @c $(pkg)/lib, for
+  platforms whose shared libraries live there.
 - @c prebuilt.<pkg>.VERSION: version string for documentation.
 
 Optional fields (ignored by Jam, available for other tools):
@@ -449,37 +454,72 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
   All package names exported by the bundle (@c prebuilt.PACKAGES).
 
 - @c Prebuilt-Bin ( packages + ) / @c Prebuilt-Lib ( packages + ) \n
+  The native @c bin/ or @c lib/ directory of each named package. These rules
+  do not walk dependencies. @c Prebuilt-LibDir returns the link search paths
+  instead.
+
+- @c Prebuilt-Files-Bin ( packages + ) / @c Prebuilt-Files-Lib ( packages + ) \n
   All files below the native @c bin/ or @c lib/ directory of each named
   package. These rules do not walk dependencies.
+
+- @c Prebuilt-Files ( directory ) \n
+  All files below @c directory, recursively.
+
+- @c Prebuilt-Install-Bin ( pkg ) / @c Prebuilt-Install-Lib ( pkg ) \n
+  @c prebuilt.<pkg>.INSTALL_BIN or @c INSTALL_LIB as native paths relative to
+  @c Prebuilt-Bin or @c Prebuilt-Lib of that package.
 
 @section jam-prebuilt-page-Deploy Deployment
 
 Prebuilt bundles keep complete native @c bin/ and @c lib/ directories. They do
-not say which files to install. A package @c bin/ can contain programs as well
-as runtime libraries; Linux and macOS shared libraries commonly remain in
-@c lib/.
+not say how to install. The manifest only lists, per package, the runtime
+libraries that every application needs (@c INSTALL_BIN, @c INSTALL_LIB).
+Programs, scripts, plugins and modules such as the OpenSSL @c ossl-modules/
+are not listed.
 
-The project chooses which packages to copy and whether to take @c bin/ or
-@c lib/, then stages or installs with its own rules. For every package:
+The project decides what to stage and install and with which rules. For every
+package:
 
 @code
-local packages = [ Prebuilt-Packages ] ;
-local sources = [ Prebuilt-Bin $(packages) ] ;
-sources += [ Prebuilt-Lib $(packages) ] ;
-
-for local src in $(sources)
+rule StageRuntimeFile ( pkg : sourceDir : rel : installDir )
 {
-    local dest = $(src:BS) ;
-    File $(dest) : $(src) ;
-    MakeLocate $(dest) : $(LOCATE_TARGET) ;
-    Clean clean : $(dest) ;
-    InstallFile $(BINDIR) : $(src) ;
+    local SEARCH_SOURCE = [ FDirName $(sourceDir) $(rel:D) ] ;
+    local SOURCE_GRIST = [ FGrist prebuilt $(pkg) $(rel:D) ] ;
+
+    local name = $(rel:BS) ;
+    local staged = $(name:G=stage!$(SOURCE_GRIST)) ;
+
+    File $(staged) : [ FGristFiles $(name) ] ;
+    MakeLocate $(staged) : [ FDirName $(LOCATE_TARGET) $(rel:D) ] ;
+    Clean clean : $(staged) ;
+
+    InstallFile [ FDirName $(installDir) $(rel:D) ] : $(name) ;
+}
+
+Prebuilt-Import $(PT_PREBUILT_ROOT) ;
+
+for local pkg in [ Prebuilt-Packages ]
+{
+    for local rel in [ Prebuilt-Install-Bin $(pkg) ]
+    {
+        StageRuntimeFile $(pkg) : [ Prebuilt-Bin $(pkg) ] : $(rel) : $(BINDIR) ;
+    }
 }
 @endcode
 
-For a smaller set, pass package names to @c Prebuilt-Bin or @c Prebuilt-Lib.
-To include files from packages that one of them depends on, first use
-@c local packages = [ Prebuilt-Depends openssl ] ;.
+@c Prebuilt-Install-Lib works the same with @c Prebuilt-Lib. The paths keep
+their subdirectories. @c SEARCH_SOURCE locates the source file, and the
+grist keeps equal file names of different packages and directories apart.
+For a smaller set, name the packages directly. To include packages that
+one of them depends on, first use @c local packages = [ Prebuilt-Depends openssl ] ;.
+
+An application that needs modules, such as OpenSSL providers, finds them with
+@c Prebuilt-Lib and @c Prebuilt-Files, and chooses the destination and search
+path itself:
+
+@code
+local modules = [ Prebuilt-Files [ FDirName [ Prebuilt-Lib openssl ] ossl-modules ] ] ;
+@endcode
 
 @note Windows @c mdd is not redistributable. The debug CRT
 (@c MSVCP*D.dll, @c VCRUNTIME*D.dll) is not in the Visual C++

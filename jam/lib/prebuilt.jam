@@ -4,8 +4,9 @@ JAMBASE_PREBUILT_JAM_INCLUDED = true ;
 # prebuilt.jam
 #
 # Maps a prebuilt bundle onto the common package variables. Loaded on
-# demand by Jamconfigure. Fetch, identity, Prebuilt-Has, Prebuilt-Bin
-# and Prebuilt-Lib live here. Prebuilt-Import root binds the bundle.
+# demand by Jamconfigure and the root Jamfile. Fetch, identity, Prebuilt-Has,
+# Prebuilt-Bin and Prebuilt-Lib live here. Prebuilt-Import root binds the
+# bundle.
 # Prebuilt-Enable pkg fills still-empty pkg.* flag variables.
 
 Load fetch.jam ;
@@ -389,8 +390,8 @@ rule Prebuilt-Files ( directory )
 
 # Prebuilt-Bin <packages>
 #
-# Files below the native bin directory of each named package. Does not resolve
-# package dependencies.
+# Native bin directory of each named package. Does not resolve package
+# dependencies.
 #
 rule Prebuilt-Bin ( packages + )
 {
@@ -398,8 +399,40 @@ rule Prebuilt-Bin ( packages + )
 
     for local pkg in $(packages)
     {
-        local directory = [ FDirName $(prebuilt.ROOT) $(pkg) bin ] ;
+        result += [ FDirName $(prebuilt.ROOT) $(pkg) bin ] ;
+    }
 
+    return $(result) ;
+}
+
+# Prebuilt-Lib <packages>
+#
+# Native lib directory of each named package. Does not resolve package
+# dependencies. Prebuilt-LibDir returns the link search paths instead.
+#
+rule Prebuilt-Lib ( packages + )
+{
+    local result ;
+
+    for local pkg in $(packages)
+    {
+        result += [ FDirName $(prebuilt.ROOT) $(pkg) lib ] ;
+    }
+
+    return $(result) ;
+}
+
+# Prebuilt-Files-Bin <packages>
+#
+# Files below the native bin directory of each named package. Does not resolve
+# package dependencies.
+#
+rule Prebuilt-Files-Bin ( packages + )
+{
+    local result ;
+
+    for local directory in [ Prebuilt-Bin $(packages) ]
+    {
         for local file in [ Prebuilt-Files $(directory) ]
         {
             if ! $(file) in $(result)
@@ -412,19 +445,17 @@ rule Prebuilt-Bin ( packages + )
     return $(result) ;
 }
 
-# Prebuilt-Lib <packages>
+# Prebuilt-Files-Lib <packages>
 #
 # Files below the native lib directory of each named package. Does not resolve
 # package dependencies.
 #
-rule Prebuilt-Lib ( packages + )
+rule Prebuilt-Files-Lib ( packages + )
 {
     local result ;
 
-    for local pkg in $(packages)
+    for local directory in [ Prebuilt-Lib $(packages) ]
     {
-        local directory = [ FDirName $(prebuilt.ROOT) $(pkg) lib ] ;
-
         for local file in [ Prebuilt-Files $(directory) ]
         {
             if ! $(file) in $(result)
@@ -432,6 +463,40 @@ rule Prebuilt-Lib ( packages + )
                 result += $(file) ;
             }
         }
+    }
+
+    return $(result) ;
+}
+
+# Prebuilt-Install-Bin <pkg>
+#
+# prebuilt.$(pkg).INSTALL_BIN as native paths relative to Prebuilt-Bin $(pkg).
+# Runtime libraries every application needs, nothing else.
+#
+rule Prebuilt-Install-Bin ( pkg )
+{
+    local result ;
+
+    for local rel in $(prebuilt.$(pkg).INSTALL_BIN)
+    {
+        result += [ FDirName [ SPLIT_BY_CHARACTERS $(rel) : "/" ] ] ;
+    }
+
+    return $(result) ;
+}
+
+# Prebuilt-Install-Lib <pkg>
+#
+# prebuilt.$(pkg).INSTALL_LIB as native paths relative to Prebuilt-Lib $(pkg).
+# Runtime libraries every application needs, nothing else.
+#
+rule Prebuilt-Install-Lib ( pkg )
+{
+    local result ;
+
+    for local rel in $(prebuilt.$(pkg).INSTALL_LIB)
+    {
+        result += [ FDirName [ SPLIT_BY_CHARACTERS $(rel) : "/" ] ] ;
     }
 
     return $(result) ;
