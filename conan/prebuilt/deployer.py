@@ -1,6 +1,7 @@
 """Conan 2 deployer: one relocatable ABI prefix plus prebuilt.jam."""
 
 import os
+import re
 import shutil
 
 
@@ -14,6 +15,24 @@ PACKAGE_DIR_MAP = {
 }
 
 PREFERRED_ORDER = ("zlib", "png", "jpeg", "freetype", "openssl")
+
+_SONAME = re.compile(r"\.so\.\d+$|\.\d+\.dylib$")
+
+
+def _is_runtime_lib(path):
+    name = os.path.basename(path)
+    if name.lower().endswith(".dll") or _SONAME.search(name):
+        return True
+    return name.endswith((".so", ".dylib")) and not os.path.islink(path)
+
+
+def _runtime_libs(directory):
+    """Shared libraries directly in directory, excluding plugin subdirectories."""
+    if not os.path.isdir(directory):
+        return []
+    return [name for name in sorted(os.listdir(directory))
+            if os.path.isfile(os.path.join(directory, name))
+            and _is_runtime_lib(os.path.join(directory, name))]
 
 
 def _prefix_name(conan_name):
@@ -122,6 +141,8 @@ def _write_prebuilt_jam(path, prebuilt_id, packages):
             ("DEFINES", pkg["defines"]),
             ("INCLUDES", pkg["includes"]),
             ("LIBDIR", extra_libdir),
+            ("INSTALL_BIN", pkg["install_bin"]),
+            ("INSTALL_LIB", pkg["install_lib"]),
             ("VERSION", [pkg["version"]] if pkg["version"] else []),
         ]
         written = False
@@ -195,6 +216,8 @@ def deploy(graph, output_folder, **kwargs):
             "linkflags": linkflags,
             "defines": defines,
             "includes": _extra_includes(pkg_name, cpp, package_folder),
+            "install_bin": _runtime_libs(os.path.join(dest, "bin")),
+            "install_lib": _runtime_libs(os.path.join(dest, "lib")),
             "dep": dep,
         })
         exported.add(pkg_name)
