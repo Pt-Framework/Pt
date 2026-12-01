@@ -66,9 +66,10 @@ bundle root:
 - `prebuilt.<pkg>.LIBDIR` — library paths relative to the bundle root
   (only when not `<pkg>/lib`)
 - `prebuilt.<pkg>.LINKFLAGS` — extra linker flags
-- `prebuilt.<pkg>.INSTALL_BIN` — runtime libraries every application needs,
-  relative to `<pkg>/bin`, written with `/`. Plugins and modules are not listed
-- `prebuilt.<pkg>.INSTALL_LIB` — the same relative to `<pkg>/lib`
+- `prebuilt.<pkg>.RUNTIME` — runtime libraries every application needs, as
+  one list of paths relative to the bundle root, written with `/`, for example
+  `zlib/bin/zlib1.dll`. The second path element (`bin` or `lib`) is the
+  directory role. Plugins and modules are not listed
 - `prebuilt.<pkg>.VERSION` — version string
 
 Optional fields (ignored by Jam, available for other tools):
@@ -90,9 +91,9 @@ it only for include paths and library search directories. There is no
 linkage field and no walk for `LINKLIBS`, `DEFINES` or `LINKFLAGS`.
 
 Deployment uses the same graph. A consumer calls `Prebuilt-Depends` to
-obtain the closure, then iterates `Prebuilt-Install-Bin` and
-`Prebuilt-Install-Lib` per package, with `Prebuilt-Bin` and `Prebuilt-Lib` as
-base directories. `Prebuilt-Files-Bin` and `Prebuilt-Files-Lib` list all files
+obtain the closure, then passes it to `Prebuilt-Runtime-Bin` and
+`Prebuilt-Runtime-Lib`, which return the runtime files by directory role as
+paths relative to that directory. `Prebuilt-Files-Bin` and `Prebuilt-Files-Lib` list all files
 of a package for consumers that need modules or plugins. The bundle does not
 choose copying into the build output or installation. `Prebuilt-Enable` does not select runtime files.
 

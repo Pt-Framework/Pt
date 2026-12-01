@@ -227,11 +227,11 @@ never raw flags (@c -l, @c -I, @c -D, @c -framework, @c /LIBPATH):
 - @c prebuilt.<pkg>.LIBDIR: library paths relative to
   @c prebuilt.ROOT, only if not @c $(pkg)/lib.
 - @c prebuilt.<pkg>.LINKFLAGS: extra linker flags.
-- @c prebuilt.<pkg>.INSTALL_BIN: runtime libraries every application needs,
-  relative to @c $(pkg)/bin and written with @c /. Omit it for static
-  packages. Plugins and modules do not belong here.
-- @c prebuilt.<pkg>.INSTALL_LIB: the same relative to @c $(pkg)/lib, for
-  platforms whose shared libraries live there.
+- @c prebuilt.<pkg>.RUNTIME: runtime libraries every application needs, as
+  one list of paths relative to @c prebuilt.ROOT written with @c /, for example
+  @c zlib/bin/zlib1.dll or @c zlib/lib/libz.so.1. The second path element
+  (@c bin or @c lib) is the directory role. Omit it for static packages.
+  Programs, plugins and modules do not belong here.
 - @c prebuilt.<pkg>.VERSION: version string for documentation.
 
 Optional fields (ignored by Jam, available for other tools):
@@ -470,54 +470,53 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
 - @c Prebuilt-Files ( directory ) \n
   All files below @c directory, recursively.
 
-- @c Prebuilt-Install-Bin ( pkg ) / @c Prebuilt-Install-Lib ( pkg ) \n
-  @c prebuilt.<pkg>.INSTALL_BIN or @c INSTALL_LIB as native paths relative to
-  @c Prebuilt-Bin or @c Prebuilt-Lib of that package.
+- @c Prebuilt-Runtime-Bin ( packages + ) / @c Prebuilt-Runtime-Lib ( packages + ) \n
+  The @c prebuilt.<pkg>.RUNTIME entries of the named packages that live in
+  @c bin/ or @c lib/, as native paths relative to that directory. These rules
+  do not walk dependencies.
 
 @section jam-prebuilt-page-Deploy Deployment
 
 Prebuilt bundles keep complete native @c bin/ and @c lib/ directories. They do
 not say how to install. The manifest only lists, per package, the runtime
-libraries that every application needs (@c INSTALL_BIN, @c INSTALL_LIB).
+libraries that every application needs (@c RUNTIME) as one list.
 Programs, scripts, plugins and modules such as the OpenSSL @c ossl-modules/
 are not listed.
 
 The project decides what to copy into its build output, what to install, and
-with which rules. For every package:
+with which rules. The consumer does not need to know where a bundle keeps its
+files. @c Prebuilt-Runtime-Bin and @c Prebuilt-Runtime-Lib split the list by
+directory role and accept several packages. The files are relative to that
+directory, so they keep their subdirectories but not the package path. A
+@c SubDir on it lets @c File and @c InstallFile find them:
 
 @code
-rule CopyRuntimeFile ( sourceDir : rel )
-{
-    local file = [ FGristFiles $(rel:BS) ] ;
-
-    File $(file) : [ FDirName $(sourceDir) $(rel) ] ;
-    MakeLocate $(file) : [ FDirName $(LOCATE_TARGET) $(rel:D) ] ;
-    Clean clean : $(file) ;
-}
-
-rule InstallRuntimeFile ( rel : installDir )
-{
-    InstallFile [ FDirName $(installDir) $(rel:D) ] : $(rel:BS) ;
-}
-
 Prebuilt-Import $(PT_PREBUILT_ROOT) ;
 
 for local pkg in [ Prebuilt-Packages ]
 {
-    for local rel in [ Prebuilt-Install-Bin $(pkg) ]
+    SubDir PT_TOP [ Prebuilt-Bin $(pkg) ] ;
+
+    for local file in [ Prebuilt-Runtime-Bin $(pkg) ]
     {
-        CopyRuntimeFile [ Prebuilt-Bin $(pkg) ] : $(rel) ;
-        InstallRuntimeFile $(rel) : $(BINDIR) ;
+        Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
+        InstallFile $(PT_INSTALL_BINDIR) : $(file) ;
+    }
+
+    SubDir PT_TOP [ Prebuilt-Lib $(pkg) ] ;
+
+    for local file in [ Prebuilt-Runtime-Lib $(pkg) ]
+    {
+        Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
+        InstallFile $(PT_INSTALL_LIBDIR) : $(file) ;
     }
 }
 @endcode
 
-The copy lets a program run and be debugged from its build output. The install
-takes that copy. @c Prebuilt-Install-Lib works the same with @c Prebuilt-Lib.
-The paths keep their subdirectories. File names must be unique across the
-listed packages, because they end up in the same directory. For a smaller set,
-name the packages directly. To include packages that one of them depends on,
-first use @c local packages = [ Prebuilt-Depends openssl ] ;.
+The copy lets a program run and be debugged from its build output. File names
+must be unique across the listed packages, because they end up in the same
+directory. For a smaller set, name the packages directly. To include packages
+that one of them depends on, use @c local packages = [ Prebuilt-Depends openssl ] ;.
 
 An application that needs modules, such as OpenSSL providers, finds them with
 @c Prebuilt-Lib and @c Prebuilt-Files, and chooses the destination and search

@@ -26,13 +26,18 @@ def _is_runtime_lib(path):
     return name.endswith((".so", ".dylib")) and not os.path.islink(path)
 
 
-def _runtime_libs(directory):
-    """Shared libraries directly in directory, excluding plugin subdirectories."""
-    if not os.path.isdir(directory):
-        return []
-    return [name for name in sorted(os.listdir(directory))
-            if os.path.isfile(os.path.join(directory, name))
-            and _is_runtime_lib(os.path.join(directory, name))]
+def _runtime_files(pkg_name, pkg_dir):
+    """Shared libraries directly in bin/ and lib/ as paths relative to the bundle root."""
+    result = []
+    for sub in ("bin", "lib"):
+        directory = os.path.join(pkg_dir, sub)
+        if not os.path.isdir(directory):
+            continue
+        result.extend("{}/{}/{}".format(pkg_name, sub, name)
+                      for name in sorted(os.listdir(directory))
+                      if os.path.isfile(os.path.join(directory, name))
+                      and _is_runtime_lib(os.path.join(directory, name)))
+    return result
 
 
 def _prefix_name(conan_name):
@@ -141,8 +146,7 @@ def _write_prebuilt_jam(path, prebuilt_id, packages):
             ("DEFINES", pkg["defines"]),
             ("INCLUDES", pkg["includes"]),
             ("LIBDIR", extra_libdir),
-            ("INSTALL_BIN", pkg["install_bin"]),
-            ("INSTALL_LIB", pkg["install_lib"]),
+            ("RUNTIME", pkg["runtime"]),
             ("VERSION", [pkg["version"]] if pkg["version"] else []),
         ]
         written = False
@@ -216,8 +220,7 @@ def deploy(graph, output_folder, **kwargs):
             "linkflags": linkflags,
             "defines": defines,
             "includes": _extra_includes(pkg_name, cpp, package_folder),
-            "install_bin": _runtime_libs(os.path.join(dest, "bin")),
-            "install_lib": _runtime_libs(os.path.join(dest, "lib")),
+            "runtime": _runtime_files(pkg_name, dest),
             "dep": dep,
         })
         exported.add(pkg_name)

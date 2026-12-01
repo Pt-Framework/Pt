@@ -270,6 +270,15 @@ jobs:
             exit 1
           }
 
+          foreach ($m in [regex]::Matches($text, 'prebuilt\.(\S+)\.RUNTIME\s+=\s+([^;]+);')) {
+            foreach ($rel in $m.Groups[2].Value.Trim() -split '\s+' | Where-Object { $_ }) {
+              if (-not (Test-Path -PathType Leaf (Join-Path $out $rel))) {
+                Write-Error "prebuilt.$($m.Groups[1].Value).RUNTIME file missing: $rel"
+                exit 1
+              }
+            }
+          }
+
           foreach ($m in [regex]::Matches($text, 'prebuilt\.(\S+)\.LIBS\s+=\s+([^;]+);')) {
             $pkg = $m.Groups[1].Value
             $libs = $m.Groups[2].Value.Trim() -split '\s+' | Where-Object { $_ }

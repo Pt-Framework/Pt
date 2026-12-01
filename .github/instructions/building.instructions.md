@@ -79,12 +79,11 @@ With no SSL flag, configure probes system/prebuilt openssl, then
 mbedtls.
 
 Prebuilt dependencies preserve native per-package `bin/` and `lib/` trees. They do
-not select how files are installed. The manifest lists runtime libraries per
-package (`INSTALL_BIN`, `INSTALL_LIB`). A consuming Jamfile iterates
-`Prebuilt-Packages` or `Prebuilt-Depends`, reads `Prebuilt-Install-Bin` and
-`Prebuilt-Install-Lib` relative to `Prebuilt-Bin` and `Prebuilt-Lib`, then
-explicitly copies them into its build output and installs them with its own
-`File`, `MakeLocate`, and
+not select how files are installed. The manifest lists the runtime libraries
+of each package as one list (`RUNTIME`). A consuming Jamfile passes
+`Prebuilt-Packages` or `Prebuilt-Depends` to `Prebuilt-Runtime-Bin` and
+`Prebuilt-Runtime-Lib`, then explicitly copies the returned files into its
+build output and installs them with its own `File`, `MakeLocate`, and
 `InstallFile` rules. `Prebuilt-Files-Bin` and `Prebuilt-Files-Lib` return all
 files, for example to locate plugins.
 

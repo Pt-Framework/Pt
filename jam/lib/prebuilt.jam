@@ -435,7 +435,7 @@ rule Prebuilt-Files ( directory )
 # Prebuilt-Files-Bin <pkg>
 #
 # Every file below Prebuilt-Bin $(pkg) as native paths relative to it. Does not
-# resolve package dependencies. Prebuilt-Install-Bin lists only the runtime
+# resolve package dependencies. Prebuilt-Runtime-Bin lists only the runtime
 # libraries.
 #
 rule Prebuilt-Files-Bin ( pkg )
@@ -446,7 +446,7 @@ rule Prebuilt-Files-Bin ( pkg )
 # Prebuilt-Files-Lib <pkg>
 #
 # Every file below Prebuilt-Lib $(pkg) as native paths relative to it. Does not
-# resolve package dependencies. Prebuilt-Install-Lib lists only the runtime
+# resolve package dependencies. Prebuilt-Runtime-Lib lists only the runtime
 # libraries.
 #
 rule Prebuilt-Files-Lib ( pkg )
@@ -454,38 +454,49 @@ rule Prebuilt-Files-Lib ( pkg )
     return [ Prebuilt-Files [ Prebuilt-Lib $(pkg) ] ] ;
 }
 
-# Prebuilt-Install-Bin <pkg>
+# Prebuilt-Runtime-Role <packages> : <role>
 #
-# prebuilt.$(pkg).INSTALL_BIN as native paths relative to Prebuilt-Bin $(pkg).
-# Runtime libraries every application needs, nothing else.
+# Entries of prebuilt.<pkg>.RUNTIME whose directory below the package is
+# role (bin or lib), as native paths relative to that directory.
 #
-rule Prebuilt-Install-Bin ( pkg )
+rule Prebuilt-Runtime-Role ( packages + : role )
 {
     local result ;
 
-    for local rel in $(prebuilt.$(pkg).INSTALL_BIN)
+    for local pkg in $(packages)
     {
-        result += [ FDirName [ SPLIT_BY_CHARACTERS $(rel) : "/" ] ] ;
+        for local entry in $(prebuilt.$(pkg).RUNTIME)
+        {
+            local parts = [ SPLIT_BY_CHARACTERS $(entry) : "/" ] ;
+
+            if $(parts[2]) = $(role)
+            {
+                result += [ FDirName $(parts[3-]) ] ;
+            }
+        }
     }
 
     return $(result) ;
 }
 
-# Prebuilt-Install-Lib <pkg>
+# Prebuilt-Runtime-Bin <packages>
 #
-# prebuilt.$(pkg).INSTALL_LIB as native paths relative to Prebuilt-Lib $(pkg).
-# Runtime libraries every application needs, nothing else.
+# Runtime libraries every application needs from the bin directory of each
+# named package, nothing else. Does not resolve package dependencies.
 #
-rule Prebuilt-Install-Lib ( pkg )
+rule Prebuilt-Runtime-Bin ( packages + )
 {
-    local result ;
+    return [ Prebuilt-Runtime-Role $(packages) : bin ] ;
+}
 
-    for local rel in $(prebuilt.$(pkg).INSTALL_LIB)
-    {
-        result += [ FDirName [ SPLIT_BY_CHARACTERS $(rel) : "/" ] ] ;
-    }
-
-    return $(result) ;
+# Prebuilt-Runtime-Lib <packages>
+#
+# Runtime libraries every application needs from the lib directory of each
+# named package, nothing else. Does not resolve package dependencies.
+#
+rule Prebuilt-Runtime-Lib ( packages + )
+{
+    return [ Prebuilt-Runtime-Role $(packages) : lib ] ;
 }
 
 } # JAMBASE_PREBUILT_JAM_INCLUDED

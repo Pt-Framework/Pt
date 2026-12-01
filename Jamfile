@@ -60,7 +60,7 @@ rule Pt-CopyFile ( dir : file )
     local name = $(file:BS:G=prebuilt) ;
 
     File $(name) : $(file) ;
-    MakeLocate $(name) : [ FDirName $(PT_OUTPUT_TARGET) $(file:D) ] ;
+    MakeLocate $(name) : [ FDirName $(dir) $(file:D) ] ;
     Clean clean : $(name) ;
 }
 
@@ -102,7 +102,7 @@ for local pkg in $(packages)
 {
     SubDir PT_TOP [ Prebuilt-Bin $(pkg) ] ;
 
-    for local file in [ Prebuilt-Install-Bin $(pkg) ]
+    for local file in [ Prebuilt-Runtime-Bin $(pkg) ]
     {
         Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
         InstallFile $(PT_INSTALL_BINDIR) : $(file) ;
@@ -110,16 +110,16 @@ for local pkg in $(packages)
 
     SubDir PT_TOP [ Prebuilt-Lib $(pkg) ] ;
 
-    for local file in [ Prebuilt-Install-Lib $(pkg) ]
+    for local file in [ Prebuilt-Runtime-Lib $(pkg) ]
     {
         Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
         InstallFile $(PT_INSTALL_LIBDIR) : $(file) ;
     }
 }
 
-}
+} # DEPLOY_FILTERED
 
-}
+} # PT_PREBUILT_ROOT
 
 #############################################################################
 # Pt Header Files
