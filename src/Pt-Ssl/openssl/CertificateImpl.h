@@ -87,7 +87,11 @@ class CertificateImpl
 
             std::string s;
 
+#if OPENSSL_VERSION_NUMBER >= 0x40000000L
             const X509_NAME* subject = X509_get_subject_name(_x509);
+#else
+            X509_NAME* subject = X509_get_subject_name(_x509);
+#endif
 
             if( 0 <= X509_NAME_get_text_by_NID(subject, NID_organizationName, buf, sizeof(buf)) )
             {
