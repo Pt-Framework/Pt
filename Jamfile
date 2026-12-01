@@ -51,6 +51,8 @@ Load prebuilt.jam ;
 
 # Im Root-Jamfile
 
+if $(PT_PREBUILT_ROOT) {
+
 Prebuilt-Import $(PT_PREBUILT_ROOT) ;
 
 rule Pt-CopyFile ( dir : file )
@@ -113,6 +115,8 @@ for local pkg in $(packages)
         Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
         InstallFile $(PT_INSTALL_LIBDIR) : $(file) ;
     }
+}
+
 }
 
 }

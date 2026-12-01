@@ -33,7 +33,7 @@ name pins the folder under @c prebuilt:
 ./jam.sh configure --with-prebuilt=macos-arm64-clang
 @endcode
 
-A download happens only when the folder has no @c prebuilt.jam or when its
+A download happens only when the folder has no @c meta/sha256 or when its
 @c meta/version differs from @c PREBUILT_RELEASE (the version without the
 @c prebuilt- prefix). Otherwise configure does not contact the network, so
 it also works offline with a present folder. A folder without @c meta/version,
@@ -308,13 +308,17 @@ Jamconfigure calls @c Prebuilt-Import root once after fetch. That binds the
 bundle. @c Prebuilt-Enable pkg fills still-empty @c pkg.* flag variables when
 the bundle lists that package. It leaves @c pkg.TARGET empty.
 
-zlib, png, jpeg and FreeType use independent @c ifs. Each step runs only
-while @c WITH_pkg is empty:
+zlib, png, jpeg and FreeType use independent @c ifs. Each package sets
+@c WITH_BUILTIN_xxx from its @c --with-inline-xxx option with @c HasOption.
+The probe runs only without that option; the builtin step runs only while
+@c WITH_xxx is empty:
 
 @code
 Load zlib.jam ;
 
-if ! $(WITH_ZLIB) && ! ( --with-inline-zlib in $(ARGV) )
+WITH_BUILTIN_ZLIB = [ HasOption --with-inline-zlib ] ;
+
+if ! $(WITH_BUILTIN_ZLIB)
 {
     if $(WITH_PREBUILT)
     {
@@ -335,7 +339,8 @@ Package-Status zlib ;
 @c Package-Status always prints whether the package was found as @c yes or @c no, then the six variables. @c *-Configure and
 @c Builtin-Configure persist through @c Package-Configure when the package
 was found. A builtin package @c Jamconfigure publishes the six variables,
-including @c pkg.TARGET. There is no separate @c WITH_BUILTIN_xxx flag.
+including @c pkg.TARGET. @c WITH_BUILTIN_xxx only records the
+@c --with-inline-xxx option; @c WITH_xxx holds the result.
 
 OpenSSL is package @c openssl, mbedTLS is package @c mbedtls. Jamconfigure
 selects the Pt-Ssl backend with sequential @c if ! $(WITH_SSL) steps:
@@ -392,7 +397,7 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
   @c TOOLSET, with an optional extra suffix such as @c md.
 
 - @c Prebuilt-Exists ( root : version ? ) \n
-  Returns @c root when @c root/prebuilt.jam exists and, if @c version is
+  Returns @c root when @c root/meta/sha256 exists and, if @c version is
   given, @c meta/version equals it. Empty otherwise. Does not check
   integrity.
 
@@ -458,9 +463,9 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
   do not walk dependencies. @c Prebuilt-LibDir returns the link search paths
   instead.
 
-- @c Prebuilt-Files-Bin ( packages + ) / @c Prebuilt-Files-Lib ( packages + ) \n
-  All files below the native @c bin/ or @c lib/ directory of each named
-  package. These rules do not walk dependencies.
+- @c Prebuilt-Files-Bin ( pkg ) / @c Prebuilt-Files-Lib ( pkg ) \n
+  All files below the native @c bin/ or @c lib/ directory of one package,
+  as native paths relative to it. These rules do not walk dependencies.
 
 - @c Prebuilt-Files ( directory ) \n
   All files below @c directory, recursively.
