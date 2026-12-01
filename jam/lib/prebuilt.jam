@@ -141,6 +141,12 @@ rule Prebuilt-Import ( root )
 {
     prebuilt.ROOT = $(root) ;
 
+    local format = [ FILE_GET_CONTENTS [ FDirName $(root) meta format ] ] ;
+    if $(format) != 1
+    {
+        Exit "Error: unsupported prebuilt meta/format:" $(format) ;
+    }
+
     if ! $(prebuilt.VERSION)
     {
         local jamfile = [ FDirName $(prebuilt.ROOT) prebuilt.jam ] ;
@@ -365,29 +371,6 @@ rule Prebuilt-Has ( pkg )
     return $(result) ;
 }
 
-# Prebuilt-Files <directory>
-#
-# Recursively returns all files below directory. Directories are not returned.
-#
-rule Prebuilt-Files ( directory )
-{
-    local result ;
-
-    for local entry in [ GLOB $(directory) : * ]
-    {
-        if [ FILE_IS_DIR $(entry) ]
-        {
-            result += [ Prebuilt-Files $(entry) ] ;
-        }
-        else
-        {
-            result += $(entry) ;
-        }
-    }
-
-    return $(result) ;
-}
-
 # Prebuilt-Bin <packages>
 #
 # Native bin directory of each named package. Does not resolve package
@@ -422,50 +405,53 @@ rule Prebuilt-Lib ( packages + )
     return $(result) ;
 }
 
-# Prebuilt-Files-Bin <packages>
+# Prebuilt-Files <directory>
 #
-# Files below the native bin directory of each named package. Does not resolve
-# package dependencies.
+# Recursively returns all files below directory as native paths relative to
+# directory. Directories are not returned.
 #
-rule Prebuilt-Files-Bin ( packages + )
+rule Prebuilt-Files ( directory )
 {
     local result ;
 
-    for local directory in [ Prebuilt-Bin $(packages) ]
+    for local entry in [ GLOB $(directory) : * ]
     {
-        for local file in [ Prebuilt-Files $(directory) ]
+        if [ FILE_IS_DIR $(entry) ]
         {
-            if ! $(file) in $(result)
+            for local file in [ Prebuilt-Files $(entry) ]
             {
-                result += $(file) ;
+                result += [ FDirName $(entry:BS) $(file) ] ;
             }
+        }
+        else
+        {
+            result += $(entry:BS) ;
         }
     }
 
     return $(result) ;
 }
 
-# Prebuilt-Files-Lib <packages>
+# Prebuilt-Files-Bin <pkg>
 #
-# Files below the native lib directory of each named package. Does not resolve
-# package dependencies.
+# Every file below Prebuilt-Bin $(pkg) as native paths relative to it. Does not
+# resolve package dependencies. Prebuilt-Install-Bin lists only the runtime
+# libraries.
 #
-rule Prebuilt-Files-Lib ( packages + )
+rule Prebuilt-Files-Bin ( pkg )
 {
-    local result ;
+    return [ Prebuilt-Files [ Prebuilt-Bin $(pkg) ] ] ;
+}
 
-    for local directory in [ Prebuilt-Lib $(packages) ]
-    {
-        for local file in [ Prebuilt-Files $(directory) ]
-        {
-            if ! $(file) in $(result)
-            {
-                result += $(file) ;
-            }
-        }
-    }
-
-    return $(result) ;
+# Prebuilt-Files-Lib <pkg>
+#
+# Every file below Prebuilt-Lib $(pkg) as native paths relative to it. Does not
+# resolve package dependencies. Prebuilt-Install-Lib lists only the runtime
+# libraries.
+#
+rule Prebuilt-Files-Lib ( pkg )
+{
+    return [ Prebuilt-Files [ Prebuilt-Lib $(pkg) ] ] ;
 }
 
 # Prebuilt-Install-Bin <pkg>

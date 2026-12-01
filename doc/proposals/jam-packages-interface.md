@@ -106,11 +106,12 @@ Package-Status pkg
 Package-Configure pkg
 ```
 
-`Package-Status` prints whether the package was found, then the six
-variables via `EchoOption`, including empty lists. The found line is
-`yes` after `Package-Configure`, otherwise `no`. The bracket names the
-package, not `pkg.FOUND`. It is the detail primitive. The configure
-run calls it after each package chain.
+`Package-Status` is the detail primitive. It prints whether the package
+was found, then the six variables via `EchoOption`, including empty
+lists. The found line is `yes` after `Package-Configure`, otherwise
+`no`, and shows `pkg.FOUND` in its bracket like every other line. The
+configure run calls it after each package chain.
+
 `Package-Configure` persists the six names via `Configure` and sets
 `pkg.FOUND` to `yes`. It does not persist `pkg.FOUND`. `pkg.FOUND` is
 configure reporting. It is not one of the six usage variables, and
@@ -203,13 +204,15 @@ six variables.
 
 `Jamconfigure` calls `Package-Status` after the chain. That is the whole
 package report. `Package-Status` prints the found line first, then the
-six variables. The found value is `yes` when `Package-Configure` ran,
-and `no` when it did not. The bracket names the package, not
-`pkg.FOUND`. The line does not name the origin. The six
-brackets name the usage variables, so the user sees what to override
-with `-s`. `pkg.LINKLIBS` is one of those lines. A set `pkg.TARGET` is
-a builtin package. A set `pkg.LIBDIR` with an empty `pkg.TARGET` is a
-prebuilt package. A system find has neither.
+six variables.
+
+The found value is `yes` when `Package-Configure` ran, and `no` when it
+did not. Every bracket names the variable behind its line. The six
+usage brackets show what to override with `-s`. `pkg.FOUND` is
+reporting only. Setting it does not select the package.
+
+A set `pkg.TARGET` is a builtin package. A set `pkg.LIBDIR` with an
+empty `pkg.TARGET` is a prebuilt package. A system find has neither.
 
 A failed stage is silent. Probe attempts (`ZLib-Probe`,
 `PkgConfig-Exists`, individual link-name guesses) print nothing. Their
@@ -217,15 +220,15 @@ detail is already in `ConfigureLog`. `*-Configure` and
 `Builtin-Configure` do not print and do not call `Package-Status`.
 `Prebuilt-Enable` prints nothing. It fills hints.
 
-`Jamconfigure` drops the found-line. The selection lines stay. Those
-are `--with-inline-*`, and for SSL `WITH_SSL` and `PT_SSL_IMPL`.
+`Jamconfigure` prints no found line of its own. The selection lines stay.
+Those are `--with-inline-*`, and for SSL `WITH_SSL` and `PT_SSL_IMPL`.
 
 ```
 Package-Status zlib ;
 ```
 
 ```
-- zlib found [zlib]: yes
+- zlib found [zlib.FOUND]: yes
 - zlib includes [zlib.INCLUDES]: <pkg.INCLUDES>
 - zlib defines [zlib.DEFINES]: <pkg.DEFINES>
 - zlib libs [zlib.LINKLIBS]: <pkg.LINKLIBS>
@@ -245,7 +248,7 @@ package's found flag. `nossl` has no package to print.
 Load zlib.jam ;
 
 WITH_BUILTIN_ZLIB = [ HasOption --with-inline-zlib ] ;
-EchoOption --with-inline-zlib : "Using inline zlib" : $(WITH_BUILTIN_ZLIB) ;
+EchoOption --with-inline-zlib : "Using inline zlib" : $(WITH_BUILTIN_ZLIB:E=no) ;
 
 if ! $(WITH_BUILTIN_ZLIB)
 {

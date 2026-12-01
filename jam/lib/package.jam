@@ -156,13 +156,12 @@ rule Package-SetTarget ( pkg : value )
 #
 # Prints whether the package was found, then the six common variables
 # via EchoOption, including empty lists. The found line is yes after
-# Package-Configure, otherwise no. The bracket names the package, not
-# pkg.FOUND. Operates only on the common names plus the found flag.
-# Does not decide whether the package was found.
+# Package-Configure, otherwise no. Operates only on the common names
+# plus the found flag. Does not decide whether the package was found.
 #
 rule Package-Status ( pkg )
 {
-    EchoOption "---"            : "$(pkg) found" : $($(pkg).FOUND:E="no") ;
+    EchoOption $(pkg).FOUND     : "$(pkg) found" : $($(pkg).FOUND:E="no") ;
     EchoOption $(pkg).INCLUDES  : "$(pkg) includes" ;
     EchoOption $(pkg).DEFINES   : "$(pkg) defines" ;
     EchoOption $(pkg).LINKLIBS  : "$(pkg) libs" ;

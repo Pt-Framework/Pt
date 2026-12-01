@@ -614,7 +614,7 @@ Package-Status zlib ;
 Load libpng.jam ;
 
 WITH_BUILTIN_PNG = [ HasOption --with-inline-libpng ] ;
-EchoOption --with-inline-libpng : "Using inline libpng" : $(WITH_BUILTIN_PNG) ;
+EchoOption --with-inline-libpng : "Using inline libpng" : $(WITH_BUILTIN_PNG:E=no) ;
 
 if ! $(WITH_BUILTIN_PNG)
 {
@@ -640,7 +640,7 @@ Package-Status png ;
 Load libjpeg.jam ;
 
 WITH_BUILTIN_JPEG = [ HasOption --with-inline-libjpeg ] ;
-EchoOption --with-inline-libjpeg : "Using inline libjpeg" : $(WITH_BUILTIN_JPEG) ;
+EchoOption --with-inline-libjpeg : "Using inline libjpeg" : $(WITH_BUILTIN_JPEG:E=no) ;
 
 if ! $(WITH_BUILTIN_JPEG)
 {
@@ -666,7 +666,7 @@ Package-Status jpeg ;
 Load freetype.jam ;
 
 WITH_BUILTIN_FREETYPE = [ HasOption --with-inline-freetype ] ;
-EchoOption --with-inline-freetype : "Using inline Freetype" : $(WITH_BUILTIN_FREETYPE) ;
+EchoOption --with-inline-freetype : "Using inline Freetype" : $(WITH_BUILTIN_FREETYPE:E=no) ;
 
 if ! $(WITH_BUILTIN_FREETYPE)
 {

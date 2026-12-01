@@ -49,34 +49,72 @@ Load prebuilt.jam ;
 # Prebuilt runtime libraries
 #############################################################################
 
-if $(PT_PREBUILT_ROOT)
+# Im Root-Jamfile
+
+Prebuilt-Import $(PT_PREBUILT_ROOT) ;
+
+rule Pt-CopyFile ( dir : file )
 {
-    Prebuilt-Import $(PT_PREBUILT_ROOT) ;
+    local name = $(file:BS:G=prebuilt) ;
 
-    for local pkg in [ Prebuilt-Packages ]
+    File $(name) : $(file) ;
+    MakeLocate $(name) : [ FDirName $(PT_OUTPUT_TARGET) $(file:D) ] ;
+    Clean clean : $(name) ;
+}
+
+local packages = [ Prebuilt-Packages ] ;
+
+if $(DEPLOY_FILTERED) {
+
+for local pkg in $(packages)
+{
+    local bin_files = [ Prebuilt-Files-Bin $(pkg) ] ;
+    local lib_files = [ Prebuilt-Files-Lib $(pkg) ] ;
+
+    SubDir PT_TOP [ Prebuilt-Bin $(pkg) ] ;
+
+    for local file in $(bin_files)
     {
-        for local rel in [ Prebuilt-Install-Bin $(pkg) ]
+        if [ MATCH "(.*\\.dll|.*\\.so.*|.*\\.dylib.*)" : $(file) ]
         {
-            local _file = $(rel:BS:G=prebuilt) ;
-
-            File $(_file) : [ FDirName [ Prebuilt-Bin $(pkg) ] $(rel) ] ;
-            MakeLocate $(_file) : [ FDirName $(PT_OUTPUT_TARGET) $(rel:D) ] ;
-            Clean clean : $(_file) ;
-
-            InstallFile [ FDirName $(PT_INSTALL_BINDIR) $(rel:D) ] : $(_file) ;
-        }
-
-        for local rel in [ Prebuilt-Install-Lib $(pkg) ]
-        {
-            local _file = $(rel:BS:G=prebuilt) ;
-
-            File $(_file) : [ FDirName [ Prebuilt-Lib $(pkg) ] $(rel) ] ;
-            MakeLocate $(_file) : [ FDirName $(PT_OUTPUT_TARGET) $(rel:D) ] ;
-            Clean clean : $(_file) ;
-
-            InstallFile [ FDirName $(PT_INSTALL_LIBDIR) $(rel:D) ] : $(_file) ;
+            Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
+            InstallFile $(PT_INSTALL_BINDIR) : $(file) ;
         }
     }
+
+    SubDir PT_TOP [ Prebuilt-Lib $(pkg) ] ;
+
+    for local file in $(lib_files)
+    {
+        if [ MATCH "(.*\\.dll|.*\\.so.*|.*\\.dylib.*)" : $(file) ]
+        {
+            Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
+            InstallFile $(PT_INSTALL_LIBDIR) : $(file) ;
+        }
+    }
+}
+
+} else {
+
+for local pkg in $(packages)
+{
+    SubDir PT_TOP [ Prebuilt-Bin $(pkg) ] ;
+
+    for local file in [ Prebuilt-Install-Bin $(pkg) ]
+    {
+        Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
+        InstallFile $(PT_INSTALL_BINDIR) : $(file) ;
+    }
+
+    SubDir PT_TOP [ Prebuilt-Lib $(pkg) ] ;
+
+    for local file in [ Prebuilt-Install-Lib $(pkg) ]
+    {
+        Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
+        InstallFile $(PT_INSTALL_LIBDIR) : $(file) ;
+    }
+}
+
 }
 
 #############################################################################
