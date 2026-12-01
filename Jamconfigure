@@ -542,7 +542,7 @@ Load builtin.jam ;
 WITH_PREBUILT = [ HasOption --with-prebuilt ] ;
 PREBUILT_ID ?= [ GetOption --with-prebuilt ] ;
 PREBUILT_UPDATE = [ HasOption --prebuilt-update ] ;
-PREBUILT_RELEASE ?= "2026.11.0" ;
+PREBUILT_RELEASE ?= "2026.12.0" ;
 PREBUILT_NAME = prebuilt-$(PREBUILT_RELEASE) ;
 PREBUILT_DIST_ROOT = "https://github.com/Pt-Framework/Pt/releases/download" ;
 PREBUILT_DIST_ROOT = "$(PREBUILT_DIST_ROOT)/$(PREBUILT_NAME)" ;
