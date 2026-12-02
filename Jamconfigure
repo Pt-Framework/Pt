@@ -290,14 +290,9 @@ if $(WITH_PREBUILT)
 
     if [ MATCH ^(windows-.*-msvc)$ : $(PREBUILT_ID) ]
     {
-        if $(WITH_DEBUG) && ! $(WITH_OPTIM)
-        {
-            PREBUILT_ID = $(PREBUILT_ID)-mdd ;
-        }
-        else
-        {
-            PREBUILT_ID = $(PREBUILT_ID)-md ;
-        }
+        local abi = md ;
+        if $(WITH_DEBUG) && ! $(WITH_OPTIM) { abi = mdd ; }
+        PREBUILT_ID = $(PREBUILT_ID)-$(abi) ;
     }
 
     PT_PREBUILT_ROOT ?= [ FDirName $(PT_TOP) prebuilt $(PREBUILT_ID) ] ;
