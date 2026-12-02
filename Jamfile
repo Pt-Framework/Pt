@@ -1,10 +1,5 @@
 SubDir PT_TOP ;
 
-if $(PTHREAD_INCLUDES)
-{
-    SubDirHdrs $(PTHREAD_INCLUDES) ;
-}
-
 # import property-set ;
 #IMPORT_MODULE property-set2 ;
 #Echo property-set2 rules: [ RULENAMES property-set2 ] ;
@@ -37,6 +32,8 @@ rule Moc
 #############################################################################
 Load unittest.jam ;
 Load lsbpkg.jam ;
+Load win32.jam ;
+Load posix.jam ;
 Load package.jam ;
 Load builtin.jam ;
 Load prebuilt.jam ;
@@ -48,8 +45,6 @@ Load prebuilt.jam ;
 #############################################################################
 # Prebuilt runtime libraries
 #############################################################################
-
-# Im Root-Jamfile
 
 if $(PT_PREBUILT_ROOT) {
 
@@ -309,7 +304,7 @@ if $(WITH_BLEND2D_BUILTIN)
     SubInclude PT_TOP src blend2d ;
 }
 
-if $(PT_SYSTEM)
+if $(TARGET_OSAPI)
 {
     SubInclude PT_TOP src Pt-System ;
     SubInclude PT_TOP src Pt-Net ;

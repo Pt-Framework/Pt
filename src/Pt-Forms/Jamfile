@@ -67,6 +67,11 @@ if $(WITH_FORMS_NANOVG)
 
     SubDirHdrs [ FDirName $(PT_TOP) src Pt-Gfx freetype ] ;
     SubDirCcFlags [ FDefines FONS_USE_FREETYPE ] ;
+
+    if [ Package-Defines posix.math ]
+    {
+        SubDirCcFlags [ Package-Defines posix.math ] ;
+    }
 }
 
 if $(PT_FORMS_IMPL:L) = linux-fb || $(PT_FORMS_IMPL:L) = linux-drm
@@ -168,6 +173,7 @@ SharedLibrary Pt-Forms : Application.cpp
 
 LinkSharedLibraries Pt-Forms : Pt Pt-System Pt-Gfx ;
 LinkLibs Pt-Forms : $(PT_FORMS_LINKLIBS) ;
+LinkFlags Pt-Forms : $(PT_FORMS_LINKFLAGS) ;
 MakeLocate Pt-Forms : $(PT_OUTPUT_TARGET) ;
 MakeInstall Pt-Forms : $(PT_INSTALL_LIBDIR) ;
 

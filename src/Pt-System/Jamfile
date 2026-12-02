@@ -1,25 +1,24 @@
 SubDir PT_TOP src Pt-System ;
 SubDirHdrs $(PT_TOP)/include ;
-SubDirHdrs $(PT_TOP)/src/Pt-System/$(PT_SYSTEM:L) ;
+SubDirHdrs $(PT_TOP)/src/Pt-System/$(TARGET_OSAPI) ;
 SubDirC++Flags [ FDefines PT_SYSTEM_API_EXPORT ] ;
 SubDirObjects $(PT_OUTPUT_OBJECT) Pt-System ;
 
-if $(WITH_MACH_CLOCK)
+if [ Posix-MachClock-Available ]
 {
     SubDirC++Flags [ FDefines WITH_MACH_CLOCK ] ;
 }
 
-if $(WITH_GETENTROPY)
-{
-    SubDirC++Flags [ FDefines WITH_GETENTROPY ] ;
-}
-
-if $(WITH_GETENTROPY_SYS_RANDOM)
+if [ Posix-SysRandom-Available ]
 {
     SubDirC++Flags [ FDefines WITH_GETENTROPY_SYS_RANDOM ] ;
 }
 
-if $(WITH_GETRANDOM)
+if [ Posix-Getentropy-Available ]
+{
+    SubDirC++Flags [ FDefines WITH_GETENTROPY ] ;
+}
+else if [ Posix-Getrandom-Available ]
 {
     SubDirC++Flags [ FDefines WITH_GETRANDOM ] ;
 }
@@ -44,7 +43,7 @@ if $(WITH_LINUX_EPOLL)
     SubDirC++Flags [ FDefines PT_WITH_LINUX_EPOLL ] ;
 }
 
-PT_SYSTEM_IMPL_SUBDIR = [ FDirName $(PT_TOP) src Pt-System $(PT_SYSTEM:L) ] ;
+PT_SYSTEM_IMPL_SUBDIR = [ FDirName $(PT_TOP) src Pt-System $(TARGET_OSAPI) ] ;
 PT_SYSTEM_IMPL += [ GLOB $(PT_SYSTEM_IMPL_SUBDIR) : *.cpp  ] ;
 
 SharedLibrary Pt-System : $(PT_SYSTEM_IMPL)
@@ -87,7 +86,37 @@ SharedLibrary Pt-System : $(PT_SYSTEM_IMPL)
                           ;
 
 LinkSharedLibraries Pt-System : Pt ;
-LinkLibs Pt-System : $(PT_SYSTEM_LINKLIBS) ;
+
+if [ Win32-Psapi-Available ]
+{
+    LinkLibs Pt-System : [ Win32-Psapi-LinkLibs ] ;
+    LinkFlags Pt-System : [ Win32-Psapi-LinkFlags ] ;
+}
+
+if [ Win32-Bcrypt-Available ]
+{
+    LinkLibs Pt-System : [ Win32-Bcrypt-LinkLibs ] ;
+    LinkFlags Pt-System : [ Win32-Bcrypt-LinkFlags ] ;
+}
+
+if [ Posix-Clock-Available ]
+{
+    LinkLibs Pt-System : [ Posix-Clock-LinkLibs ] ;
+    LinkFlags Pt-System : [ Posix-Clock-LinkFlags ] ;
+}
+
+if [ Posix-Dl-Available ]
+{
+    LinkLibs Pt-System : [ Posix-Dl-LinkLibs ] ;
+    LinkFlags Pt-System : [ Posix-Dl-LinkFlags ] ;
+}
+
+if [ Posix-Pthread-Available ]
+{
+    LinkLibs Pt-System : [ Posix-Pthread-LinkLibs ] ;
+    LinkFlags Pt-System : [ Posix-Pthread-LinkFlags ] ;
+}
+
 MakeLocate Pt-System : $(PT_OUTPUT_TARGET) ;
 MakeInstall Pt-System : $(PT_INSTALL_LIBDIR) ;
 

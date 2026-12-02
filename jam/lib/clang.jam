@@ -12,7 +12,7 @@ rule TryBuild
     local _out = a.out ;
     local _cmd ;
 
-    if $(4)
+    if link$(4)
     {
         _cmd = $(_cc) $(LINKFLAGS) -o $(_out) $(_cflags) -I$(STDHDRS) -L$(5) $(_src) $(4) ;
     }

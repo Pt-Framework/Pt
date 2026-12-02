@@ -173,7 +173,7 @@ package `Jamconfigure` is an `Exit`. A configure error in the package
 `Jamconfigure` calls `Exit` and aborts. The rule does not set
 `pkg.TARGET`.
 
-A `*-Configure` rule takes the package name. It reads the current flag
+A library `*-Configure` rule takes the package name. It reads the current flag
 values from the accessors as hints. It does not know whether they came
 from a prebuilt bundle, a user override, or an empty system probe.
 
@@ -200,6 +200,61 @@ When builtin is selected the package-specific `*-Configure` is not
 called. The source package `Jamconfigure` has already published the
 six variables.
 
+### System features {#system-features}
+
+System features are not packages. A package describes a library or
+module; a feature describes a capability of the target environment.
+The rules in `jam/lib/posix.jam` and `jam/lib/win32.jam` probe the
+configured compiler, SDK and sysroot without the Package interface.
+
+A feature uses `Posix-<Feature>-Configure` or
+`Win32-<Feature>-Configure`. On success it returns `yes`; otherwise it
+returns an empty list. The return value equals the stored availability
+and supports boolean fallback chains in `Jamconfigure`.
+
+Each call explicitly sets and persists `<family>.<feature>.AVAIL`
+as `yes` on success or an empty list on failure. For example,
+`Posix-Getentropy-Configure` stores `posix.getentropy.AVAIL`.
+The corresponding `*-Available` accessor likewise returns `yes` or an
+empty list. Both forms can be used directly in a Jam condition.
+
+Link-backed features also provide `LINKLIBS` and `LINKFLAGS`, with
+`*-LinkLibs` and `*-LinkFlags` accessors. Their Configure rules own
+library and linker-option detection. Existing values are tested as
+hints before standard alternatives. `LINKLIBS` changes only after a
+successful test, including being cleared when no additional libraries
+are needed. `LINKFLAGS` is preserved throughout the tests. Failure
+preserves both input lists. All three result variables are persisted
+with `Configure`. Only `AVAIL` determines whether the link settings
+were verified. Empty link requirements can be a successful result.
+The link accessors return an empty list for unavailable features, not
+the retained input hints. No unrelated Package fields are required.
+Consumers preserve link argument order;
+the feature interface does not deduplicate arbitrary linker tokens.
+
+Header and function capabilities are separate. Call
+`Posix-SysRandom-Configure` before `Posix-Getentropy-Configure`.
+The first tests inclusion of `sys/random.h` and stores
+`posix.sysrandom.AVAIL`. The second performs a link test with `unistd.h`
+and the detected optional header. `Posix-Getrandom-Configure` separately
+link-tests `getrandom` from `sys/random.h`. Header availability does not
+imply function availability. These features need only `AVAIL`, not
+header-name metadata or synthetic link fields.
+
+The parent project owns required-feature errors, alternative selection,
+and implementation defines. It tries Getentropy then Getrandom using a
+local `WITH_RANDOM`. When neither succeeds, Pt's existing runtime
+implementation uses `/dev/urandom`; there is no Urandom detection rule.
+POSIX and Mach clocks are likewise independent features; the project
+selects the fallback and generates `WITH_MACH_CLOCK`. None of the generic
+rules emits Pt implementation defines. Feature Configure rules report
+their results directly with `EchoOption`, not `Package-Status`.
+
+`Win32-Api-Configure` and `Posix-Api-Configure` are special API-family
+probes which set, report and persist `TARGET_OSAPI` on success. The Pt
+configuration retains an existing selection. With none, it tries Win32
+then POSIX and rejects a target for which neither probe succeeds.
+
 ## Reporting {#reporting}
 
 `Jamconfigure` calls `Package-Status` after the chain. That is the whole
@@ -207,9 +262,9 @@ package report. `Package-Status` prints the found line first, then the
 six variables.
 
 The found value is `yes` when `Package-Configure` ran, and `no` when it
-did not. Every bracket names the variable behind its line. The six
-usage brackets show what to override with `-s`. `pkg.FOUND` is
-reporting only. Setting it does not select the package.
+did not. Every bracket names the variable behind its line. For library
+packages the usage brackets identify the supported `-s` hints.
+`pkg.FOUND` is reporting only. Setting it does not select the package.
 
 A set `pkg.TARGET` is a builtin package. A set `pkg.LIBDIR` with an
 empty `pkg.TARGET` is a prebuilt package. A system find has neither.

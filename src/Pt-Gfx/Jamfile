@@ -121,6 +121,8 @@ if $(WITH_BUILTIN_SKIA)
 if $(WITH_BLEND2D_BUILTIN)
 {
     LinkLibraries Pt-Gfx : blend2d ;
+    LinkLibs Pt-Gfx : $(BLEND2D_LINKLIBS) ;
+    LinkFlags Pt-Gfx : $(BLEND2D_LINKFLAGS) ;
 }
 
 if [ Package-Target png ]

@@ -64,277 +64,100 @@ Configure PT_INSTALL_LIBDIR ;
 # System libraries and includes
 #############################################################################
 
-if $(TARGET_OS:L) = winrt
+Load win32.jam ;
+Load posix.jam ;
+
+if ! $(TARGET_OSAPI)
 {
-    PT_SYSTEM ?= winrt ;
+    Win32-Api-Configure ;
 }
 
-if ! $(PT_SYSTEM)
+if ! $(TARGET_OSAPI)
 {
-    WITH_WIN32 = [ CheckBuildC++ "#include <windows.h>"
-                                 "int main() { OSVERSIONINFO osvi; return 0; }" ] ;
-
-    if $(WITH_WIN32)
-    {
-        PT_SYSTEM = win32 ;
-    }
+    Posix-Api-Configure ;
 }
 
-# fallback to POSIX
-PT_SYSTEM ?= posix ;
+if ! $(TARGET_OSAPI)
+{
+    Exit "Error: the target must support the Win32 or POSIX API." ;
+}
 
 #
 # Configuration for win32 systems
 #
 
-if $(PT_SYSTEM) = win32
+if $(TARGET_OSAPI) = win32
 {
-    PSAPI_LINKLIBS ?= Psapi.lib ;
-
-    WITH_PSAPI = [ CheckBuildC++ "#include <windows.h>"
-                                 "#include <Psapi.h>"
-                                 "int main() { PROCESS_MEMORY_COUNTERS pmc;"
-                                 "GetProcessMemoryInfo( NULL, &pmc, sizeof(pmc) );"
-                                 "return 0; }"
-                                 : ""
-                                 : $(PSAPI_LINKLIBS) ] ;
+    local WITH_PSAPI = [ Win32-Psapi-Configure ] ;
 
     if ! $(WITH_PSAPI)
     {
-        PSAPI_LINKLIBS = -lPsapi ;
-
-        WITH_PSAPI = [ CheckBuildC++ "#include <windows.h>"
-                                     "#include <Psapi.h>"
-                                     "int main() { PROCESS_MEMORY_COUNTERS pmc;"
-                                     "GetProcessMemoryInfo( NULL, &pmc, sizeof(pmc) );"
-                                     "return 0; }"
-                                    : ""
-                                    : $(PSAPI_LINKLIBS) ] ;
+        Exit "Error: Windows process status support is required." ;
     }
 
-    EchoOption PSAPI_LINKLIBS : "Psapi libs" ;
-    PT_SYSTEM_LINKLIBS += $(PSAPI_LINKLIBS) ;
+    local WITH_BCRYPT = [ Win32-Bcrypt-Configure ] ;
 
-    BCRYPT_LINKLIBS ?= [ FLinkLibs bcrypt ] ;
-
-    WITH_BCRYPT = [ CheckBuildC++ "#include <windows.h>"
-                                  "#include <bcrypt.h>"
-                                  "int main() { BCRYPT_ALG_HANDLE h = 0;"
-                                  "BCryptOpenAlgorithmProvider(&h,"
-                                  "BCRYPT_RNG_ALGORITHM, 0, 0); return 0; }"
-                                 : ""
-                                 : $(BCRYPT_LINKLIBS) ] ;
-
-    EchoOption BCRYPT_LINKLIBS : "BCrypt libs" ;
-    PT_SYSTEM_LINKLIBS += $(BCRYPT_LINKLIBS) ;
+    if ! $(WITH_BCRYPT)
+    {
+        Exit "Error: Windows BCrypt support is required." ;
+    }
 }
 
 #
 # Configuration for POSIX systems
 #
 
-if $(PT_SYSTEM) = posix
+local WITH_MATH ;
+
+if $(TARGET_OSAPI) = posix
 {
-    #
-    # System realtime clock
-    #
+    local WITH_CLOCK = [ Posix-Clock-Configure ] ;
 
-    # Linux can link programs without -lrt, but needs it to run
-
-    POSIX_CLOCK_LINKLIBS ?= -lrt ;
-
-    WITH_POSIX_CLOCK = [ CheckBuildC++ "#include <time.h>"
-                                       "#include <sys/time.h>"
-                                       "int main() { timespec tp;"
-                                       "clock_gettime(CLOCK_MONOTONIC, &tp);"
-                                       "return 0; }"
-                                       : ""
-                                       : $(POSIX_CLOCK_LINKLIBS) ] ;
-
-    if ! $(WITH_POSIX_CLOCK)
+    if ! $(WITH_CLOCK)
     {
-        POSIX_CLOCK_LINKLIBS = "" ;
-
-        WITH_POSIX_CLOCK = [ CheckBuildC++ "#include <time.h>"
-                                           "#include <sys/time.h>"
-                                           "int main() { timespec tp;"
-                                           "clock_gettime(CLOCK_MONOTONIC, &tp);"
-                                           "return 0; }"
-                                           : ""
-                                           : -lc ] ;
+        WITH_CLOCK = [ Posix-MachClock-Configure ] ;
     }
 
-    if ! $(WITH_POSIX_CLOCK)
-    {
-        POSIX_CLOCK_LINKLIBS = "" ;
-
-        WITH_MACH_CLOCK = [ CheckBuildC++ "#include <mach/mach_time.h>"
-                                          "int main() { mach_absolute_time(); return 0; }"
-                                          : ""
-                                          : "" ] ;
-    }
-
-    EchoOption POSIX_CLOCK_LINKLIBS : "Realtime clock libs" ;
-
-    if $(WITH_MACH_CLOCK)
-    {
-        EchoOption WITH_MACH_CLOCK : "Mach clock" : $(WITH_MACH_CLOCK:E="no") ;
-        Configure WITH_MACH_CLOCK ;
-    }
-    else if $(WITH_POSIX_CLOCK)
-    {
-        EchoOption WITH_POSIX_CLOCK : "POSIX clock" : $(WITH_POSIX_CLOCK:E="no") ;
-        Configure WITH_POSIX_CLOCK ;
-    }
-    else
+    if ! $(WITH_CLOCK)
     {
         Exit "Error: clocks are required." ;
     }
 
-    #
-    # dynamic library loader
-    #
-
-    WITH_DL = [ CheckBuildC++ "#include <dlfcn.h>"
-                              "int main() { dlopen(0,0); return 0; }"
-                              : ""
-                              : -lc ] ;
-
-    if ! $(WITH_DL)
-    {
-        DL_LINKLIBS = -ldl ;
-
-        WITH_DL = [ CheckBuildC++ "#include <dlfcn.h>"
-                                  "int main() { dlopen(0,0); return 0; }"
-                                  : ""
-                                  : $(DL_LINKLIBS) ] ;
-    }
-
-    EchoOption DL_LINKLIBS : "Dl libs" ;
+    local WITH_DL = [ Posix-Dl-Configure ] ;
 
     if ! $(WITH_DL)
     {
         Exit "Error: dl is required." ;
     }
 
-    #
-    # POSIX threads
-    #
+    local WITH_PTHREAD = [ Posix-Pthread-Configure ] ;
 
-    WITH_PTHREADS = [ CheckBuildC++ "#include <pthread.h>"
-                                    "int main() { pthread_t id; void* p;"
-                                    "pthread_join(id, &p); return 0; }"
-                                    : ""
-                                    : -lc ] ;
-
-    if ! $(WITH_PTHREADS)
-    {
-        PTHREAD_LINKLIBS = -lpthread ;
-
-        WITH_PTHREADS = [ CheckBuildC++ "#include <pthread.h>"
-                                        "int main() { pthread_t id; void* p;"
-                                        "pthread_join(id, &p); return 0; }"
-                                        : ""
-                                        : $(PTHREAD_LINKLIBS) ] ;
-    }
-
-    EchoOption PTHREAD_LINKLIBS : "Pthread libs" ;
-
-    if ! $(WITH_PTHREADS)
+    if ! $(WITH_PTHREAD)
     {
         Exit "Error: pthread is required." ;
     }
 
-    #
-    # POSIX math
-    #
+    WITH_MATH = [ Posix-Math-Configure ] ;
 
-    WITH_M = [ CheckBuildC++ "#include <math.h>"
-                             "int main() { return (int) sin(42); }"
-                             : "" : -lc ] ;
-    if ! $(WITH_M)
-    {
-        M_LINKLIBS = -lm ;
+    Posix-SysRandom-Configure ;
 
-        WITH_M = [ CheckBuildC++ "#include <math.h>"
-                                 "int main() { return (int) sin(42); }"
-                                 : "" : $(M_LINKLIBS) ] ;
-    }
-
-    EchoOption M_LINKLIBS : "Math libs" ;
-
-    #
-    # Random number generator
-    #
-
-    WITH_RANDOM = [ CheckBuildC++ "#include <unistd.h>"
-                                  "int main() { unsigned char b[1];"
-                                  "return getentropy(b, 1); }" ] ;
-    if $(WITH_RANDOM)
-    {
-        WITH_GETENTROPY = yes ;
-    }
+    local WITH_RANDOM = [ Posix-Getentropy-Configure ] ;
 
     if ! $(WITH_RANDOM)
     {
-        WITH_RANDOM = [ CheckBuildC++ "#include <sys/random.h>"
-                                      "int main() { unsigned char b[1];"
-                                      "return getentropy(b, 1); }" ] ;
-        if $(WITH_RANDOM)
-        {
-            WITH_GETENTROPY = yes ;
-            WITH_GETENTROPY_SYS_RANDOM = yes ;
-        }
+        WITH_RANDOM = [ Posix-Getrandom-Configure ] ;
     }
-
-    if ! $(WITH_RANDOM)
-    {
-        WITH_RANDOM = [ CheckBuildC++ "#include <sys/random.h>"
-                                      "int main() { unsigned char b[1];"
-                                      "return (int) getrandom(b, 1, 0); }" ] ;
-        if $(WITH_RANDOM)
-        {
-            WITH_GETRANDOM = yes ;
-        }
-    }
-
-    if $(WITH_GETENTROPY)
-    {
-        EchoOption WITH_GETENTROPY : "Using getentropy" : $(WITH_GETENTROPY:E="no") ;
-        Configure WITH_GETENTROPY ;
-    }
-
-    if $(WITH_GETENTROPY_SYS_RANDOM)
-    {
-        EchoOption WITH_GETENTROPY_SYS_RANDOM : "Using getentropy from sys/random.h" : $(WITH_GETENTROPY_SYS_RANDOM:E="no") ;
-        Configure WITH_GETENTROPY_SYS_RANDOM ;
-    }
-
-    if $(WITH_GETRANDOM)
-    {
-        EchoOption WITH_GETRANDOM : "getrandom" : $(WITH_GETRANDOM:E="no") ;
-        Configure WITH_GETRANDOM ;
-    }
-
-    if ! $(WITH_RANDOM)
-    {
-        EchoOption WITH_URANDOM : "/dev/urandom" : "yes" ;
-        Configure WITH_URANDOM ;
-    }
-
-    PT_SYSTEM_LINKLIBS +=  $(POSIX_CLOCK_LINKLIBS) $(PTHREAD_LINKLIBS) $(DL_LINKLIBS) ;
 }
 
 if $(TARGET_OS) = "aix"
 {
-    LINKLIBS += $(PT_SYSTEM_LINKLIBS) ;
+    LINKLIBS += [ Posix-Clock-LinkLibs ]
+                [ Posix-Pthread-LinkLibs ]
+                [ Posix-Dl-LinkLibs ] ;
+    LINKFLAGS += [ Posix-Clock-LinkFlags ]
+                 [ Posix-Pthread-LinkFlags ]
+                 [ Posix-Dl-LinkFlags ] ;
 }
-
-EchoOption PT_SYSTEM : "System abstraction" ;
-Configure PT_SYSTEM ;
-
-Configure PT_SYSTEM_LINKLIBS ;
-EchoOption PT_SYSTEM_LINKLIBS : "System linklibs" ;
 
 #############################################################################
 # I/O multiplexer
@@ -393,121 +216,32 @@ if ! $(WITH_SELECTOR)
 # Networking libraries and includes
 #############################################################################
 
-if $(PT_SYSTEM) = win32
+if $(TARGET_OSAPI) = win32
 {
-    WSA_LINKLIBS ?= ws2_32.lib Iphlpapi.lib ;
-
-    WITH_WSA = [ CheckBuildC++ "#define WIN32_LEAN_AND_MEAN"
-                               "#include <windows.h>"
-                               "#include <winsock2.h>"
-                               "int main() { WSADATA wd; WSAStartup(MAKEWORD(2,2), &wd);"
-                               "return 0; }"
-                               : ""
-                               : $(WSA_LINKLIBS) ] ;
-
-    if ! $(WITH_WSA)
-    {
-        WSA_LINKLIBS = Ws2.lib Iphlpapi.lib ;
-
-        WITH_WSA = [ CheckBuildC++ "#define WIN32_LEAN_AND_MEAN"
-                                   "#include <windows.h>"
-                                   "#include <winsock2.h>"
-                                   "int main() { WSADATA wd; WSAStartup(MAKEWORD(2,2), &wd);"
-                                   "return 0; }"
-                                   : ""
-                                   : $(WSA_LINKLIBS) ] ;
-    }
-
-    if ! $(WITH_WSA)
-    {
-        WSA_LINKLIBS =  -lws2_32 -lIphlpapi ;
-
-        WITH_WSA = [ CheckBuildC++ "#define WIN32_LEAN_AND_MEAN"
-                                   "#include <windows.h>"
-                                   "#include <winsock2.h>"
-                                   "int main() { WSADATA wd; WSAStartup(MAKEWORD(2,2), &wd);"
-                                   "return 0; }"
-                                   : ""
-                                   : $(WSA_LINKLIBS) ] ;
-    }
-
-    EchoOption WSA_LINKLIBS : "WSA2 libs" ;
+    local WITH_WSA = [ Win32-Wsa-Configure ] ;
 
     if ! $(WITH_WSA)
     {
         Exit "Error: windows sockets are required." ;
     }
-
-    NETLIBS += $(WSA_LINKLIBS) ;
 }
 
-if $(PT_SYSTEM) = posix
+if $(TARGET_OSAPI) = posix
 {
-    # QNX can link programs without -lsocket, but needs it for libraries
+    local WITH_POSIX_SOCKET = [ Posix-Socket-Configure ] ;
 
-    UNIX_SOCKETS_LINKLIBS ?= -lsocket ;
-
-    WITH_UNIX_SOCKETS = [ CheckBuildC++ "#include <sys/types.h>"
-                                        "#include <sys/socket.h>"
-                                        "int main() { return socket(0,0,0); }"
-                                        : ""
-                                        : $(UNIX_SOCKETS_LINKLIBS) ] ;
-
-    if ! $(WITH_UNIX_SOCKETS)
-    {
-        UNIX_SOCKETS_LINKLIBS = "" ;
-
-        WITH_UNIX_SOCKETS = [ CheckBuildC++ "#include <sys/types.h>"
-                                            "#include <sys/socket.h>"
-                                            "int main() { return socket(0,0,0); }"
-                                            : ""
-                                            : -lc ] ;
-    }
-
-    EchoOption UNIX_SOCKETS_LINKLIBS : "Unix sockets libs" ;
-
-    if ! $(WITH_UNIX_SOCKETS)
+    if ! $(WITH_POSIX_SOCKET)
     {
         Exit "Error: unix sockets are required." ;
     }
 
-    WITH_NSL = [ CheckBuildC++ "#include <netdb.h>"
-                               "int main() { gethostbyname(\"1.2.3.4\"); return 0; }"
-                               : ""
-                               : "-lc" ] ;
-
-    if ! $(WITH_NSL)
-    {
-        NSL_LINKLIBS ?= -lnsl ;
-
-        WITH_NSL = [ CheckBuildC++ "#include <netdb.h>"
-                                   "int main() { gethostbyname(\"1.2.3.4\"); return 0; }"
-                                   : ""
-                                   : $(NSL_LINKLIBS) ] ;
-    }
-
-    if ! $(WITH_NSL)
-    {
-        NSL_LINKLIBS = -lsocket ;
-
-        WITH_NSL = [ CheckBuildC++ "#include <netdb.h>"
-                                   "int main() { gethostbyname(\"1.2.3.4\"); return 0; }"
-                                   : ""
-                                   : $(NSL_LINKLIBS) ] ;
-    }
-
-    EchoOption NSL_LINKLIBS : "network services libs" ;
+    local WITH_NSL = [ Posix-Nsl-Configure ] ;
 
     if ! $(WITH_NSL)
     {
         Exit "Error: NSL is required." ;
     }
-
-    NETLIBS += $(NSL_LINKLIBS) $(UNIX_SOCKETS_LINKLIBS) ;
 }
-
-Configure NETLIBS ;
-EchoOption NETLIBS : "Network libs" ;
 
 #############################################################################
 # Atomic operations
@@ -810,10 +544,12 @@ if --with-blend2d in $(ARGV)
 
     BLEND2D_INCLUDES  = [ FDirName $(PT_TOP) src blend2d src ] ;
     BLEND2D_C++FLAGS  = [ FDefines BL_STATIC BL_BUILD_NO_JIT ] ;
-    BLEND2D_LINKLIBS  = $(PTHREAD_LINKLIBS) $(M_LINKLIBS) ;
-	BLEND2D_LINKFLAGS = ;
+    BLEND2D_LINKLIBS  = [ Posix-Pthread-LinkLibs ]
+                       [ Posix-Math-LinkLibs ] ;
+    BLEND2D_LINKFLAGS = [ Posix-Pthread-LinkFlags ]
+                       [ Posix-Math-LinkFlags ] ;
 
-    if $(PT_SYSTEM) = posix && ! $(WITH_M)
+    if $(TARGET_OSAPI) = posix && ! $(WITH_MATH)
     {
         Exit "Error: posix math library not found." ;
     }
@@ -843,6 +579,9 @@ if --with-blend2d in $(ARGV)
 
     Configure BLEND2D_LINKLIBS ;
     EchoOption BLEND2D_LINKLIBS : "Blend2d linklibs" : $(BLEND2D_LINKLIBS:E="none") ;
+
+    Configure BLEND2D_LINKFLAGS ;
+    EchoOption BLEND2D_LINKFLAGS : "Blend2d link flags" ;
 }
 
 #############################################################################
@@ -979,6 +718,7 @@ PT_FORMS_IMPL = ;
 PT_FORMS_RENDERER = ;
 PT_FORMS_INCLUDES = ;
 PT_FORMS_LINKLIBS = ;
+PT_FORMS_LINKFLAGS = ;
 PT_FORMS_GRAPHICS = generic ;
 
 WITH_FORMS_DIRECT2D = ;
@@ -987,7 +727,7 @@ WITH_FORMS_VULKAN = ;
 WITH_FORMS_NANOVG = ;
 
 # Platform defaults
- if $(PT_SYSTEM) = win32
+if $(TARGET_OSAPI) = win32
 {
     PT_FORMS_IMPL = win32 ;
 }
@@ -1235,7 +975,9 @@ else if $(PT_FORMS_IMPL:L) = "wayland"
 
         if $(WAYLAND_EGL_LIBS) && $(EGL_LIBS) && $(GLESV2_LIBS)
         {
-            PT_FORMS_LINKLIBS += $(EGL_LIBS) $(GLESV2_LIBS) $(WAYLAND_EGL_LIBS) $(M_LINKLIBS) ;
+            PT_FORMS_LINKLIBS += $(EGL_LIBS) $(GLESV2_LIBS) $(WAYLAND_EGL_LIBS)
+                                [ Posix-Math-LinkLibs ] ;
+            PT_FORMS_LINKFLAGS += [ Posix-Math-LinkFlags ] ;
             PT_FORMS_INCLUDES += [ Package-Includes freetype ] ;
             PT_FORMS_C++FLAGS += [ FDefines PT_FORMS_WAYLAND_NANOVG ] ;
         }
@@ -1268,6 +1010,9 @@ if $(WITH_FORMS)
 
     Configure PT_FORMS_LINKLIBS ;
     EchoOption PT_FORMS_LINKLIBS : "Forms platform linklibs" ;
+
+    Configure PT_FORMS_LINKFLAGS ;
+    EchoOption PT_FORMS_LINKFLAGS : "Forms platform link flags" ;
 
     Configure PT_FORMS_C++FLAGS ;
     EchoOption PT_FORMS_C++FLAGS : "Forms platform C++ flags" ;
