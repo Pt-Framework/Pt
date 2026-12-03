@@ -5,7 +5,7 @@ deploy/
 Jamrules*
 jam*.bin
 /jam/bin/*/jam
-.agents
+.agents/
 
 # ignore my stuff
 .local/
