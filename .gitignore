@@ -7,6 +7,9 @@ jam*.bin
 /jam/bin/*/jam
 .agents
 
+# ignore my stuff
+.local/
+
 # Documentation (generated)
 doc/html/
 doc/website/
