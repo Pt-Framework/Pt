@@ -17,8 +17,21 @@ JAMBASE_PACKAGE_JAM_INCLUDED = true ;
 # LinkLibraries with that name when it is set. They also apply
 # LINKLIBS, FLibPath of LIBDIR, and LINKFLAGS. Empty lists are omitted.
 #
+# pkg.FOUND is the persisted availability flag: yes after
+# Package-Configure, otherwise empty. Package-Avail returns this flag.
+#
 # Direct assignment to the dotted names remains valid. The accessors
 # are the preferred form so callers do not spell the names by hand.
+
+# Package-Avail <pkg>
+#
+# Returns pkg.FOUND: yes when available, empty if unset.
+#
+rule Package-Avail ( pkg )
+{
+    local name = $(pkg).FOUND ;
+    return $($(name)) ;
+}
 
 # Package-Includes <pkg>
 #
@@ -155,9 +168,10 @@ rule Package-SetTarget ( pkg : value )
 # Package-Status <pkg>
 #
 # Prints whether the package was found, then the six common variables
-# via EchoOption, including empty lists. The found line is yes after
-# Package-Configure, otherwise no. Operates only on the common names
-# plus the found flag. Does not decide whether the package was found.
+# via EchoOption, including empty lists. The found line reports
+# pkg.FOUND, with no as the display fallback if unset. Operates only
+# on the common names plus the found flag. Does not decide whether
+# the package was found.
 #
 rule Package-Status ( pkg : name ? )
 {
@@ -175,11 +189,10 @@ rule Package-Status ( pkg : name ? )
 # Package-Configure <pkg>
 #
 # Persists the six common variables via Configure, including empty
-# lists, and sets pkg.FOUND to yes. Does not persist pkg.FOUND.
-# pkg.FOUND is configure reporting. It is not a usage variable, and
-# setting it does not select the package. Operates only on the common
-# names plus the found flag. Does not probe and does not decide
-# success. The caller invokes this only when the package was found.
+# lists, and sets and persists pkg.FOUND as yes. Setting pkg.FOUND
+# does not select the package. Operates only on the common names plus
+# the found flag. Does not probe and does not decide success. The
+# caller invokes this only when the package was found.
 #
 rule Package-Configure ( pkg )
 {
@@ -190,8 +203,8 @@ rule Package-Configure ( pkg )
     Configure $(pkg).LINKFLAGS ;
     Configure $(pkg).TARGET ;
 
-    local found = $(pkg).FOUND ;
-    $(found) = yes ;
+    $(pkg).FOUND = yes ;
+    Configure $(pkg).FOUND ;
 }
 
 } # JAMBASE_PACKAGE_JAM_INCLUDED
