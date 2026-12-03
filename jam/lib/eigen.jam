@@ -1,0 +1,73 @@
+if ! $(JAMBASE_EIGEN_JAM_INCLUDED) {
+JAMBASE_EIGEN_JAM_INCLUDED = true ;
+
+EIGEN_CHECK_CODE = "#include <Eigen/Core>"
+                   "int main() {"
+                   "Eigen::Matrix3d m = Eigen::Matrix3d::Identity();"
+                   "return m(0, 0) == 1.0 ? 0 : 1; }" ;
+
+rule Eigen-Probe ( includes * : defines * )
+{
+    return [ CheckBuildC++ $(EIGEN_CHECK_CODE)
+                          : $(defines) [ FIncludes $(includes) ] ] ;
+}
+
+# Eigen-Configure pkg
+#
+# Reads pkg.* as hints. Probes for a system Eigen installation by trying
+# pkg-config (eigen3) first (if no hints have been provided), then falling
+# back to a compile-probe with the given hints. Eigen is header-only, so
+# no link libraries are probed.
+#
+# On success writes the five flag variables unmerged through Package-Set*,
+# persists them with Package-Configure, and returns pkg. On failure
+# returns empty and leaves the variables unchanged. Does not set
+# pkg.TARGET.
+
+rule Eigen-Configure ( pkg )
+{
+    local result ;
+    local includes  = [ Package-Includes $(pkg) ] ;
+    local defines   = [ Package-Defines $(pkg) ] ;
+    local linklibs  = [ Package-LinkLibs $(pkg) ] ;
+    local libdir    = [ Package-LibDir $(pkg) ] ;
+    local linkflags = [ Package-LinkFlags $(pkg) ] ;
+
+    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines) && ! $(linkflags)
+    {
+        Load pkgconfig.jam ;
+
+        if [ PkgConfig-Exists eigen3 ]
+        {
+            includes  = [ PkgConfig-Includes eigen3 ] ;
+            defines   = [ PkgConfig-CFlags eigen3 ] ;
+
+            if [ Eigen-Probe $(includes) : $(defines) ]
+            {
+                result = $(pkg) ;
+            }
+        }
+    }
+
+    if ! $(result)
+    {
+        if [ Eigen-Probe $(includes) : $(defines) ]
+        {
+            result = $(pkg) ;
+        }
+    }
+
+    if $(result)
+    {
+        Package-SetIncludes $(pkg) : $(includes) ;
+        Package-SetDefines $(pkg) : $(defines) ;
+        Package-SetLinkLibs $(pkg) : $(linklibs) ;
+        Package-SetLibDir $(pkg) : $(libdir) ;
+        Package-SetLinkFlags $(pkg) : $(linkflags) ;
+        Package-Configure $(pkg) ;
+    }
+
+    return $(result) ;
+}
+
+} # JAMBASE_EIGEN_JAM_INCLUDED
