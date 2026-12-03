@@ -388,6 +388,19 @@ A pooled session is released back to the pool from
 frame connection before the pooled object is handed out. One session
 object does not serve two streams at once.
 
+### Defaults
+
+The service defaults to 1024 sessions, no idle timeout, a 30000 ms
+ping interval, no ping timeout, a 10000 ms close timeout, and a
+1 MiB incoming data-message limit. A zero session limit is unlimited.
+The session copies these settings before its derived constructor runs.
+
+`setPingInterval(0)` disables automatic keepalive pings. The zero ping
+timeout is the safe default for sessions that pause reading. It does
+not guarantee detection of dead peers or release of their session
+slots. A positive ping timeout is an explicit application policy and
+requires a receive loop, even for send-only application traffic.
+
 ## Handshake
 
 The handshake stays an HTTP exchange. The handshake responder is not
@@ -461,25 +474,41 @@ it is `Server::setTimeout()`, and keep-alive between requests. A
 finished 101 stops those clocks on the connection.
 
 After the upgrade the socket has four engine clocks. Zero disables
-each one except close, which defaults to ten seconds.
+each deadline or the automatic ping interval. The client defaults
+idle, ping interval and ping timeout to zero. The service defaults
+idle and ping timeout to zero, but its ping interval is 30000 ms.
+Both default the close timeout to ten seconds.
 
 `setIdleTimeout()` is inbound silence while the socket is open.
 Incoming data, a received ping, and a received pong restart it.
+Before shutdown, each successful `beginReceive()` also restarts it.
 Sending does not. The client and the service start at zero.
 
 `setPingInterval()` is inbound silence before the engine writes a
 ping. Incoming data, a received ping, and a received pong restart
-it. Sending does not. The engine writes an empty ping only while
-the socket is open and a receive is outstanding. That ping uses the
-same output as `beginPing()` and does not emit `pingReady()`. A
-tick is skipped when a ping is outstanding or a ping wait is
-already running. `beginPing()` throws while that ping is
-outstanding. The client and the service start at zero.
+it. Neither sending nor starting a receive restarts the interval.
+The engine writes an empty ping while the socket is open, including
+when no receive is outstanding. That ping uses the same output as
+`beginPing()` and does not emit `pingReady()`. A tick is skipped when
+a ping is outstanding or a ping wait is already running.
+`beginPing()` throws while that ping is outstanding. With a zero
+ping timeout, automatic pings can repeat after previous ping writes
+complete, without receives or replies. They establish no failure
+deadline.
 
 `setPingTimeout()` bounds an unanswered ping. It starts when
-`beginPing()` enqueues the frame, and when the engine writes a
-keepalive ping. A pong stops it. An incoming ping does not.
-The client and the service start at zero.
+`beginPing()` or the keepalive clock enqueues the frame. Only a
+processed pong stops it. An incoming ping does not. The client and
+the service start at zero.
+
+Pongs are processed only while input is pumped by an outstanding
+receive or a local close handshake. With a positive ping timeout,
+the wait keeps running between receives even if the pong is already
+in the stream. Before shutdown, each successful `beginReceive()`
+renews an already running wait for a full ping-timeout window. It
+does not start a new wait or change the ping interval or close
+timeout. Renewals can delay detection of a silent peer; a receive
+cannot revive a protocol that a timeout has already ended.
 
 `setCloseTimeout()` bounds `beginShutdown()` after a local close is
 queued. The client and the service default it to ten seconds.

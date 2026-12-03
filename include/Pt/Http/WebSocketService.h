@@ -157,6 +157,16 @@ class WebSocketServlet;
     This service does not keep a session list. %socketCount() is that
     count.
 
+    @par Defaults
+    The endpoint defaults to 1024 sessions, no idle timeout, a
+    30000 ms ping interval, no ping timeout, a 10000 ms close timeout,
+    and a 1 MiB incoming data-message limit. %setPingInterval(0)
+    disables automatic keepalive pings. The zero ping timeout is the
+    safe default for sessions that pause reading; it does not
+    guarantee detection of dead peers or release of their session
+    slots. A positive %setPingTimeout() requires a receive loop,
+    even for sessions that only send application messages.
+
     @ingroup Pt-Http-WebSocket-Server
 */
 class PT_HTTP_API WebSocketService : public Service
@@ -223,28 +233,30 @@ class PT_HTTP_API WebSocketService : public Service
 
         /** @brief Returns the maximum number of live sessions.
 
-            Zero means no limit. The limit covers live sessions and
-            handshakes that are about to become one.
+            The default is 1024. Zero means no limit. The limit covers
+            live sessions and handshakes that are about to become one.
         */
         std::size_t maxSockets() const;
 
         /** @brief Sets the maximum number of live sessions.
 
+            The default is 1024. Zero means no limit.
             A handshake above this limit is answered with 503.
             The limit covers live sessions and handshakes that are
-            about to become one. Zero means no limit. A missing
+            about to become one. A missing
             servlet is still 503 when this limit is zero.
         */
         void setMaxSockets(std::size_t n);
 
         /** @brief Returns the idle timeout in milliseconds.
 
-            Zero means the idle timeout is disabled.
+            The default is zero. Zero means the idle timeout is disabled.
         */
         std::size_t idleTimeout() const;
 
         /** @brief Sets the idle timeout in milliseconds.
 
+            The default is zero.
             An accepted session is closed when its idle timer expires.
             Incoming data, a received ping, and a received pong restart
             the @a ms window. Before shutdown, each successful
@@ -257,12 +269,14 @@ class PT_HTTP_API WebSocketService : public Service
 
         /** @brief Returns the ping interval in milliseconds.
 
-            Zero means the engine does not write keepalive pings.
+            The default is 30000 ms. Zero means the engine does not
+            write keepalive pings.
         */
         std::size_t pingInterval() const;
 
         /** @brief Sets the ping interval in milliseconds.
 
+            The default is 30000 ms.
             An accepted socket writes a keepalive ping after @a ms
             without an incoming frame. Incoming data, a received ping,
             and a received pong restart it. Neither sending nor starting
@@ -277,15 +291,17 @@ class PT_HTTP_API WebSocketService : public Service
 
         /** @brief Returns the ping timeout in milliseconds.
 
-            Zero means an unanswered ping has no deadline.
+            The default is zero. Zero means an unanswered ping has no
+            deadline.
         */
         std::size_t pingTimeout() const;
 
         /** @brief Sets the ping timeout in milliseconds.
 
+            The default is zero.
             An accepted socket is closed if a ping is unanswered for
-            @a ms. The wait starts at %beginPing() and at a keepalive
-            ping. Before shutdown, each successful
+            @a ms. The wait starts at %WebSocketSession::beginPing()
+            and at a keepalive ping. Before shutdown, each successful
             %WebSocketSession::beginReceive() renews an already running
             wait for another @a ms, which can delay detection of a
             silent peer. A receive alone does not start a wait. Only a
@@ -313,12 +329,13 @@ class PT_HTTP_API WebSocketService : public Service
 
         /** @brief Returns the maximum data message size in bytes.
 
-            Zero means the limit is disabled.
+            The default is 1 MiB. Zero means the limit is disabled.
         */
         std::size_t maxMessageSize() const;
 
         /** @brief Sets the maximum data message size in bytes.
 
+            The default is 1 MiB.
             A larger received data message closes the socket. Zero
             disables the limit. The count is the declared payload from
             the first data opcode to FIN. The limit applies to received

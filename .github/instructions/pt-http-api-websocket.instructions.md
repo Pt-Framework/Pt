@@ -16,11 +16,11 @@ description: "HTTP WebSocket"
   `include/Pt/Http/WebSocketMessage.h`
 - Progress of one WebSocket send or receive step:
   `include/Pt/Http/WebSocketMessage.h`
-- Connect, accept, send and receive WebSocket messages:
+- Client handshake, messages, keepalive and client-specific defaults:
   `include/Pt/Http/WebSocket.h`
-- Handshake service for WebSocket upgrades:
+- WebSocket handshake service, endpoint policy defaults and keepalive settings:
   `include/Pt/Http/WebSocketService.h`
-- Server-side session of one accepted WebSocket stream:
+- Server-side session, receive loop, pong processing and timeout renewal:
   `include/Pt/Http/WebSocketSession.h`
 - Endpoint policy and owner of the sessions a WebSocket service creates:
   `include/Pt/Http/WebSocketServlet.h`
