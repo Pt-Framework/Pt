@@ -219,11 +219,17 @@ class PT_HTTP_API WebSocketMessage : private NonCopyable
 
         /** @brief Sets the data type of an outgoing message.
 
+            For %Text, the body must be valid UTF-8 over the whole message.
+            Otherwise, the peer closes the connection with status code 1007.
+
             @throw %std::invalid_argument if @a type is %Unknown.
         */
         void setType(Type type);
 
         /** @brief Returns the payload stream.
+
+            For %Text, the body must be valid UTF-8 over the whole message.
+            Otherwise, the peer closes the connection with status code 1007.
         */
         std::iostream& body()
         { return _body; }
