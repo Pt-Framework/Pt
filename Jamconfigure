@@ -412,7 +412,7 @@ if ! $(WITH_FREETYPE)
     WITH_FREETYPE = [ Builtin-Configure freetype : $(PT_TOP) src freetype ] ;
 }
 
-Package-Status freetype ;
+Package-Status freetype : FreeType ;
 
 #############################################################################
 # SSL libraries and includes
@@ -507,7 +507,7 @@ if ! $(WITH_SSL)
 
 if $(PT_SSL_IMPL) = openssl
 {
-    Package-Status openssl ;
+    Package-Status openssl : OpenSSL ;
 }
 
 if $(PT_SSL_IMPL) = mbedtls

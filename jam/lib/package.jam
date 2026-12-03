@@ -159,15 +159,17 @@ rule Package-SetTarget ( pkg : value )
 # Package-Configure, otherwise no. Operates only on the common names
 # plus the found flag. Does not decide whether the package was found.
 #
-rule Package-Status ( pkg )
+rule Package-Status ( pkg : name ? )
 {
-    EchoOption $(pkg).FOUND     : "$(pkg) found" : $($(pkg).FOUND:E="no") ;
-    EchoOption $(pkg).INCLUDES  : "$(pkg) includes" ;
-    EchoOption $(pkg).DEFINES   : "$(pkg) defines" ;
-    EchoOption $(pkg).LINKLIBS  : "$(pkg) libs" ;
-    EchoOption $(pkg).LIBDIR    : "$(pkg) library dir" ;
-    EchoOption $(pkg).LINKFLAGS : "$(pkg) link flags" ;
-    EchoOption $(pkg).TARGET    : "$(pkg) target" ;
+    local desc = $(name:E=$(pkg)) ;
+
+    EchoOption $(pkg).FOUND     : "$(desc) found" : $($(pkg).FOUND:E="no") ;
+    EchoOption $(pkg).INCLUDES  : "$(desc) includes" ;
+    EchoOption $(pkg).DEFINES   : "$(desc) defines" ;
+    EchoOption $(pkg).LINKLIBS  : "$(desc) libs" ;
+    EchoOption $(pkg).LIBDIR    : "$(desc) library dir" ;
+    EchoOption $(pkg).LINKFLAGS : "$(desc) link flags" ;
+    EchoOption $(pkg).TARGET    : "$(desc) target" ;
 }
 
 # Package-Configure <pkg>
