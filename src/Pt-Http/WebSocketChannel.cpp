@@ -113,7 +113,6 @@ WebSocketChannel::WebSocketChannel()
 , _isPingPending(false)
 , _state(Closed)
 , _closeCode(0)
-, _localCode(0)
 {
     _timeouts.add(_idleTimeout);
     _timeouts.add(_pingDelay);
@@ -185,8 +184,6 @@ void WebSocketChannel::open(Stream& stream, bool clientMask)
     _state = Open;
     _closeCode = 0;
     _closeReason.clear();
-    _localCode = 0;
-    _localReason.clear();
 
     _receive.open();
     _send.open();
@@ -292,6 +289,15 @@ void WebSocketChannel::beginReceive()
 
     _receive.begin();
     _receiveProgress = WebSocketProgress();
+
+    if(_state == Open)
+    {
+        _idleTimeout.begin();
+
+        if( _pingTimeout.isStarted() )
+            _pingTimeout.begin();
+    }
+
     onBeginInput();
 }
 
@@ -367,8 +373,6 @@ void WebSocketChannel::beginShutdown(unsigned code, const std::string& reason)
 
     _shutdown.begin();
 
-    _localCode = code;
-    _localReason = reason;
     _state = CloseSent;
 
     _timeouts.cancel();
@@ -549,9 +553,6 @@ void WebSocketChannel::onPingDelay()
     if(_state != Open)
         return;
 
-    if( ! _receive.isPending() )
-        return;
-
     if(_pingTimeout.isStarted() || ! _ping.isIdle())
         return;
 
@@ -655,14 +656,18 @@ void WebSocketChannel::enqueueClose(unsigned code, const std::string& reason)
 }
 
 
+bool WebSocketChannel::wantsInput() const
+{
+    return _state == CloseSent || (_state == Open && _receive.isPending());
+}
+
+
 void WebSocketChannel::onBeginInput()
 {
     if(_inputPending)
         return;
 
-    bool want = _state == CloseSent
-             || (_state == Open && _receive.isPending());
-    if( ! want )
+    if( ! wantsInput() )
         return;
 
     Stream* stream = this->stream();
@@ -723,9 +728,7 @@ void WebSocketChannel::onInput()
 
     for(;;)
     {
-        bool want = (_state == CloseSent) ||
-                    (_state == Open && _receive.isPending());
-        if( ! want )
+        if( ! wantsInput() )
         {
             _inputPending = false;
             return;
@@ -902,8 +905,8 @@ void WebSocketChannel::onPeerClose(const Frame& frame)
 
     if(reply)
         enqueueClose(_closeCode, std::string());
-    else
-        enqueueClose(_localCode, _localReason);
+    else if( _closeOut.isPending() )
+        enqueue(_closeOut);
 
     onProtocolDone();
 }
@@ -950,7 +953,9 @@ void WebSocketChannel::onProtocolError(std::exception_ptr error, unsigned code, 
         _inputFailure = error;
         setCloseCode(1006, std::string());
         onProtocolFinished();
-        enqueueClose(_localCode, _localReason);
+
+        if( _closeOut.isPending() )
+            enqueue(_closeOut);
 
         try
         {

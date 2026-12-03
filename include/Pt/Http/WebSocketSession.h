@@ -118,6 +118,27 @@ class WebSocketChannel;
     independent: a receive started before or during a shutdown still
     delivers what the peer sent before that reply.
 
+    Sessions using the idle timeout, keepalive interval or ping timeout
+    copied from the %WebSocketService must maintain a receive loop,
+    including sessions that only send application messages. Complete
+    each receive with %endReceive(), consume or discard its payload,
+    and promptly start the next %beginReceive(). Without an outstanding
+    receive, pong and peer-close frames remain unread. Keepalive pings
+    are still written and enabled timeouts keep running between
+    receives, so even a peer that has replied can be disconnected.
+
+    Before shutdown, each successful %beginReceive() restarts the idle
+    timeout and renews an already running ping timeout, for both manual
+    and keepalive pings. The new observation windows allow application
+    processing between reads, but each renewal can delay detection of
+    an unresponsive peer. A receive does not start a ping wait or
+    change the keepalive interval or close timeout. Sending renews
+    neither observation window. A timeout that already ended the
+    protocol cannot be undone by a later receive. With a zero ping
+    timeout, keepalive pings can repeat without receives or replies;
+    they establish no failure deadline, but an enabled idle timeout
+    still applies.
+
     %protocol() is the single name the responder wrote as
     Sec-WebSocket-Protocol on the 101, or empty when none was
     selected. The base copies it from the opening reply before the
@@ -152,8 +173,8 @@ class WebSocketChannel;
     and a received ping is no longer answered. %beginShutdown() enqueues
     a close frame and keeps reading until
     the peer replies. A peer that never starts a receive never replies,
-    so the idle timeout copied from the %WebSocketService is the only
-    bound on that wait. %shutdownReady() reports the completed handshake;
+    so the close timeout copied from the %WebSocketService bounds that
+    wait. Zero leaves it unbounded. %shutdownReady() reports the completed handshake;
     call %endShutdown() from that signal to observe an error. After
     the signal returns the session closes. %close() closes the stream
     and writes no frame. The
@@ -239,7 +260,11 @@ class PT_HTTP_API WebSocketSession : public Connectable
         /** @brief Begins receiving into %incoming().
 
             Starts processing incoming frames. Frames received before
-            this call stay in the stream.
+            this call stay in the stream. Before shutdown, a successful
+            start restarts the idle timeout and an already running ping
+            timeout. It does not start a ping wait, change the keepalive
+            interval or extend the close timeout. Timers do not pause
+            between receives.
 
             @throw %std::logic_error if a receive is outstanding,
             or the stream has ended.

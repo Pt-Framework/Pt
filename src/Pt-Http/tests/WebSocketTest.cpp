@@ -2324,6 +2324,101 @@ class DestroyOnReceive : public Pt::Connectable
         bool* _received;
 };
 
+class ReceiveTimeoutObserver : public Pt::Connectable
+{
+    public:
+        ReceiveTimeoutObserver(Pt::Http::WebSocket& socket,
+                               Pt::System::EventLoop& loop,
+                               bool manualPing)
+        : _socket(&socket)
+        , _loop(&loop)
+        , _manualPing(manualPing)
+        , _resumed(false)
+        , _observed(false)
+        , _closed(0)
+        , _pingReady(false)
+        {
+            _timer.setActive(loop);
+            _timer.timeout() += Pt::slot(*this, &ReceiveTimeoutObserver::onWait);
+            socket.connected() += Pt::slot(*this, &ReceiveTimeoutObserver::onConnected);
+            socket.inputReady() += Pt::slot(*this, &ReceiveTimeoutObserver::onInputReady);
+            socket.pingReady() += Pt::slot(*this, &ReceiveTimeoutObserver::onPingReady);
+            socket.closed() += Pt::slot(*this, &ReceiveTimeoutObserver::onClosed);
+        }
+
+        bool observed() const
+        { return _observed; }
+
+        unsigned closed() const
+        { return _closed; }
+
+        bool pingReady() const
+        { return _pingReady; }
+
+    private:
+        void onConnected(Pt::Http::WebSocket& socket)
+        {
+            socket.endConnect();
+            socket.beginReceive();
+        }
+
+        void onInputReady(Pt::Http::WebSocket& socket)
+        {
+            Pt::Http::WebSocketProgress progress = socket.endReceive();
+            socket.incoming().clear();
+            if( ! progress.finished() )
+            {
+                socket.beginReceive();
+                return;
+            }
+
+            if(_manualPing)
+                socket.beginPing();
+
+            _timer.start(600);
+        }
+
+        void onPingReady(Pt::Http::WebSocket& socket)
+        {
+            socket.endPing();
+            _pingReady = true;
+        }
+
+        void onWait()
+        {
+            _timer.stop();
+            if( ! _resumed )
+            {
+                _socket->setPingInterval(0);
+                _socket->beginReceive();
+                _resumed = true;
+                _timer.start(500);
+                return;
+            }
+
+            _observed = true;
+        }
+
+        void onClosed(Pt::Http::WebSocket& socket)
+        {
+            PT_UNIT_ASSERT_EQUALS(socket.closeCode(), 1006u);
+            ++_closed;
+            socket.close();
+            _loop->exit();
+        }
+
+    private:
+        Pt::Http::WebSocket* _socket;
+        Pt::System::EventLoop* _loop;
+        Pt::System::Timer _timer;
+        bool _manualPing;
+        bool _resumed;
+        bool _observed;
+        unsigned _closed;
+        bool _pingReady;
+};
+
+
 class WebSocketTest : public Pt::Unit::TestSuite
                     , public Pt::Connectable
 {
@@ -2388,6 +2483,8 @@ class WebSocketTest : public Pt::Unit::TestSuite
             registerMethod("CloseReceive", *this, &WebSocketTest::CloseReceive);
             registerMethod("CloseFromReceive", *this, &WebSocketTest::CloseFromReceive);
             registerMethod("DestroyFromReceive", *this, &WebSocketTest::DestroyFromReceive);
+            registerMethod("DestroyFromKeepaliveTimeout", *this,
+                           &WebSocketTest::DestroyFromKeepaliveTimeout);
             registerMethod("CloseFromPong", *this, &WebSocketTest::CloseFromPong);
             registerMethod("CloseFromShutdown", *this, &WebSocketTest::CloseFromShutdown);
             registerMethod("CloseFromClosed", *this, &WebSocketTest::CloseFromClosed);
@@ -2451,13 +2548,22 @@ class WebSocketTest : public Pt::Unit::TestSuite
             registerMethod("EndAfterClosed", *this, &WebSocketTest::EndAfterClosed);
             registerMethod("PingAfterShutdown", *this, &WebSocketTest::PingAfterShutdown);
             registerMethod("IdleBeforeConnect", *this, &WebSocketTest::IdleBeforeConnect);
+            registerMethod("IdleResetByReceive", *this, &WebSocketTest::IdleResetByReceive);
             registerMethod("HttpTimeoutAfterUpgrade", *this, &WebSocketTest::HttpTimeoutAfterUpgrade);
             registerMethod("IdleNotResetBySend", *this, &WebSocketTest::IdleNotResetBySend);
             registerMethod("PingTimeoutNoReply", *this, &WebSocketTest::PingTimeoutNoReply);
+            registerMethod("PingTimeoutResetByReceive", *this,
+                           &WebSocketTest::PingTimeoutResetByReceive);
+            registerMethod("PingIntervalTimeoutResetByReceive", *this,
+                           &WebSocketTest::PingIntervalTimeoutResetByReceive);
+            registerMethod("PingTimeoutNotStartedByReceive", *this,
+                           &WebSocketTest::PingTimeoutNotStartedByReceive);
             registerMethod("PingTimeoutClearedByPong", *this, &WebSocketTest::PingTimeoutClearedByPong);
             registerMethod("CloseTimeoutNoReply", *this, &WebSocketTest::CloseTimeoutNoReply);
             registerMethod("CloseTimeoutHandshake", *this, &WebSocketTest::CloseTimeoutHandshake);
             registerMethod("ReceiveDuringShutdown", *this, &WebSocketTest::ReceiveDuringShutdown);
+            registerMethod("ReceiveKeepsCloseTimeout", *this,
+                           &WebSocketTest::ReceiveKeepsCloseTimeout);
             registerMethod("ProtocolFailure", *this, &WebSocketTest::ProtocolFailure);
             registerMethod("ProtocolFailureDuringShutdown", *this, &WebSocketTest::ProtocolFailureDuringShutdown);
             registerMethod("ProtocolFailureDuringShutdownUtf8", *this, &WebSocketTest::ProtocolFailureDuringShutdownUtf8);
@@ -2467,6 +2573,8 @@ class WebSocketTest : public Pt::Unit::TestSuite
             registerMethod("PingIntervalPong", *this, &WebSocketTest::PingIntervalPong);
             registerMethod("PingIntervalTimeoutNoReply", *this, &WebSocketTest::PingIntervalTimeoutNoReply);
             registerMethod("PingIntervalWithoutReceive", *this, &WebSocketTest::PingIntervalWithoutReceive);
+            registerMethod("PingIntervalDeferredReceive", *this,
+                           &WebSocketTest::PingIntervalDeferredReceive);
             registerMethod("PingIntervalResetByInbound", *this, &WebSocketTest::PingIntervalResetByInbound);
             registerMethod("PingIntervalYieldsToBeginPing", *this, &WebSocketTest::PingIntervalYieldsToBeginPing);
             registerMethod("InputReadyThrows", *this, &WebSocketTest::InputReadyThrows);
@@ -2519,7 +2627,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             _exitTimer.setActive(*_loop);
             _exitTimer.timeout() += Pt::slot(*_loop, &Pt::System::EventLoop::exit);
-            _exitTimer.start(5000);
+            _exitTimer.start(10000);
         }
 
         void tearDown()
@@ -5461,6 +5569,73 @@ class WebSocketTest : public Pt::Unit::TestSuite
         }
 
     protected:
+        void IdleResetByReceive()
+        {
+            checkReceiveTimeout(800, 0, 0);
+        }
+
+        void PingTimeoutResetByReceive()
+        {
+            checkReceiveTimeout(0, 0, 800);
+        }
+
+        void PingIntervalTimeoutResetByReceive()
+        {
+            checkReceiveTimeout(0, 100, 800);
+        }
+
+        void checkReceiveTimeout(std::size_t idleTimeout,
+                                 std::size_t pingInterval,
+                                 std::size_t pingTimeout)
+        {
+            Pt::Net::Endpoint ep("127.0.0.1", 8220);
+            Pt::Http::Server server(*_loop, ep);
+            PushService service;
+            Pt::Http::WebSocketServlet sockets(service);
+            Pt::Http::MapUrl mapUrl("/ws", service);
+            server.addServlet(mapUrl);
+
+            Pt::Http::Client http(*_loop, ep);
+            Pt::Http::WebSocket socket(http);
+            socket.setIdleTimeout(idleTimeout);
+            socket.setPingInterval(pingInterval);
+            socket.setPingTimeout(pingTimeout);
+            const bool manualPing = pingTimeout != 0 && pingInterval == 0;
+            ReceiveTimeoutObserver observer(socket, *_loop, manualPing);
+            socket.beginConnect("/ws");
+
+            _loop->run();
+
+            PT_UNIT_ASSERT(observer.observed());
+            PT_UNIT_ASSERT_EQUALS(observer.closed(), 1u);
+            PT_UNIT_ASSERT_EQUALS(observer.pingReady(), manualPing);
+        }
+
+        void PingTimeoutNotStartedByReceive()
+        {
+            Pt::Net::Endpoint ep("127.0.0.1", 8221);
+            Pt::Http::Server server(*_loop, ep);
+            IdleService service(*_loop, false);
+            Pt::Http::WebSocketServlet sockets(service);
+            Pt::Http::MapUrl mapUrl("/ws", service);
+            server.addServlet(mapUrl);
+
+            Pt::Http::Client http(*_loop, ep);
+            Pt::Http::WebSocket socket(http);
+            _limitSocket = &socket;
+            socket.setPingTimeout(50);
+            socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedHttpTimeout);
+            socket.closed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
+            socket.beginConnect("/ws");
+
+            _loop->run();
+
+            PT_UNIT_ASSERT( ! _closed );
+            PT_UNIT_ASSERT(_finished);
+            _limitSocket = 0;
+        }
+
+    protected:
         void HttpTimeoutAfterUpgrade()
         {
             Pt::Net::Endpoint ep("127.0.0.1", 8048);
@@ -5525,6 +5700,10 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Client http(*_loop, ep);
             Pt::Http::WebSocket socket(http);
+            Pt::System::Timer sendTimer;
+            sendTimer.timeout() += Pt::slot(*this, &WebSocketTest::onIdleSendAgain);
+            _ioWait = &sendTimer;
+            _limitSocket = &socket;
             socket.setIdleTimeout(200);
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedIdleSend);
             socket.outputReady() += Pt::slot(*this, &WebSocketTest::onIdleSendOutput);
@@ -5534,19 +5713,41 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _loop->run();
 
             PT_UNIT_ASSERT(_closed);
+            PT_UNIT_ASSERT_EQUALS(socket.closeCode(), 1006u);
+            PT_UNIT_ASSERT( ! _finished );
+            PT_UNIT_ASSERT(_status >= 2);
+            _limitSocket = 0;
+            _ioWait = 0;
         }
 
         void onConnectedIdleSend(Pt::Http::WebSocket& socket)
         {
             socket.endConnect();
+            _ioWait->setActive(*_loop);
+            _ioWait->start(60);
+            _waitTimer.setActive(*_loop);
+            _waitTimer.start(400);
+            onIdleSendAgain();
+        }
+
+        void onIdleSendAgain()
+        {
+            if(_sendOpened)
+                return;
+
+            Pt::Http::WebSocket& socket = *_limitSocket;
+            socket.outgoing().clear();
             socket.outgoing().setType(Pt::Http::WebSocketMessage::Text);
             socket.outgoing().body() << "x";
             socket.beginSend();
+            _sendOpened = true;
+            ++_status;
         }
 
         void onIdleSendOutput(Pt::Http::WebSocket& socket)
         {
             socket.endSend();
+            _sendOpened = false;
         }
 
     protected:
@@ -5667,6 +5868,69 @@ class WebSocketTest : public Pt::Unit::TestSuite
             }
 
             socket.close();
+            _loop->exit();
+        }
+
+    protected:
+        void ReceiveKeepsCloseTimeout()
+        {
+            Pt::Net::Endpoint ep("127.0.0.1", 8223);
+            Pt::Http::Server server(*_loop, ep);
+            IdleService service(*_loop, false);
+            Pt::Http::WebSocketServlet sockets(service);
+            Pt::Http::MapUrl mapUrl("/ws", service);
+            server.addServlet(mapUrl);
+
+            Pt::Http::Client http(*_loop, ep);
+            Pt::Http::WebSocket socket(http);
+            Pt::System::Timer wait;
+            wait.timeout() += Pt::slot(*this, &WebSocketTest::onShutdownReceiveWait);
+            _ioWait = &wait;
+            _limitSocket = &socket;
+            socket.setIdleTimeout(200);
+            socket.setPingInterval(50);
+            socket.setPingTimeout(200);
+            socket.setCloseTimeout(800);
+            socket.connected() += Pt::slot(*this, &WebSocketTest::onShutdownReceiveConnected);
+            socket.shutdownReady() += Pt::slot(*this, &WebSocketTest::onCloseTimeoutFailed);
+            socket.beginConnect("/ws");
+
+            _loop->run();
+
+            PT_UNIT_ASSERT(_finished);
+            PT_UNIT_ASSERT(_rejected);
+            PT_UNIT_ASSERT_EQUALS(socket.closeCode(), 1006u);
+            _limitSocket = 0;
+            _ioWait = 0;
+        }
+
+        void onShutdownReceiveConnected(Pt::Http::WebSocket& socket)
+        {
+            socket.endConnect();
+            socket.beginShutdown();
+            _ioWait->setActive(*_loop);
+            _ioWait->start(300);
+        }
+
+        void onShutdownReceiveWait()
+        {
+            _ioWait->stop();
+            if(_status == 0)
+            {
+                _limitSocket->beginReceive();
+                ++_status;
+                _ioWait->start(350);
+                return;
+            }
+
+            if(_status == 1)
+            {
+                _finished = true;
+                ++_status;
+                _ioWait->start(350);
+                return;
+            }
+
             _loop->exit();
         }
 
@@ -6093,13 +6357,16 @@ class WebSocketTest : public Pt::Unit::TestSuite
             socket.setPingInterval(50);
             socket.setPingTimeout(50);
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedIntervalNoReceive);
+            socket.pingReady() += Pt::slot(*this, &WebSocketTest::onIntervalPingReady);
             socket.closed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
 
-            PT_UNIT_ASSERT(!_closed);
-            PT_UNIT_ASSERT(_finished);
+            PT_UNIT_ASSERT(_closed);
+            PT_UNIT_ASSERT_EQUALS(socket.closeCode(), 1006u);
+            PT_UNIT_ASSERT( ! _finished );
+            PT_UNIT_ASSERT( ! _pingReady );
         }
 
         void onConnectedIntervalNoReceive(Pt::Http::WebSocket& socket)
@@ -6107,6 +6374,113 @@ class WebSocketTest : public Pt::Unit::TestSuite
             socket.endConnect();
             _waitTimer.setActive(*_loop);
             _waitTimer.start(200);
+        }
+
+    protected:
+        void DestroyFromKeepaliveTimeout()
+        {
+            Pt::Net::Endpoint ep("127.0.0.1", 8224);
+            Pt::Http::Server server(*_loop, ep);
+            IdleService service(*_loop, false);
+            Pt::Http::WebSocketServlet sockets(service);
+            Pt::Http::MapUrl mapUrl("/ws", service);
+            server.addServlet(mapUrl);
+
+            Pt::Http::Client http(*_loop, ep);
+            _limitSocket = new Pt::Http::WebSocket(http);
+            _limitSocket->setPingInterval(50);
+            _limitSocket->setPingTimeout(50);
+            _limitSocket->connected() +=
+                Pt::slot(*this, &WebSocketTest::onConnectedIntervalNoReceive);
+            _limitSocket->closed() += Pt::slot(*this, &WebSocketTest::onDestroyKeepaliveClosed);
+            _limitSocket->pingReady() += Pt::slot(*this, &WebSocketTest::onIntervalPingReady);
+            _limitSocket->beginConnect("/ws");
+
+            _loop->run();
+
+            const bool destroyed = _limitSocket == 0;
+            delete _limitSocket;
+            _limitSocket = 0;
+            PT_UNIT_ASSERT(destroyed);
+            PT_UNIT_ASSERT_EQUALS(_status, 1u);
+            PT_UNIT_ASSERT(_finished);
+            PT_UNIT_ASSERT( ! _pingReady );
+        }
+
+        void onDestroyKeepaliveClosed(Pt::Http::WebSocket& socket)
+        {
+            PT_UNIT_ASSERT_EQUALS(socket.closeCode(), 1006u);
+            ++_status;
+            delete _limitSocket;
+            _limitSocket = 0;
+        }
+
+    protected:
+        void PingIntervalDeferredReceive()
+        {
+            Pt::Net::Endpoint ep("127.0.0.1", 8222);
+            Pt::Http::Server server(*_loop, ep);
+            bool serverClosed = false;
+            RecordService service(_message, _type, _received, serverClosed, *_loop);
+            Pt::Http::WebSocketServlet sockets(service);
+            Pt::Http::MapUrl mapUrl("/ws", service);
+            server.addServlet(mapUrl);
+
+            Pt::Http::Client http(*_loop, ep);
+            Pt::Http::WebSocket socket(http);
+            Pt::System::Timer wait;
+            wait.timeout() += Pt::slot(*this, &WebSocketTest::onDeferredIntervalWait);
+            _ioWait = &wait;
+            _limitSocket = &socket;
+            socket.setPingInterval(100);
+            socket.setPingTimeout(800);
+            socket.connected() += Pt::slot(*this, &WebSocketTest::onDeferredIntervalConnected);
+            socket.inputReady() += Pt::slot(*this, &WebSocketTest::onDeferredIntervalInput);
+            socket.pong() += Pt::slot(*this, &WebSocketTest::onDeferredIntervalPong);
+            socket.pingReady() += Pt::slot(*this, &WebSocketTest::onIntervalPingReady);
+            socket.closed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
+            socket.beginConnect("/ws");
+
+            _loop->run();
+
+            PT_UNIT_ASSERT(_pong);
+            PT_UNIT_ASSERT(_finished);
+            PT_UNIT_ASSERT( ! _closed );
+            PT_UNIT_ASSERT( ! _inputReady );
+            PT_UNIT_ASSERT( ! _pingReady );
+            _limitSocket = 0;
+            _ioWait = 0;
+        }
+
+        void onDeferredIntervalConnected(Pt::Http::WebSocket& socket)
+        {
+            socket.endConnect();
+            _ioWait->setActive(*_loop);
+            _ioWait->start(300);
+        }
+
+        void onDeferredIntervalWait()
+        {
+            _ioWait->stop();
+            PT_UNIT_ASSERT( ! _pong );
+            PT_UNIT_ASSERT( ! _inputReady );
+            PT_UNIT_ASSERT( ! _pingReady );
+            _limitSocket->setPingInterval(0);
+            _limitSocket->beginReceive();
+            _waitTimer.setActive(*_loop);
+            _waitTimer.start(1000);
+        }
+
+        void onDeferredIntervalInput(Pt::Http::WebSocket& socket)
+        {
+            socket.endReceive();
+            _inputReady = true;
+        }
+
+        void onDeferredIntervalPong(Pt::Http::WebSocket&, const std::string& payload)
+        {
+            PT_UNIT_ASSERT(payload.empty());
+            _pong = true;
         }
 
     protected:

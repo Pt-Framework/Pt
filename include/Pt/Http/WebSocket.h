@@ -153,6 +153,24 @@ class WebSocketChannel;
     independent: a receive started before or during a shutdown still
     delivers what the peer sent before that reply.
 
+    Applications using the idle timeout, keepalive interval or ping
+    timeout must maintain a receive loop, even when they only send
+    messages. Complete each receive with %endReceive(), consume or
+    discard its payload, and promptly start the next %beginReceive().
+    Otherwise pong and peer-close frames remain unread, even if the
+    peer has already sent them. Keepalive pings are still written and
+    enabled timeouts keep running during gaps between receives, so a
+    live peer can be disconnected when the application does not read.
+
+    Before shutdown, each successful %beginReceive() restarts the idle
+    timeout and renews an already running ping timeout, for either a
+    manual or a keepalive ping. This gives the next read a full
+    observation window after application processing, at the cost of
+    delaying detection of an unresponsive peer on each renewal. It
+    neither starts a new ping wait nor changes the keepalive interval
+    or close timeout. Sending renews neither observation window. A
+    receive cannot revive a protocol that a timeout has already ended.
+
     Ping, pong, shutdown and close are socket operations, not
     messages.
 
@@ -343,7 +361,11 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
         /** @brief Begins receiving into %incoming().
 
             Starts processing incoming frames. Frames received before
-            this call stay in the stream.
+            this call stay in the stream. Before shutdown, a successful
+            start restarts the idle timeout and an already running ping
+            timeout. It does not start a ping wait, change the keepalive
+            interval or extend the close timeout. Timers do not pause
+            between receives.
 
             @throw %std::logic_error if a receive is outstanding,
             the handshake is not finished, or the stream has ended.
@@ -481,29 +503,44 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
         */
         void setMaxMessageSize(std::size_t maxSize);
 
-        /** @brief Closes the stream after @a ms without an incoming frame.
+        /** @brief Sets the inbound idle timeout to @a ms.
 
             Zero disables the idle timeout. Incoming data, a received
-            ping, and a received pong restart it. Sending does not.
+            ping, and a received pong restart it. Before shutdown, each
+            successful %beginReceive() also restarts it. Sending does
+            not. The timer keeps running without an outstanding receive.
         */
         void setIdleTimeout(std::size_t ms);
 
         /** @brief Writes a keepalive ping after @a ms without an incoming frame.
 
             Zero disables the interval. Incoming data, a received ping,
-            and a received pong restart it. Sending does not. The engine
-            writes an empty ping only while a receive is outstanding.
-            That ping does not emit %pingReady(). %beginPing() throws
-            while a ping is outstanding. %setPingTimeout() bounds the
-            wait.
+            and a received pong restart it. Neither sending nor starting
+            a receive restarts the interval. The engine writes an empty
+            ping even without an outstanding receive. That ping does
+            not emit %pingReady(). No further ping is written while a
+            ping operation or timed pong wait is outstanding.
+
+            With a zero ping timeout, periodic pings can continue after
+            preceding ping writes complete, even without receives or
+            replies. They establish no failure deadline; an enabled idle
+            timeout still applies. With a nonzero ping timeout,
+            %setPingTimeout() bounds the pong wait. Keep a receive
+            outstanding to process the reply.
         */
         void setPingInterval(std::size_t ms);
 
         /** @brief Closes the stream if a ping is unanswered for @a ms.
 
             Zero disables the ping timeout. The wait starts at
-            %beginPing() and at a keepalive ping. A pong stops it.
-            An incoming ping does not.
+            %beginPing() and at a keepalive ping. Before shutdown, each
+            successful %beginReceive() renews an already running wait
+            for another @a ms. This can delay detection of a silent peer.
+            A receive alone does not start a wait.
+
+            A processed pong stops the wait; an incoming ping does not.
+            Without an outstanding receive, a pong remains unread and
+            the timeout keeps running, even if the peer has replied.
         */
         void setPingTimeout(std::size_t ms);
 

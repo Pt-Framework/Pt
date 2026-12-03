@@ -245,10 +245,13 @@ class PT_HTTP_API WebSocketService : public Service
 
         /** @brief Sets the idle timeout in milliseconds.
 
-            An accepted socket is closed after @a ms without an
-            incoming frame. Incoming data, a received ping, and a
-            received pong restart it. Sending does not. Zero disables
-            it.
+            An accepted session is closed when its idle timer expires.
+            Incoming data, a received ping, and a received pong restart
+            the @a ms window. Before shutdown, each successful
+            %WebSocketSession::beginReceive() also restarts it. Sending
+            does not. Zero disables it. The timer keeps running without
+            an outstanding receive; even sending-only sessions must
+            maintain a receive loop to process peer activity.
         */
         void setIdleTimeout(std::size_t ms);
 
@@ -262,8 +265,13 @@ class PT_HTTP_API WebSocketService : public Service
 
             An accepted socket writes a keepalive ping after @a ms
             without an incoming frame. Incoming data, a received ping,
-            and a received pong restart it. Sending does not. Zero
-            disables it.
+            and a received pong restart it. Neither sending nor starting
+            a receive restarts the interval. Zero disables it. Pings are
+            written even without an outstanding receive; the session
+            must receive to process a pong. With a zero ping timeout,
+            pings can repeat after preceding ping writes complete
+            without replies or a failure deadline. An enabled idle
+            timeout still applies.
         */
         void setPingInterval(std::size_t ms);
 
@@ -277,7 +285,14 @@ class PT_HTTP_API WebSocketService : public Service
 
             An accepted socket is closed if a ping is unanswered for
             @a ms. The wait starts at %beginPing() and at a keepalive
-            ping. Zero disables it.
+            ping. Before shutdown, each successful
+            %WebSocketSession::beginReceive() renews an already running
+            wait for another @a ms, which can delay detection of a
+            silent peer. A receive alone does not start a wait. Only a
+            processed pong stops it, so the session must maintain a
+            receive loop. Without receives, the timer keeps running
+            even if the reply is already in the stream. Zero disables
+            it.
         */
         void setPingTimeout(std::size_t ms);
 
