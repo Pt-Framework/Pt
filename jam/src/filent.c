@@ -47,7 +47,9 @@
 #include <assert.h>
 #include <ctype.h>
 #include <direct.h>
+#include <errno.h>
 #include <io.h>
+#include <stdio.h>
 
 
 int file_collect_archive_content_( file_archive_info_t * const archive );
@@ -213,6 +215,48 @@ int file_mkdir( char const * const path )
 int file_rmdir( char const * const path )
 {
     return _rmdir( path );
+}
+
+
+/* Pt extension */
+int file_rename( char const * const old_path, char const * const new_path )
+{
+    unsigned int const file_attempts = 5;
+    unsigned int const directory_attempts = 120;
+    DWORD const retry_delay = 500;
+    DWORD const attributes = GetFileAttributesA( old_path );
+    unsigned int attempts = attributes != INVALID_FILE_ATTRIBUTES &&
+        ( attributes & FILE_ATTRIBUTE_DIRECTORY )
+        ? directory_attempts : file_attempts;
+
+    for ( ; ; )
+    {
+        int saved_errno;
+        unsigned long native_error;
+
+#ifdef _MSC_VER
+        _set_doserrno( 0 );
+#else
+        _doserrno = 0;
+#endif
+        if ( rename( old_path, new_path ) == 0 )
+            return 0;
+
+        saved_errno = errno;
+#ifdef _MSC_VER
+        _get_doserrno( &native_error );
+#else
+        native_error = _doserrno;
+#endif
+        if ( ( native_error != ERROR_ACCESS_DENIED &&
+               native_error != ERROR_SHARING_VIOLATION ) || !--attempts )
+        {
+            errno = saved_errno;
+            return -1;
+        }
+
+        Sleep( retry_delay );
+    }
 }
 
 

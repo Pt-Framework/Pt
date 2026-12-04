@@ -203,6 +203,13 @@ int file_rmdir( char const * const path )
 }
 
 
+/* Pt extension */
+int file_rename( char const * const old_path, char const * const new_path )
+{
+    return rename( old_path, new_path );
+}
+
+
 /*
  * file_query_() - query information about a path from the OS
  */

@@ -3036,23 +3036,54 @@ LIST * builtin_file_remove( FRAME * frame, int flags )
 }
 
 
+/* Pt extension */
+static void file_rename_clear_parent( OBJECT * const name )
+{
+    PATHNAME path;
+    string buffer[ 1 ];
+    OBJECT * parent;
+    file_info_t * info;
+
+    path_parse( object_str( name ), &path );
+    path_parent( &path );
+    string_new( buffer );
+    path_build( &path, buffer );
+    parent = object_new( buffer->value );
+    info = file_query( parent );
+    if ( info )
+    {
+        list_free( info->files );
+        info->files = L0;
+    }
+    object_free( parent );
+    string_free( buffer );
+}
+
+
 /* Pt extension: FILE_RENAME
  *
- * Renames (moves) a file. Returns "true" on success, L0 on failure.
+ * Renames (moves) a file or directory. Returns "true" on success, L0 on failure.
  * The old path is marked missing. The new path is recorded as an
- * existing file: exists=0 would make file_query() skip the OS and
- * treat the renamed file as missing.
+ * existing file or directory: exists=0 would make file_query() skip the OS
+ * and treat the renamed path as missing.
  */
 LIST * builtin_file_rename( FRAME * frame, int flags )
 {
     LIST * const old_arg = lol_get( frame->args, 0 );
     LIST * const new_arg = lol_get( frame->args, 1 );
+    file_info_t * source;
+    int is_file;
+    int is_dir;
 
     if ( list_empty( old_arg ) || list_empty( new_arg ) )
         return L0;
 
-    if ( rename( object_str( list_front( old_arg ) ),
-                 object_str( list_front( new_arg ) ) ) == 0 )
+    source = file_query( list_front( old_arg ) );
+    is_file = source ? source->is_file : 1;
+    is_dir = source ? source->is_dir : 0;
+
+    if ( file_rename( object_str( list_front( old_arg ) ),
+                      object_str( list_front( new_arg ) ) ) == 0 )
     {
         int found;
         file_info_t * ff = file_info( list_front( old_arg ), &found );
@@ -3067,8 +3098,8 @@ LIST * builtin_file_rename( FRAME * frame, int flags )
         }
 
         ff = file_info( list_front( new_arg ), &found );
-        ff->is_file = 1;
-        ff->is_dir = 0;
+        ff->is_file = is_file;
+        ff->is_dir = is_dir;
         ff->exists = 1;
         timestamp_clear( &ff->time );
         if ( ! list_empty( ff->files ) )
@@ -3076,6 +3107,9 @@ LIST * builtin_file_rename( FRAME * frame, int flags )
             list_free( ff->files );
             ff->files = L0;
         }
+
+        file_rename_clear_parent( list_front( old_arg ) );
+        file_rename_clear_parent( list_front( new_arg ) );
 
         return list_new( object_copy( constant_true ) );
     }
@@ -3140,6 +3174,8 @@ LIST * builtin_file_rmdir( FRAME * frame, int flags )
         ff->is_dir = 0;
         ff->exists = 0;
         timestamp_clear( &ff->time );
+        list_free( ff->files );
+        ff->files = L0;
         return list_new( object_copy( constant_true ) );
     }
 

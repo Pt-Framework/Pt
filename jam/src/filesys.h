@@ -75,6 +75,8 @@ int file_is_file( OBJECT * const path );
 int file_mkdir( char const * const path );
 /* Pt extension: */
 int file_rmdir( char const * const path );
+/* Pt extension */
+int file_rename( char const * const old_path, char const * const new_path );
 file_info_t * file_query( OBJECT * const path );
 void file_remove_atexit( OBJECT * const path );
 void file_supported_fmt_resolution( timestamp * const );
