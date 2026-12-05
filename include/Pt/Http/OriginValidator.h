@@ -17,51 +17,77 @@ namespace Http {
 /** @brief Checks the Origin of requests mapped to an HTTP servlet.
 
     Browsers send Origin to identify the origin that initiated a request,
-    normally a scheme, host and optional port. An Origin allowlist can
-    restrict cross-origin requests, including WebSocket handshakes. It
-    does not authenticate clients: a non-browser client can choose that
-    header. This validator does not generate CORS response headers.
+    normally a scheme, host and optional port. By default, this validator
+    accepts an Origin matching the request's Host header. The allowlist
+    adds accepted Origins to that same-origin rule. Same-origin matching
+    is enabled, the allowlist is empty and %isRequired() returns true.
+    This protects HTTP requests and WebSocket handshakes, but does not
+    authenticate clients: a non-browser client can choose the header.
+    This validator does not generate CORS response headers.
 
-    Add accepted values with %addOrigin() and pass the validator's
-    pointer in the HTTP mapping servlet's constructor range. The
-    servlet does not own it. Keep it alive while registered and until
-    its calls have finished. For WebSocket, use the mapping %Servlet,
+    Pass the validator's pointer in the HTTP mapping servlet's constructor
+    range. The servlet does not own it. Keep it alive while registered and
+    until its calls have finished. For WebSocket, use the mapping %Servlet,
     not the %WebSocketServlet that owns sessions.
 
     @code
     Pt::Http::OriginValidator policy;
-    policy.addOrigin("https://example.test");
     Pt::Http::Validator* validators[] = {&policy};
     Pt::Http::MapUrl mapping("/resource", service, validators, validators + 1);
     server.addServlet(mapping);
     @endcode
 
-    One empty Origin field or multiple Origin fields are rejected with
-    400 Bad Request, even when the allowlist is empty. An empty list
-    otherwise accepts every value and a missing header. A non-empty
-    list accepts a whole stored value matching any entry, ignoring
-    ASCII case. It performs no URI normalization or wildcard matching.
-    A value with no match is rejected with 403 Forbidden. The literal
-    null is an ordinary value: with a non-empty list it must be listed
-    explicitly. It is not a missing header.
+    @par Validation policy
+    One empty Origin field or multiple Origin fields are always rejected
+    with 400 Bad Request, before any policy decisions. The policy is active
+    when same-origin matching is enabled or the allowlist is not empty.
+    %setSameOrigin(false) with an empty list explicitly permits every
+    other Origin value and a missing header, regardless of %isRequired().
 
-    With a non-empty list, a missing Origin is rejected with 403 by
-    default. %setRequired(false) allows it without allowing unmatched,
-    empty or multiple values. %isRequired() initially returns true.
-    An empty list still accepts a missing header regardless of this
-    setting. Accepted requests leave the reply unchanged.
+    With an active policy, a missing Origin is rejected with 403 Forbidden
+    unless %setRequired(false) permits it. A present Origin is accepted
+    first by an allowlist match, then by the enabled same-origin rule.
+    Otherwise the request is rejected with 403. %addOrigin() adds a whole
+    stored value, compared ignoring ASCII case without URI normalization,
+    wildcards or substring matching. The literal null and invalid Origin
+    URIs cannot match Host, but may be explicitly listed. Neither is a
+    missing header. Accepted requests leave the reply unchanged.
 
-    The list and required setting are guarded by one mutex, so they
-    may change while server threads validate requests. %origins()
-    returns an independent copy. Each validation uses a consistent
-    configuration. The checks are synchronous and perform no I/O.
+    @par Host and port matching
+    Same-origin matching compares Host and port, not the connection's
+    scheme. Origin must contain only a scheme and authority, without path,
+    query, fragment or user information. The accepted schemes are http,
+    https, ws and wss, ignoring ASCII case. Host names and bracketed IPv6
+    literals are compared as text ignoring ASCII case, without address
+    normalization. Missing, invalid or multiple Host fields cannot match;
+    the allowlist may still accept the Origin.
+
+    Origin uses its explicit port, or 80 for http and ws and 443 for https
+    and wss. An explicit Host port must equal that effective port. Without
+    a Host port, the connection scheme is unknown: the default port of the
+    Origin scheme is assumed. Thus both http://example.test and
+    https://example.test match Host: example.test, but
+    https://example.test:8443 does not. This rule is weaker than a
+    scheme-sensitive browser origin check. Use HSTS and Secure cookies
+    to protect transport security.
+
+    When a reverse proxy rewrites Host, use %addOrigin() to allow the
+    public Origin explicitly. X-Forwarded-Host and other proxy headers
+    are not consulted.
+
+    The list, same-origin and required settings are guarded by one mutex,
+    so they may change while server threads validate requests. %origins()
+    returns an independent copy. Each validation uses a consistent policy
+    configuration, even if settings change while its checks are running.
+    The checks are synchronous and perform no I/O.
 
     @ingroup Pt-Http-Servers
 */
 class PT_HTTP_API OriginValidator : public Validator
 {
     public:
-        /** @brief Creates an empty allowlist with required set to true.
+        /** @brief Creates a validator with same-origin matching enabled,
+            an empty allowlist and required set to true.
         */
         OriginValidator();
 
@@ -85,18 +111,31 @@ class PT_HTTP_API OriginValidator : public Validator
         */
         std::vector<std::string> origins() const;
 
-        /** @brief Sets whether a non-empty list requires an Origin header.
+        /** @brief Sets whether an active policy requires an Origin header.
 
             The default is true. False permits a missing header but
             does not bypass other Origin checks.
         */
         void setRequired(bool required);
 
-        /** @brief Returns whether a non-empty list requires an Origin header.
+        /** @brief Returns whether an active policy requires an Origin header.
 
             The default is true.
         */
         bool isRequired() const;
+
+        /** @brief Sets whether an Origin matching Host is accepted.
+
+            The default is true. With false and an empty allowlist, every
+            structurally valid Origin and a missing header are accepted.
+        */
+        void setSameOrigin(bool enabled);
+
+        /** @brief Returns whether an Origin matching Host is accepted.
+
+            The default is true.
+        */
+        bool isSameOrigin() const;
 
     protected:
         /** @brief Checks Origin and prepares a 400 or 403 reply on rejection.
@@ -107,6 +146,7 @@ class PT_HTTP_API OriginValidator : public Validator
         mutable System::Mutex _mutex;
         std::vector<std::string> _origins;
         bool _required;
+        bool _sameOrigin;
 };
 
 } // namespace Http

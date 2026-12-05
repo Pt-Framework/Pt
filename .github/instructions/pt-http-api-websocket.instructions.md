@@ -20,7 +20,7 @@ description: "HTTP WebSocket"
   `include/Pt/Http/WebSocket.h`
 - WebSocket handshake service, endpoint policy defaults and keepalive settings:
   `include/Pt/Http/WebSocketService.h`
-- Protect WebSocket handshakes with an OriginValidator before authorization:
+- Protect WebSocket handshakes with Same-Origin matching and Origin allowlists before authorization:
   `include/Pt/Http/OriginValidator.h`
 - Pass request validator iterator ranges to the HTTP mapping constructor:
   `include/Pt/Http/Servlet.h`

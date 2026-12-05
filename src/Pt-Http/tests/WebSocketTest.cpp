@@ -2570,6 +2570,9 @@ class WebSocketTest : public Pt::Unit::TestSuite
             registerMethod("HandshakeUpgradeOnly", *this, &WebSocketTest::HandshakeUpgradeOnly);
             registerMethod("HandshakeUpgradeProtocol", *this, &WebSocketTest::HandshakeUpgradeProtocol);
             registerMethod("OriginAccepted", *this, &WebSocketTest::OriginAccepted);
+            registerMethod("OriginSameHost", *this, &WebSocketTest::OriginSameHost);
+            registerMethod("OriginHttpHost", *this, &WebSocketTest::OriginHttpHost);
+            registerMethod("OriginOtherHost", *this, &WebSocketTest::OriginOtherHost);
             registerMethod("OriginRejected", *this, &WebSocketTest::OriginRejected);
             registerMethod("OriginMissing", *this, &WebSocketTest::OriginMissing);
             registerMethod("OriginUnchecked", *this, &WebSocketTest::OriginUnchecked);
@@ -5491,7 +5494,9 @@ class WebSocketTest : public Pt::Unit::TestSuite
                          unsigned expectedStatus,
                          bool required = true,
                          bool multiple = false,
-                         bool attach = true)
+                         bool attach = true,
+                         bool sameOrigin = true,
+                         const char* host = "example.test")
         {
             Pt::Net::Endpoint ep("127.0.0.1", port);
             Pt::Http::Server server(*_loop, ep);
@@ -5499,7 +5504,10 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::OriginValidator validator;
             if(accepted)
                 validator.addOrigin(accepted);
-            validator.setRequired(required);
+            if( ! required )
+                validator.setRequired(false);
+            if( ! sameOrigin )
+                validator.setSameOrigin(false);
             Pt::Http::WebSocketServlet sockets(service);
             std::vector<Pt::Http::Validator*> validators;
             if(attach)
@@ -5511,6 +5519,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             HandshakeObserver observer(*_loop);
             http.replyReceived() += Pt::slot(observer, &HandshakeObserver::onReply);
             http.request().setUrl("/ws");
+            http.request().header().set("Host", host);
             http.request().header().setUpgrade();
             http.request().header().set("Upgrade", "websocket");
             http.request().header().set("Sec-WebSocket-Version", "13");
@@ -5533,7 +5542,23 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
         void OriginAccepted()
         {
-            checkOrigin(8210, "https://example.test", "HTTPS://example.test", true, 101u);
+            checkOrigin(8210, "https://example.test", "HTTPS://example.test",
+                        true, 101u, true, false, true, true, "other.test");
+        }
+
+        void OriginSameHost()
+        {
+            checkOrigin(8331, 0, "https://example.test", true, 101u);
+        }
+
+        void OriginHttpHost()
+        {
+            checkOrigin(8331, 0, "http://example.test", true, 101u);
+        }
+
+        void OriginOtherHost()
+        {
+            checkOrigin(8331, 0, "https://other.test", true, 403u);
         }
 
         void OriginRejected()
@@ -5544,11 +5569,13 @@ class WebSocketTest : public Pt::Unit::TestSuite
         void OriginMissing()
         {
             checkOrigin(8212, "https://example.test", 0, false, 403u);
+            checkOrigin(8212, 0, 0, false, 403u);
         }
 
         void OriginUnchecked()
         {
-            checkOrigin(8213, 0, "https://any.test", true, 101u);
+            checkOrigin(8213, 0, "https://any.test", true, 101u,
+                        true, false, true, false);
         }
 
         void OriginNullRejected()
@@ -5565,6 +5592,9 @@ class WebSocketTest : public Pt::Unit::TestSuite
         {
             checkOrigin(8331, 0, "", true, 400u);
             checkOrigin(8331, "https://example.test", "", true, 400u);
+            checkOrigin(8331, 0, "", true, 400u, true, false, true, false);
+            checkOrigin(8331, "https://example.test", "", true, 400u,
+                        false, false, true, false);
         }
 
         void OriginMultiple()
@@ -5572,11 +5602,16 @@ class WebSocketTest : public Pt::Unit::TestSuite
             checkOrigin(8331, "https://example.test", "https://example.test",
                         true, 400u, true, true);
             checkOrigin(8331, 0, "https://example.test", true, 400u, true, true);
+            checkOrigin(8331, 0, "https://example.test", true, 400u,
+                        true, true, true, false);
+            checkOrigin(8331, "https://example.test", "https://example.test",
+                        true, 400u, false, true, true, false);
         }
 
         void OriginMissingAllowed()
         {
             checkOrigin(8331, "https://example.test", 0, false, 101u, false);
+            checkOrigin(8331, 0, 0, false, 101u, false);
         }
 
         void OriginWithoutValidator()
@@ -7287,11 +7322,17 @@ class OriginValidatorTest : public Unit::TestSuite
             registerMethod("MultipleHeaders", *this, &OriginValidatorTest::MultipleHeaders);
             registerMethod("NullOrigin", *this, &OriginValidatorTest::NullOrigin);
             registerMethod("Origins", *this, &OriginValidatorTest::Origins);
+            registerMethod("Defaults", *this, &OriginValidatorTest::Defaults);
+            registerMethod("SameOrigin", *this, &OriginValidatorTest::SameOrigin);
+            registerMethod("MalformedOrigin", *this, &OriginValidatorTest::MalformedOrigin);
+            registerMethod("HostFields", *this, &OriginValidatorTest::HostFields);
+            registerMethod("Policy", *this, &OriginValidatorTest::Policy);
         }
 
         void EmptyList()
         {
             OriginValidator validator;
+            validator.setSameOrigin(false);
             checkOrigin(validator, 0, true);
             checkOrigin(validator, "https://any.test", true);
             checkOrigin(validator, "null", true);
@@ -7322,12 +7363,19 @@ class OriginValidatorTest : public Unit::TestSuite
 
         void EmptyOrigin()
         {
-            OriginValidator validator;
-            checkOrigin(validator, "", false, 400);
-            validator.addOrigin("https://example.test");
-            checkOrigin(validator, "", false, 400);
-            validator.setRequired(false);
-            checkOrigin(validator, "", false, 400);
+            const bool flags[] = {true, false};
+            for(bool sameOrigin : flags)
+            {
+                for(bool required : flags)
+                {
+                    OriginValidator validator;
+                    validator.setSameOrigin(sameOrigin);
+                    validator.setRequired(required);
+                    checkOrigin(validator, "", false, 400, "example.test");
+                    validator.addOrigin("https://example.test");
+                    checkOrigin(validator, "", false, 400, "example.test");
+                }
+            }
         }
 
         void Required()
@@ -7346,14 +7394,22 @@ class OriginValidatorTest : public Unit::TestSuite
 
         void MultipleHeaders()
         {
-            OriginValidator validator;
-            checkMultiple(validator, "https://example.test");
-            checkMultiple(validator, "https://other.test");
-            validator.addOrigin("https://example.test");
-            checkMultiple(validator, "https://example.test");
-            checkMultiple(validator, "https://other.test");
-            validator.setRequired(false);
-            checkMultiple(validator, "https://example.test");
+            const bool flags[] = {true, false};
+            for(bool sameOrigin : flags)
+            {
+                for(bool required : flags)
+                {
+                    OriginValidator validator;
+                    validator.setSameOrigin(sameOrigin);
+                    validator.setRequired(required);
+                    checkMultiple(validator, "https://example.test");
+                    checkMultiple(validator, "https://other.test");
+                    checkMultiple(validator, "");
+                    validator.addOrigin("https://example.test");
+                    checkMultiple(validator, "https://example.test");
+                    checkMultiple(validator, "https://other.test");
+                }
+            }
         }
 
         void NullOrigin()
@@ -7380,18 +7436,171 @@ class OriginValidatorTest : public Unit::TestSuite
             validator.clearOrigins();
             PT_UNIT_ASSERT(validator.origins().empty());
             PT_UNIT_ASSERT_EQUALS(snapshot.size(), std::size_t(1));
+            checkOrigin(validator, 0, false, 403);
+            checkOrigin(validator, "https://other.test", false, 403, "example.test");
+            checkOrigin(validator, "https://example.test", true, 202, "example.test");
+            validator.setSameOrigin(false);
             checkOrigin(validator, 0, true);
             checkOrigin(validator, "https://other.test", true);
         }
 
+        void Defaults()
+        {
+            OriginValidator validator;
+            PT_UNIT_ASSERT(validator.isSameOrigin());
+            PT_UNIT_ASSERT(validator.isRequired());
+            PT_UNIT_ASSERT(validator.origins().empty());
+            checkOrigin(validator, "https://example.test", true, 202, "example.test");
+            checkOrigin(validator, "https://other.test", false, 403, "example.test");
+            checkOrigin(validator, 0, false, 403, "example.test");
+            validator.setRequired(false);
+            checkOrigin(validator, 0, true, 202, "example.test");
+            checkOrigin(validator, "https://other.test", false, 403, "example.test");
+        }
+
+        void SameOrigin()
+        {
+            struct Match
+            {
+                const char* origin;
+                const char* host;
+                bool accepted;
+            };
+            const Match matches[] = {
+                {"https://example.test", "example.test", true},
+                {"http://example.test", "example.test", true},
+                {"http://example.test:8080", "example.test:8080", true},
+                {"https://example.test", "example.test:443", true},
+                {"http://example.test", "example.test:80", true},
+                {"https://EXAMPLE.test", "example.test", true},
+                {"HTTPS://example.test", "EXAMPLE.test", true},
+                {"https://example.test:443", "example.test", true},
+                {"http://example.test:80", "example.test", true},
+                {"ws://example.test", "example.test", true},
+                {"WS://example.test", "example.test:80", true},
+                {"wss://example.test", "example.test", true},
+                {"WSS://example.test", "example.test:443", true},
+                {"https://other.test", "example.test", false},
+                {"https://example.test:8443", "example.test", false},
+                {"http://example.test:8080", "example.test", false},
+                {"http://example.test", "example.test:443", false},
+                {"https://example.test", "example.test:80", false},
+                {"https://example.test.evil.test", "example.test", false},
+                {"https://evilexample.test", "example.test", false},
+                {"https://[::1]", "[::1]", true},
+                {"https://[::1]", "[::1]:443", true},
+                {"http://[::1]:8080", "[::1]:8080", true},
+                {"https://[2001:DB8::1]", "[2001:db8::1]", true},
+                {"https://[::1]", "[::2]", false},
+                {"https://[::1]:8443", "[::1]", false},
+                {"https://[::1]", "[0:0:0:0:0:0:0:1]", false},
+                {"https://example.test:0", "example.test:0", true},
+                {"https://example.test:65535", "example.test:65535", true},
+                {"https://example.test:00443", "example.test:443", true},
+                {"https://example.test:65979", "example.test:443", false}
+            };
+            for(const Match& match : matches)
+            {
+                OriginValidator validator;
+                const unsigned status = match.accepted ? 202u : 403u;
+                checkOrigin(validator, match.origin, match.accepted, status, match.host);
+            }
+        }
+
+        void MalformedOrigin()
+        {
+            const char* origins[] = {
+                "null", "ftp://example.test", "example.test", "https:/example.test",
+                "https://", "https://example.test/", "https://example.test/path",
+                "https://example.test?query", "https://example.test?",
+                "https://example.test#fragment", "https://example.test#",
+                "https://user@example.test", "https://@example.test",
+                "https://example.test:", "https://example.test:+443",
+                "https://example.test:443x", "https://example.test:65536",
+                "https://[::1", "https://[gg::1]", "https://example.test other.test"
+            };
+            for(const char* origin : origins)
+            {
+                OriginValidator validator;
+                checkOrigin(validator, origin, false, 403, "example.test");
+                validator.addOrigin(origin);
+                checkOrigin(validator, origin, true, 202, "example.test");
+            }
+        }
+
+        void HostFields()
+        {
+            const char* hosts[] = {
+                0, "", "example.test:", "example.test:443x", "example.test:65536",
+                "example.test/path", "example.test?", "example.test#",
+                "user@example.test", "example.test other.test", "[::1"
+            };
+            for(const char* host : hosts)
+            {
+                OriginValidator validator;
+                checkOrigin(validator, "https://example.test", false, 403, host);
+                validator.addOrigin("HTTPS://EXAMPLE.TEST");
+                checkOrigin(validator, "https://example.test", true, 202, host);
+            }
+
+            OriginValidator validator;
+            checkOrigin(validator, "https://example.test", false, 403,
+                        "example.test", "example.test");
+            checkOrigin(validator, "https://example.test", false, 403,
+                        "example.test", "other.test");
+            checkOrigin(validator, "https://example.test", false, 403,
+                        0, 0, "example.test");
+            checkOrigin(validator, "https://example.test", false, 403,
+                        "internal.test", 0, "example.test");
+            validator.addOrigin("https://example.test");
+            checkOrigin(validator, "https://example.test", true, 202,
+                        "example.test", "other.test");
+            checkOrigin(validator, "https://example.test", true, 202,
+                        "internal.test", 0, "example.test");
+        }
+
+        void Policy()
+        {
+            OriginValidator validator;
+            validator.addOrigin("https://other.test");
+            checkOrigin(validator, "https://example.test", true, 202, "example.test");
+            checkOrigin(validator, "HTTPS://OTHER.TEST", true, 202, "example.test");
+            validator.setSameOrigin(false);
+            PT_UNIT_ASSERT( ! validator.isSameOrigin() );
+            checkOrigin(validator, "https://example.test", false, 403, "example.test");
+            checkOrigin(validator, "https://other.test", true, 202, "example.test");
+            checkOrigin(validator, 0, false, 403, "example.test");
+            validator.setRequired(false);
+            checkOrigin(validator, 0, true, 202, "example.test");
+            checkOrigin(validator, "https://example.test", false, 403, "example.test");
+            validator.setRequired(true);
+            validator.clearOrigins();
+            checkOrigin(validator, 0, true, 202, "example.test");
+            checkOrigin(validator, "null", true, 202, "example.test");
+            checkOrigin(validator, "invalid origin", true, 202, "example.test");
+            validator.setSameOrigin(true);
+            PT_UNIT_ASSERT(validator.isSameOrigin());
+            checkOrigin(validator, 0, false, 403, "example.test");
+            checkOrigin(validator, "https://example.test", true, 202, "example.test");
+            validator.addOrigin("https://example.test:8443");
+            checkOrigin(validator, "https://example.test:8443", true, 202, "example.test");
+        }
+
     private:
         void checkOrigin(OriginValidator& validator, const char* origin,
-                         bool accepted, unsigned status = 202)
+                         bool accepted, unsigned status = 202, const char* host = 0,
+                         const char* secondHost = 0, const char* forwardedHost = 0)
         {
             System::MainLoop loop;
             Client client(loop);
             if(origin)
                 client.request().header().add("Origin", origin);
+            if(host)
+                client.request().header().add("hOsT", host);
+            if(secondHost)
+                client.request().header().add("Host", secondHost);
+            if(forwardedHost)
+                client.request().header().add("X-Forwarded-Host", forwardedHost);
 
             client.reply().setStatus(202, "Accepted");
             client.reply().header().set("X-Test", "retained");
@@ -7410,6 +7619,7 @@ class OriginValidatorTest : public Unit::TestSuite
             Client client(loop);
             client.request().header().add("Origin", "https://example.test");
             client.request().header().add("oRiGiN", second);
+            client.request().header().add("Host", "example.test");
             PT_UNIT_ASSERT( ! validator.validate(client.request(), client.reply()) );
             PT_UNIT_ASSERT_EQUALS(client.reply().statusCode(), 400u);
         }

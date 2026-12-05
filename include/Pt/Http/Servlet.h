@@ -82,12 +82,13 @@ class Service;
     unregisters it from the server that holds it.
 
     The example is the usual mapping: one URL, one service. The
-    optional authorizer is passed as a third argument.
+    optional authorizer is passed as a third argument. The
+    %OriginValidator accepts same-origin requests by default; use
+    %OriginValidator::addOrigin() only to allow additional Origins.
 
     @code
     HelloService hello;
     Pt::Http::OriginValidator origin;
-    origin.addOrigin("https://example.test");
     Pt::Http::Validator* validators[] = {&origin};
     Pt::Http::MapUrl mapHello("/hello", hello, validators, validators + 1);
     server.addServlet(mapHello);

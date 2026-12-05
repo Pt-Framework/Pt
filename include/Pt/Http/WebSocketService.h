@@ -52,7 +52,6 @@ class WebSocketServlet;
     service.setIdleTimeout(60000);
     service.setMaxMessageSize(1 << 20);
     Pt::Http::OriginValidator origin;
-    origin.addOrigin("https://example.test");
     Pt::Http::WebSocketServlet sockets(service);
     Pt::Http::Validator* validators[] = {&origin};
     Pt::Http::MapUrl mapUrl("/ws", service, validators, validators + 1);
@@ -76,8 +75,11 @@ class WebSocketServlet;
     offers none of them is answered with 400. This service does not
     check Origin. Pass an %OriginValidator in the HTTP mapping
     servlet's constructor range for that policy, as in the example.
-    It runs before the
-    %Authorizer, before a handshake responder is created, and before
+    Without further configuration it enforces same-origin Host and
+    port matching, without comparing the connection scheme.
+    %OriginValidator::addOrigin() is only needed to allow additional
+    Origins. The validator runs before the %Authorizer,
+    before a handshake responder is created, and before
     a session place is reserved. An Origin rejection follows the
     ordinary HTTP reply lifecycle, not the handshake responder's
     connection-close policy. Without a validator no Origin check
