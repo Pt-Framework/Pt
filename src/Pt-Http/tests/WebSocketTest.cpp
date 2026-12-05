@@ -8,6 +8,7 @@
 #include "Pt/Unit/RegisterTest.h"
 #include "Pt/Http/Server.h"
 #include "Pt/Http/Servlet.h"
+#include <Pt/Http/OriginValidator.h>
 #include "Pt/Http/Service.h"
 #include "Pt/Http/Responder.h"
 #include "Pt/Http/WebSocket.h"
@@ -2574,6 +2575,11 @@ class WebSocketTest : public Pt::Unit::TestSuite
             registerMethod("OriginUnchecked", *this, &WebSocketTest::OriginUnchecked);
             registerMethod("OriginNullRejected", *this, &WebSocketTest::OriginNullRejected);
             registerMethod("OriginNullAccepted", *this, &WebSocketTest::OriginNullAccepted);
+            registerMethod("OriginEmpty", *this, &WebSocketTest::OriginEmpty);
+            registerMethod("OriginMultiple", *this, &WebSocketTest::OriginMultiple);
+            registerMethod("OriginMissingAllowed", *this, &WebSocketTest::OriginMissingAllowed);
+            registerMethod("OriginWithoutValidator", *this, &WebSocketTest::OriginWithoutValidator);
+            registerMethod("OriginBeforeHandshake", *this, &WebSocketTest::OriginBeforeHandshake);
             registerMethod("HandshakeStatus", *this, &WebSocketTest::HandshakeStatus);
             registerMethod("HandshakeUpgradeOther", *this, &WebSocketTest::HandshakeUpgradeOther);
             registerMethod("HandshakeUpgradeMissing", *this, &WebSocketTest::HandshakeUpgradeMissing);
@@ -5482,15 +5488,23 @@ class WebSocketTest : public Pt::Unit::TestSuite
                          const char* accepted,
                          const char* origin,
                          bool sendOrigin,
-                         unsigned expectedStatus)
+                         unsigned expectedStatus,
+                         bool required = true,
+                         bool multiple = false,
+                         bool attach = true)
         {
             Pt::Net::Endpoint ep("127.0.0.1", port);
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
+            Pt::Http::OriginValidator validator;
             if(accepted)
-                service.addOrigin(accepted);
+                validator.addOrigin(accepted);
+            validator.setRequired(required);
             Pt::Http::WebSocketServlet sockets(service);
-            Pt::Http::MapUrl mapUrl("/ws", service);
+            std::vector<Pt::Http::Validator*> validators;
+            if(attach)
+                validators.push_back(&validator);
+            Pt::Http::MapUrl mapUrl("/ws", service, validators.begin(), validators.end());
             server.addServlet(mapUrl);
 
             Pt::Http::Client http(*_loop, ep);
@@ -5503,6 +5517,8 @@ class WebSocketTest : public Pt::Unit::TestSuite
             http.request().header().set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
             if(sendOrigin)
                 http.request().header().add("Origin", origin ? origin : "");
+            if(multiple)
+                http.request().header().add("oRiGiN", "https://other.test");
             http.beginReceive();
             _loop->run();
 
@@ -5511,7 +5527,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             if(expectedStatus != 101u)
             {
                 PT_UNIT_ASSERT_EQUALS(service.opened(), static_cast<std::size_t>(0));
-                PT_UNIT_ASSERT(http.reply().header().contains("Connection", "close"));
+                PT_UNIT_ASSERT( ! _upgraded );
             }
         }
 
@@ -5543,6 +5559,57 @@ class WebSocketTest : public Pt::Unit::TestSuite
         void OriginNullAccepted()
         {
             checkOrigin(8216, "null", "null", true, 101u);
+        }
+
+        void OriginEmpty()
+        {
+            checkOrigin(8331, 0, "", true, 400u);
+            checkOrigin(8331, "https://example.test", "", true, 400u);
+        }
+
+        void OriginMultiple()
+        {
+            checkOrigin(8331, "https://example.test", "https://example.test",
+                        true, 400u, true, true);
+            checkOrigin(8331, 0, "https://example.test", true, 400u, true, true);
+        }
+
+        void OriginMissingAllowed()
+        {
+            checkOrigin(8331, "https://example.test", 0, false, 101u, false);
+        }
+
+        void OriginWithoutValidator()
+        {
+            checkOrigin(8331, "https://example.test", "", true, 101u, true, false, false);
+        }
+
+        void OriginBeforeHandshake()
+        {
+            const Pt::Net::Endpoint ep("127.0.0.1", 8331);
+            HandshakePolicyService service(HandshakePolicyService::Unavailable);
+            Pt::Http::OriginValidator validator;
+            validator.addOrigin("https://example.test");
+            Pt::Http::WebSocketServlet sockets(service);
+            Pt::Http::Validator* validators[] = {&validator};
+            Pt::Http::MapUrl mapping("/ws", service,
+                                    std::begin(validators), std::end(validators));
+            Pt::Http::Server server(*_loop, ep);
+            server.addServlet(mapping);
+            Pt::Http::Client http(*_loop, ep);
+            HandshakeObserver observer(*_loop);
+            http.replyReceived() += Pt::slot(observer, &HandshakeObserver::onReply);
+            http.request().setUrl("/ws");
+            http.request().header().setUpgrade();
+            http.request().header().set("Upgrade", "websocket");
+            http.request().header().set("Sec-WebSocket-Version", "13");
+            http.request().header().set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
+            http.request().header().set("Origin", "https://other.test");
+            http.beginReceive();
+            _loop->run();
+            PT_UNIT_ASSERT_EQUALS(http.reply().statusCode(), 403u);
+            PT_UNIT_ASSERT_EQUALS(service.asked(), std::size_t(0));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), std::size_t(0));
         }
 
         void HandshakeControl()
@@ -7201,3 +7268,155 @@ class WebSocketTest : public Pt::Unit::TestSuite
 };
 
 Pt::Unit::RegisterTest<WebSocketTest> register_HttpWebSocketTest;
+
+namespace Pt {
+
+namespace Http {
+
+class OriginValidatorTest : public Unit::TestSuite
+{
+    public:
+        OriginValidatorTest()
+        : Unit::TestSuite("Pt::Http::OriginValidatorTest")
+        {
+            registerMethod("EmptyList", *this, &OriginValidatorTest::EmptyList);
+            registerMethod("MatchingOrigin", *this, &OriginValidatorTest::MatchingOrigin);
+            registerMethod("UnmatchedOrigin", *this, &OriginValidatorTest::UnmatchedOrigin);
+            registerMethod("EmptyOrigin", *this, &OriginValidatorTest::EmptyOrigin);
+            registerMethod("Required", *this, &OriginValidatorTest::Required);
+            registerMethod("MultipleHeaders", *this, &OriginValidatorTest::MultipleHeaders);
+            registerMethod("NullOrigin", *this, &OriginValidatorTest::NullOrigin);
+            registerMethod("Origins", *this, &OriginValidatorTest::Origins);
+        }
+
+        void EmptyList()
+        {
+            OriginValidator validator;
+            checkOrigin(validator, 0, true);
+            checkOrigin(validator, "https://any.test", true);
+            checkOrigin(validator, "null", true);
+            validator.setRequired(false);
+            checkOrigin(validator, 0, true);
+        }
+
+        void MatchingOrigin()
+        {
+            OriginValidator validator;
+            validator.addOrigin("https://first.test");
+            validator.addOrigin("https://example.test");
+            checkOrigin(validator, "https://first.test", true);
+            checkOrigin(validator, "https://example.test", true);
+            checkOrigin(validator, "HTTPS://EXAMPLE.TEST", true);
+        }
+
+        void UnmatchedOrigin()
+        {
+            OriginValidator validator;
+            validator.addOrigin("https://example.test");
+            checkOrigin(validator, "https://other.test", false, 403);
+            checkOrigin(validator, "https://example.test/path", false, 403);
+            checkOrigin(validator, "https://example.test, https://other.test", false, 403);
+            validator.setRequired(false);
+            checkOrigin(validator, "https://other.test", false, 403);
+        }
+
+        void EmptyOrigin()
+        {
+            OriginValidator validator;
+            checkOrigin(validator, "", false, 400);
+            validator.addOrigin("https://example.test");
+            checkOrigin(validator, "", false, 400);
+            validator.setRequired(false);
+            checkOrigin(validator, "", false, 400);
+        }
+
+        void Required()
+        {
+            OriginValidator validator;
+            PT_UNIT_ASSERT(validator.isRequired());
+            validator.addOrigin("https://example.test");
+            checkOrigin(validator, 0, false, 403);
+            validator.setRequired(false);
+            PT_UNIT_ASSERT( ! validator.isRequired() );
+            checkOrigin(validator, 0, true);
+            validator.setRequired(true);
+            PT_UNIT_ASSERT(validator.isRequired());
+            checkOrigin(validator, 0, false, 403);
+        }
+
+        void MultipleHeaders()
+        {
+            OriginValidator validator;
+            checkMultiple(validator, "https://example.test");
+            checkMultiple(validator, "https://other.test");
+            validator.addOrigin("https://example.test");
+            checkMultiple(validator, "https://example.test");
+            checkMultiple(validator, "https://other.test");
+            validator.setRequired(false);
+            checkMultiple(validator, "https://example.test");
+        }
+
+        void NullOrigin()
+        {
+            OriginValidator validator;
+            validator.addOrigin("https://example.test");
+            checkOrigin(validator, "null", false, 403);
+            validator.setRequired(false);
+            checkOrigin(validator, "null", false, 403);
+            validator.addOrigin("null");
+            checkOrigin(validator, "null", true);
+        }
+
+        void Origins()
+        {
+            OriginValidator validator;
+            PT_UNIT_ASSERT_THROW(validator.addOrigin(""), std::invalid_argument);
+            validator.addOrigin("https://example.test");
+            std::vector<std::string> snapshot = validator.origins();
+            PT_UNIT_ASSERT_EQUALS(snapshot.size(), std::size_t(1));
+            PT_UNIT_ASSERT_EQUALS(snapshot[0], "https://example.test");
+            snapshot[0] = "https://changed.test";
+            checkOrigin(validator, "https://example.test", true);
+            validator.clearOrigins();
+            PT_UNIT_ASSERT(validator.origins().empty());
+            PT_UNIT_ASSERT_EQUALS(snapshot.size(), std::size_t(1));
+            checkOrigin(validator, 0, true);
+            checkOrigin(validator, "https://other.test", true);
+        }
+
+    private:
+        void checkOrigin(OriginValidator& validator, const char* origin,
+                         bool accepted, unsigned status = 202)
+        {
+            System::MainLoop loop;
+            Client client(loop);
+            if(origin)
+                client.request().header().add("Origin", origin);
+
+            client.reply().setStatus(202, "Accepted");
+            client.reply().header().set("X-Test", "retained");
+            client.reply().body() << "retained";
+            PT_UNIT_ASSERT_EQUALS(validator.validate(client.request(), client.reply()), accepted);
+            PT_UNIT_ASSERT_EQUALS(client.reply().statusCode(), status);
+            PT_UNIT_ASSERT(client.reply().header().isSet("X-Test", "retained"));
+            std::string body;
+            client.reply().body() >> body;
+            PT_UNIT_ASSERT_EQUALS(body, "retained");
+        }
+
+        void checkMultiple(OriginValidator& validator, const char* second)
+        {
+            System::MainLoop loop;
+            Client client(loop);
+            client.request().header().add("Origin", "https://example.test");
+            client.request().header().add("oRiGiN", second);
+            PT_UNIT_ASSERT( ! validator.validate(client.request(), client.reply()) );
+            PT_UNIT_ASSERT_EQUALS(client.reply().statusCode(), 400u);
+        }
+};
+
+Unit::RegisterTest<OriginValidatorTest> registerOriginValidatorTest;
+
+} // namespace Http
+
+} // namespace Pt

@@ -442,11 +442,19 @@ is 400. A missing or invalid key is 400. A version other
 than 13 is 426 with `Sec-WebSocket-Version: 13`. No stream is
 opened.
 
-`addOrigin()` names one accepted Origin. An empty list does not
-check Origin. A non-empty list accepts a stored value that equals
-one entry. The comparison ignores ASCII case. A missing value is
-403, and so is a value that matches no entry. An empty Origin value
-is 400. The literal `null` is accepted only when it is an entry.
+Origin policy is a generic HTTP request check before authorization
+and before the handshake responder is created. Pass an
+`OriginValidator` pointer in the HTTP mapping's constructor range,
+not the WebSocket session owner. `OriginValidator::addOrigin()` names
+one accepted value. A non-empty list compares whole stored values
+against its entries, ignoring ASCII case. Unmatched values are 403;
+the literal `null` must be explicitly listed. A missing header is
+403 unless `setRequired(false)` permits it; the default is true.
+An empty list disables list matching and permits a missing header.
+Empty or multiple Origin fields are always 400 when the validator
+is used. These rejections follow the HTTP reply lifecycle, without
+reserving a session place or requiring a connection close. Without
+a validator, the WebSocket service performs no Origin check.
 
 `addProtocol()` offers one subprotocol name. Several calls offer
 several names, in order. `clearProtocols()` drops them. The names

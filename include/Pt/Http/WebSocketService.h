@@ -51,8 +51,11 @@ class WebSocketServlet;
     service.setMaxSockets(100);
     service.setIdleTimeout(60000);
     service.setMaxMessageSize(1 << 20);
+    Pt::Http::OriginValidator origin;
+    origin.addOrigin("https://example.test");
     Pt::Http::WebSocketServlet sockets(service);
-    Pt::Http::MapUrl mapUrl("/ws", service);
+    Pt::Http::Validator* validators[] = {&origin};
+    Pt::Http::MapUrl mapUrl("/ws", service, validators, validators + 1);
     server.addServlet(mapUrl);
     @endcode
 
@@ -64,22 +67,21 @@ class WebSocketServlet;
     websocket, with 503 when no servlet is attached or the session
     limit is reached, with 400 when Sec-WebSocket-Key is missing or
     invalid, with 426 and Sec-WebSocket-Version: 13 when
-    Sec-WebSocket-Version is not 13, with 400 when Origin is empty,
-    or with 403 when a configured Origin list rejects the Origin
-    value.
+    Sec-WebSocket-Version is not 13.
     The responder is not the session. %addProtocol() names one
     Sec-WebSocket-Protocol value this endpoint accepts. Several calls
     name several accepted values. An empty list accepts
     the upgrade and selects no name. A non-empty list selects the
     first offered name that is also accepted, and a request that
-    offers none of them is answered with 400. %addOrigin() names one
-    Origin this endpoint accepts. Several calls name several values.
-    An empty list does not check Origin. A non-empty list accepts
-    one Origin value that matches an entry. The comparison ignores
-    ASCII case and uses the whole stored value. The literal null is
-    accepted only when it is an entry. A missing value or a value
-    that matches no entry is answered with 403. An empty Origin value
-    is answered with 400. %setMaxSockets(),
+    offers none of them is answered with 400. This service does not
+    check Origin. Pass an %OriginValidator in the HTTP mapping
+    servlet's constructor range for that policy, as in the example.
+    It runs before the
+    %Authorizer, before a handshake responder is created, and before
+    a session place is reserved. An Origin rejection follows the
+    ordinary HTTP reply lifecycle, not the handshake responder's
+    connection-close policy. Without a validator no Origin check
+    is performed. %setMaxSockets(),
     %setIdleTimeout(), %setPingInterval(), %setPingTimeout(),
     %setCloseTimeout() and %setMaxMessageSize() are endpoint policy
     of this service.
@@ -89,7 +91,7 @@ class WebSocketServlet;
     the server releases it, which is after the server has handed over
     the stream. Between %getSession() and that release the upgrade is
     counted twice, so the limit is reached early and never late. The
-    counters, the servlet, the protocol list, the Origin list and
+    counters, the servlet, the protocol list and
     the policy values
     are guarded by a mutex, because the handshake may run in a server
     thread while %getSession() and %releaseSession() run in the
@@ -207,29 +209,6 @@ class PT_HTTP_API WebSocketService : public Service
         /** @brief Drops every accepted protocol name.
         */
         void clearProtocols();
-
-        /** @brief Returns accepted Origin values.
-
-            Returns a copy, because the list may change in another
-            thread while a handshake reads it. An empty list does not
-            check Origin.
-        */
-        std::vector<std::string> origins() const;
-
-        /** @brief Adds one accepted Origin value.
-
-            The handshake compares @a origin to the stored Origin
-            value and ignores ASCII case. An empty list does not check
-            Origin. A missing value is rejected. The literal null is
-            accepted only when it was added.
-
-            @throw %std::invalid_argument if @a origin is empty.
-        */
-        void addOrigin(const std::string& origin);
-
-        /** @brief Drops every accepted Origin value.
-        */
-        void clearOrigins();
 
         /** @brief Returns the maximum number of live sessions.
 
@@ -407,13 +386,14 @@ class PT_HTTP_API WebSocketService : public Service
             loop of the server. It is synchronous and must not block.
             A check that needs I/O has no place here. The responder
             does not hold the service mutex during this call. Protect
-            shared state the way the Origin list and the socket count
+            shared state the way the protocol list and the socket count
             are protected.
 
             @a request and @a reply are valid until this call returns.
             There is no stream, no event loop, and no servlet. The
             reply starts at status 200 with an empty header and an
-            empty body.
+            empty body unless an earlier validator or authorizer has
+            prepared values there.
 
             Return true to accept. Extra header fields, such as
             Set-Cookie, are kept. A status or a body set here is
@@ -500,13 +480,6 @@ class PT_HTTP_API WebSocketService : public Service
         */
         bool selectProtocol(const MessageHeader& header, std::string& selected) const;
 
-        /** @brief Returns true when @a origin is accepted.
-
-            An empty list accepts every value. Otherwise the comparison
-            ignores ASCII case. A null @a origin is not an entry.
-        */
-        bool acceptsOrigin(const char* origin) const;
-
     private:
         mutable System::Mutex    _mutex;
         WebSocketServlet*        _servlet;
@@ -519,7 +492,6 @@ class PT_HTTP_API WebSocketService : public Service
         std::size_t              _closeTimeout;
         std::size_t              _maxMessageSize;
         std::vector<std::string> _protocols;
-        std::vector<std::string> _origins;
 };
 
 /** @brief WebSocket service for one session type.

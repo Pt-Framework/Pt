@@ -130,6 +130,18 @@ void Acceptor::onRequestReceived(Request& req)
                 return;
             }
 
+            if( ! _servlet->validate(_request, _reply) )
+            {
+                if( _reply.statusCode() < 300 )
+                    _reply.setStatus(Reply::Forbidden, "Forbidden");
+
+                if( ! _reply.isSending() )
+                    _reply.beginSend(true);
+
+                _servlet = 0;
+                return;
+            }
+
             Authorizer* authorizer = _servlet->authorizer();
             if( authorizer )
             {

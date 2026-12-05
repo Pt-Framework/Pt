@@ -415,6 +415,8 @@
     <ClCompile Include="$(MSBuildThisFileDirectory)..\Pt-Http\ServerImpl.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)..\Pt-Http\Service.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)..\Pt-Http\Servlet.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)..\Pt-Http\Validator.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)..\Pt-Http\OriginValidator.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)..\Pt-Http\tests\ParserTest.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)..\Pt-Http\tests\Pt-Http-test.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)..\Pt-Http\tests\ServerTest.cpp" />
@@ -784,6 +786,9 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)..\..\include\Pt\Http\Server.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)..\..\include\Pt\Http\Service.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)..\..\include\Pt\Http\Servlet.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)..\..\include\Pt\Http\Servlet.hpp" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)..\..\include\Pt\Http\Validator.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)..\..\include\Pt\Http\OriginValidator.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)..\..\include\Pt\Invokable.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)..\..\include\Pt\IOError.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)..\..\include\Pt\IOStream.h" />

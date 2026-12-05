@@ -47,6 +47,12 @@ This chapter covers:
 @subsection Pt-Http-Page-Servlet Servlet
 @copydetails Pt::Http::Servlet
 
+@subsection Pt-Http-Page-Validator Request Validation
+@copydetails Pt::Http::Validator
+
+@subsection Pt-Http-Page-OriginValidator Origin Policy
+@copydetails Pt::Http::OriginValidator
+
 @subsection Pt-Http-Page-Service Service
 @copydetails Pt::Http::Service
 

@@ -37,12 +37,15 @@
 #include "Pt/Http/Reply.h"
 #include "Pt/Http/Service.h"
 #include "Pt/Http/Servlet.h"
+#include <Pt/Http/Validator.h>
 #include "Pt/Http/Responder.h"
 #include "Pt/Net/TcpSocket.h"
 #include "Pt/System/MainLoop.h"
 #include "Pt/System/Timer.h"
 #include "Pt/System/Logger.h"
 #include <string>
+#include <iterator>
+#include <list>
 
 #include <Pt/Ssl/Context.h>
 #include <Pt/Ssl/CertificateStore.h>
@@ -970,3 +973,573 @@ class ServerTest : public Pt::Unit::TestSuite
 };
 
 Pt::Unit::RegisterTest<ServerTest> register_HttpServerTest;
+
+namespace Pt {
+
+namespace Http {
+
+class RecordingValidator : public Validator
+{
+    public:
+        RecordingValidator(std::string& calls, char name, bool accepted = true,
+                           unsigned status = 403)
+        : _calls(calls)
+        , _name(name)
+        , _accepted(accepted)
+        , _status(status)
+        {}
+
+        void setAccepted(bool accepted)
+        { _accepted = accepted; }
+
+    protected:
+        bool onValidate(const Request& /*request*/, Reply& reply) override
+        {
+            _calls += _name;
+            if( ! _accepted )
+            {
+                if(_status != 0)
+                    reply.setStatus(_status, "Rejected");
+
+                if(_status >= 300 && _status < 400)
+                    reply.header().set("Location", "https://example.test/validate");
+
+                reply.header().set("X-Validation", "rejected");
+                reply.body() << "validator rejected";
+            }
+
+            return _accepted;
+        }
+
+    private:
+        std::string& _calls;
+        char _name;
+        bool _accepted;
+        unsigned _status;
+};
+
+
+class RecordingAuthorization : public Authorization
+                             , public Connectable
+{
+    public:
+        RecordingAuthorization(std::string& calls, System::MainLoop& loop,
+                               bool granted, bool pending)
+        : _calls(calls)
+        , _loop(loop)
+        , _granted(granted)
+        , _pending(pending)
+        {
+            _timer.setActive(loop);
+            _timer.timeout() += slot(*this, &RecordingAuthorization::onTimeout);
+        }
+
+    protected:
+        void onBeginAuthorize(const Request&, Reply&) override
+        {
+            _calls += 'I';
+            if(_pending)
+                _loop.exit();
+            else
+                _timer.start(1);
+        }
+
+        bool onEndAuthorize() override
+        {
+            _calls += 'E';
+            return _granted;
+        }
+
+    private:
+        void onTimeout()
+        {
+            _timer.stop();
+            setReady();
+        }
+
+        std::string& _calls;
+        System::MainLoop& _loop;
+        bool _granted;
+        bool _pending;
+        System::Timer _timer;
+};
+
+
+class RecordingAuthorizer : public Authorizer
+{
+    public:
+        RecordingAuthorizer(std::string& calls, System::MainLoop& loop,
+                            bool granted, bool asynchronous = false, bool pending = false)
+        : Authorizer("validation-test")
+        , _calls(calls)
+        , _loop(loop)
+        , _granted(granted)
+        , _asynchronous(asynchronous)
+        , _pending(pending)
+        , _released(0)
+        {}
+
+        unsigned released() const
+        { return _released; }
+
+    protected:
+        Authorization* onBeginAuthorize(const Request&, Reply& reply, bool& granted) override
+        {
+            _calls += 'H';
+            if( ! _granted )
+            {
+                reply.setStatus(Reply::Unauthorized, "Unauthorized");
+                reply.header().set("WWW-Authenticate", "Basic realm=\"validation-test\"");
+            }
+
+            if(_asynchronous)
+                return new RecordingAuthorization(_calls, _loop, _granted, _pending);
+
+            granted = _granted;
+            return 0;
+        }
+
+        void onReleaseAuthorization(Authorization* auth) override
+        {
+            ++_released;
+            _calls += 'C';
+            delete auth;
+        }
+
+    private:
+        std::string& _calls;
+        System::MainLoop& _loop;
+        bool _granted;
+        bool _asynchronous;
+        bool _pending;
+        unsigned _released;
+};
+
+
+class RecordingService : public EchoQueryService
+{
+    public:
+        explicit RecordingService(std::string& calls)
+        : _calls(calls)
+        , _created(0)
+        , _released(0)
+        {}
+
+        unsigned created() const
+        { return _created; }
+
+        unsigned released() const
+        { return _released; }
+
+    protected:
+        Responder* onGetResponder(const Request& request) override
+        {
+            _calls += 'S';
+            ++_created;
+            return EchoQueryService::onGetResponder(request);
+        }
+
+        void onReleaseResponder(Responder* responder) override
+        {
+            ++_released;
+            EchoQueryService::onReleaseResponder(responder);
+        }
+
+    private:
+        std::string& _calls;
+        unsigned _created;
+        unsigned _released;
+};
+
+
+class ValidationExchange : public Connectable
+{
+    public:
+        ValidationExchange(System::MainLoop& loop, const Net::Endpoint& ep,
+                           RecordingValidator* repeat = 0, bool requestBody = false)
+        : _loop(loop)
+        , _client(loop, ep)
+        , _repeat(repeat)
+        , _timedOut(false)
+        {
+            _client.request().setUrl("/validate");
+            _client.request().setQParams("served");
+            _client.request().header().setKeepAlive();
+            if(requestBody)
+                _client.request().body() << "request body";
+
+            _client.replyReceived() += slot(*this, &ValidationExchange::onReply);
+            _timer.setActive(loop);
+            _timer.timeout() += slot(*this, &ValidationExchange::onTimeout);
+        }
+
+        void run()
+        {
+            _timer.start(5000);
+            _client.beginReceive();
+            _loop.run();
+            _timer.stop();
+            PT_UNIT_ASSERT( ! _timedOut );
+        }
+
+        Client& client()
+        { return _client; }
+
+        const std::vector<unsigned>& statuses() const
+        { return _statuses; }
+
+        const std::vector<std::string>& bodies() const
+        { return _bodies; }
+
+    private:
+        void onReply(Client& client)
+        {
+            const MessageProgress progress = client.endReceive();
+            if(progress.body())
+            {
+                while( client.reply().body().rdbuf()->in_avail() )
+                    _body += client.reply().body().get();
+            }
+
+            if(progress.finished())
+            {
+                _statuses.push_back(client.reply().statusCode());
+                _bodies.push_back(_body);
+                _body.clear();
+                if(_repeat && _statuses.size() == 1)
+                {
+                    _repeat->setAccepted(true);
+                    client.beginReceive();
+                    return;
+                }
+
+                _loop.exit();
+                return;
+            }
+
+            client.beginReceive();
+        }
+
+        void onTimeout()
+        {
+            _timedOut = true;
+            _loop.exit();
+        }
+
+        System::MainLoop& _loop;
+        Client _client;
+        RecordingValidator* _repeat;
+        bool _timedOut;
+        System::Timer _timer;
+        std::string _body;
+        std::vector<unsigned> _statuses;
+        std::vector<std::string> _bodies;
+};
+
+
+class ServletTest : public Unit::TestSuite
+{
+    public:
+        ServletTest()
+        : Unit::TestSuite("Pt::Http::ServletTest")
+        {
+            registerMethod("NoValidators", *this, &ServletTest::NoValidators);
+            registerMethod("IteratorRange", *this, &ServletTest::IteratorRange);
+            registerMethod("RangeWithAuthorizer", *this, &ServletTest::RangeWithAuthorizer);
+            registerMethod("RangeCopy", *this, &ServletTest::RangeCopy);
+            registerMethod("EmptyRange", *this, &ServletTest::EmptyRange);
+            registerMethod("NullValidator", *this, &ServletTest::NullValidator);
+            registerMethod("ValidationOrder", *this, &ServletTest::ValidationOrder);
+            registerMethod("FirstRejection", *this, &ServletTest::FirstRejection);
+            registerMethod("RejectedReply", *this, &ServletTest::RejectedReply);
+            registerMethod("RedirectReply", *this, &ServletTest::RedirectReply);
+            registerMethod("FallbackStatus", *this, &ServletTest::FallbackStatus);
+            registerMethod("BeforeAuthorizer", *this, &ServletTest::BeforeAuthorizer);
+            registerMethod("AuthorizerDenied", *this, &ServletTest::AuthorizerDenied);
+            registerMethod("AsyncAuthorization", *this, &ServletTest::AsyncAuthorization);
+            registerMethod("CancelAuthorization", *this, &ServletTest::CancelAuthorization);
+            registerMethod("KeepAlive", *this, &ServletTest::KeepAlive);
+            registerMethod("RejectedRequestBody", *this, &ServletTest::RejectedRequestBody);
+        }
+
+        void NoValidators()
+        {
+            System::MainLoop loop;
+            Client client(loop);
+            EchoQueryService service;
+            const MapAny servlet(service);
+            PT_UNIT_ASSERT(servlet.validate(client.request(), client.reply()));
+            PT_UNIT_ASSERT_EQUALS(client.reply().statusCode(), 200u);
+        }
+
+        void ValidationOrder()
+        {
+            System::MainLoop loop;
+            Client client(loop);
+            EchoQueryService service;
+            std::string calls;
+            RecordingValidator first(calls, 'A');
+            RecordingValidator second(calls, 'B');
+            Validator* validators[] = {&first, &second};
+            const MapAny servlet(service, std::begin(validators), std::end(validators));
+            PT_UNIT_ASSERT(servlet.validate(client.request(), client.reply()));
+            PT_UNIT_ASSERT_EQUALS(calls, "AB");
+        }
+
+        void IteratorRange()
+        {
+            System::MainLoop loop;
+            Client client(loop);
+            EchoQueryService service;
+            std::string calls;
+            RecordingValidator first(calls, 'A');
+            RecordingValidator second(calls, 'B');
+            RecordingValidator* validators[] = {&first, &second, &first};
+            const MapAny servlet(service, std::begin(validators), std::end(validators));
+            PT_UNIT_ASSERT(servlet.validate(client.request(), client.reply()));
+            PT_UNIT_ASSERT_EQUALS(calls, "AB");
+            calls.clear();
+            MapUrl mapping("/validate", service, std::begin(validators), std::end(validators));
+            client.request().setUrl("/validate");
+            PT_UNIT_ASSERT(mapping.isMapped(client.request()));
+            PT_UNIT_ASSERT(mapping.validate(client.request(), client.reply()));
+            PT_UNIT_ASSERT_EQUALS(calls, "AB");
+        }
+
+        void RangeWithAuthorizer()
+        {
+            System::MainLoop loop;
+            Client client(loop);
+            EchoQueryService service;
+            std::string calls;
+            RecordingValidator first(calls, 'A');
+            RecordingValidator second(calls, 'B');
+            RecordingAuthorizer authorizer(calls, loop, true);
+            const std::list<Validator*> validators = {&first, &second, &first};
+            MapAny servlet(service, authorizer, validators.begin(), validators.end());
+            PT_UNIT_ASSERT(servlet.authorizer() == &authorizer);
+            PT_UNIT_ASSERT(servlet.validate(client.request(), client.reply()));
+            PT_UNIT_ASSERT_EQUALS(calls, "AB");
+            calls.clear();
+            MapUrl mapping("/validate", service, authorizer, validators.begin(), validators.end());
+            PT_UNIT_ASSERT(mapping.authorizer() == &authorizer);
+            PT_UNIT_ASSERT(mapping.validate(client.request(), client.reply()));
+            PT_UNIT_ASSERT_EQUALS(calls, "AB");
+        }
+
+        void RangeCopy()
+        {
+            System::MainLoop loop;
+            Client client(loop);
+            EchoQueryService service;
+            std::string calls;
+            RecordingValidator validator(calls, 'A');
+            std::vector<Validator*> validators = {&validator};
+            const MapAny servlet(service, validators.begin(), validators.end());
+            validators.clear();
+            PT_UNIT_ASSERT(servlet.validate(client.request(), client.reply()));
+            PT_UNIT_ASSERT_EQUALS(calls, "A");
+        }
+
+        void EmptyRange()
+        {
+            System::MainLoop loop;
+            Client client(loop);
+            EchoQueryService service;
+            const std::vector<Validator*> validators;
+            const MapAny servlet(service, validators.begin(), validators.end());
+            PT_UNIT_ASSERT(servlet.validate(client.request(), client.reply()));
+            PT_UNIT_ASSERT_EQUALS(client.reply().statusCode(), 200u);
+        }
+
+        void NullValidator()
+        {
+            System::MainLoop loop;
+            EchoQueryService service;
+            std::string calls;
+            RecordingValidator validator(calls, 'A');
+            RecordingAuthorizer authorizer(calls, loop, true);
+            Validator* validators[] = {&validator, 0};
+            PT_UNIT_ASSERT_THROW(
+                MapAny(service, std::begin(validators), std::end(validators)),
+                std::invalid_argument);
+            PT_UNIT_ASSERT_THROW(
+                MapUrl("/validate", service, authorizer,
+                       std::begin(validators), std::end(validators)),
+                std::invalid_argument);
+            PT_UNIT_ASSERT(calls.empty());
+        }
+
+        void FirstRejection()
+        {
+            System::MainLoop loop;
+            Client client(loop);
+            EchoQueryService service;
+            std::string calls;
+            RecordingValidator first(calls, 'A', false);
+            RecordingValidator second(calls, 'B');
+            Validator* validators[] = {&first, &second};
+            const MapAny servlet(service, std::begin(validators), std::end(validators));
+            PT_UNIT_ASSERT( ! servlet.validate(client.request(), client.reply()) );
+            PT_UNIT_ASSERT_EQUALS(calls, "A");
+            PT_UNIT_ASSERT_EQUALS(client.reply().statusCode(), 403u);
+        }
+
+        void RejectedReply()
+        {
+            checkExchange(false, 400, true);
+            checkExchange(false, 401, true);
+            checkExchange(false, 403, true);
+            checkExchange(false, 500, true);
+        }
+
+        void FallbackStatus()
+        {
+            checkExchange(false, 0, true);
+            checkExchange(false, 101, true);
+            checkExchange(false, 202, true);
+        }
+
+        void RedirectReply()
+        {
+            checkExchange(false, 301, true);
+            checkExchange(false, 302, true);
+            checkExchange(false, 307, true);
+            checkExchange(false, 308, true);
+        }
+
+        void BeforeAuthorizer()
+        {
+            checkExchange(true, 403, true);
+            checkExchange(false, 403, false);
+        }
+
+        void AuthorizerDenied()
+        {
+            checkExchange(true, 403, false);
+        }
+
+        void AsyncAuthorization()
+        {
+            checkExchange(true, 403, true, true);
+            checkExchange(true, 403, false, true);
+            checkExchange(false, 403, true, true);
+        }
+
+        void CancelAuthorization()
+        {
+            System::MainLoop loop;
+            const Net::Endpoint ep("127.0.0.1", 8330);
+            std::string calls;
+            RecordingValidator validator(calls, 'A');
+            RecordingAuthorizer authorizer(calls, loop, true, true, true);
+            RecordingService service(calls);
+            Validator* validators[] = {&validator};
+            MapUrl servlet("/validate", service, authorizer,
+                           std::begin(validators), std::end(validators));
+            Server server(loop, ep);
+            server.addServlet(servlet);
+            ValidationExchange exchange(loop, ep);
+            exchange.run();
+            PT_UNIT_ASSERT_EQUALS(calls, "AHI");
+            server.cancel();
+            PT_UNIT_ASSERT_EQUALS(calls, "AHIC");
+            PT_UNIT_ASSERT_EQUALS(authorizer.released(), 1u);
+            PT_UNIT_ASSERT_EQUALS(service.created(), 0u);
+        }
+
+        void KeepAlive()
+        {
+            System::MainLoop loop;
+            const Net::Endpoint ep("127.0.0.1", 8330);
+            std::string calls;
+            RecordingValidator validator(calls, 'A', false);
+            RecordingAuthorizer authorizer(calls, loop, true);
+            RecordingService service(calls);
+            Validator* validators[] = {&validator};
+            MapUrl servlet("/validate", service, authorizer,
+                           std::begin(validators), std::end(validators));
+            Server server(loop, ep);
+            server.addServlet(servlet);
+            ValidationExchange exchange(loop, ep, &validator);
+            exchange.run();
+            PT_UNIT_ASSERT_EQUALS(exchange.statuses().size(), std::size_t(2));
+            PT_UNIT_ASSERT_EQUALS(exchange.statuses()[0], 403u);
+            PT_UNIT_ASSERT_EQUALS(exchange.statuses()[1], 200u);
+            PT_UNIT_ASSERT_EQUALS(exchange.bodies()[0], "validator rejected");
+            PT_UNIT_ASSERT_EQUALS(exchange.bodies()[1], "served");
+            PT_UNIT_ASSERT_EQUALS(calls, "AAHS");
+            server.cancel();
+            PT_UNIT_ASSERT_EQUALS(service.created(), 1u);
+            PT_UNIT_ASSERT_EQUALS(service.released(), 1u);
+        }
+
+        void RejectedRequestBody()
+        {
+            checkExchange(false, 403, true, false, true);
+        }
+
+    private:
+        void checkExchange(bool accepted, unsigned status, bool granted,
+                           bool asynchronous = false, bool requestBody = false)
+        {
+            System::MainLoop loop;
+            const Net::Endpoint ep("127.0.0.1", 8330);
+            std::string calls;
+            RecordingValidator first(calls, 'A', accepted, status);
+            RecordingValidator second(calls, 'B');
+            RecordingAuthorizer authorizer(calls, loop, granted, asynchronous);
+            RecordingService service(calls);
+            Validator* validators[] = {&first, &second};
+            MapUrl servlet("/validate", service, authorizer,
+                           std::begin(validators), std::end(validators));
+            Server server(loop, ep);
+            server.addServlet(servlet);
+            ValidationExchange exchange(loop, ep, 0, requestBody);
+            exchange.run();
+            PT_UNIT_ASSERT_EQUALS(exchange.statuses().size(), std::size_t(1));
+            server.cancel();
+
+            if( ! accepted )
+            {
+                const unsigned expected = status < 300 ? 403 : status;
+                PT_UNIT_ASSERT_EQUALS(exchange.statuses()[0], expected);
+                PT_UNIT_ASSERT_EQUALS(exchange.bodies()[0], "validator rejected");
+                const Reply& reply = exchange.client().reply();
+                const std::string reason = status < 300 ? "Forbidden" : "Rejected";
+                PT_UNIT_ASSERT_EQUALS(reply.statusText(), reason);
+                PT_UNIT_ASSERT(reply.header().isSet("X-Validation", "rejected"));
+                PT_UNIT_ASSERT( ! reply.header().has("WWW-Authenticate") );
+                if(status >= 300 && status < 400)
+                {
+                    PT_UNIT_ASSERT(reply.header().isSet("Location",
+                                                       "https://example.test/validate"));
+                }
+
+                PT_UNIT_ASSERT_EQUALS(calls, "A");
+                PT_UNIT_ASSERT_EQUALS(service.created(), 0u);
+                PT_UNIT_ASSERT_EQUALS(service.released(), 0u);
+                PT_UNIT_ASSERT_EQUALS(authorizer.released(), 0u);
+                return;
+            }
+
+            const unsigned expected = granted ? 200 : 401;
+            PT_UNIT_ASSERT_EQUALS(exchange.statuses()[0], expected);
+            std::string expectedCalls = asynchronous ? "ABHIEC" : "ABH";
+            if(granted)
+                expectedCalls += 'S';
+
+            PT_UNIT_ASSERT_EQUALS(calls, expectedCalls);
+            const unsigned expectedResponders = granted ? 1 : 0;
+            PT_UNIT_ASSERT_EQUALS(service.created(), expectedResponders);
+            PT_UNIT_ASSERT_EQUALS(service.released(), expectedResponders);
+            const unsigned expectedAuthorizations = asynchronous ? 1 : 0;
+            PT_UNIT_ASSERT_EQUALS(authorizer.released(), expectedAuthorizations);
+        }
+};
+
+Unit::RegisterTest<ServletTest> registerServletTest;
+
+} // namespace Http
+
+} // namespace Pt

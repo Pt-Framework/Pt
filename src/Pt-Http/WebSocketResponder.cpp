@@ -168,21 +168,6 @@ void WebSocketResponder::onWriteReply(const Pt::Http::Request& request, Pt::Http
 
     WebSocketService& service = static_cast<WebSocketService&>( this->service() );
 
-    const char* origin = header.get("Origin");
-    if( origin && *origin == '\0' )
-    {
-        reply.setStatus(Reply::BadRequest, "Bad Request");
-        decline(reply);
-        return;
-    }
-
-    if( ! service.acceptsOrigin(origin) )
-    {
-        reply.setStatus(Reply::Forbidden, "Forbidden");
-        decline(reply);
-        return;
-    }
-
     std::string protocol;
     if( ! service.selectProtocol(header, protocol) )
     {

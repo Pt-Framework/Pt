@@ -20,6 +20,8 @@ SharedLibrary Pt-Http : Authorizer.cpp
                         ServerImpl.cpp
                         Service.cpp
                         Servlet.cpp
+                        Validator.cpp
+                        OriginValidator.cpp
                         Channel.cpp
                         Stream.cpp
                         WebSocket.cpp

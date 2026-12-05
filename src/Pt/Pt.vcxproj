@@ -221,6 +221,9 @@
     <ClInclude Include="..\..\include\Pt\Http\Server.h" />
     <ClInclude Include="..\..\include\Pt\Http\Service.h" />
     <ClInclude Include="..\..\include\Pt\Http\Servlet.h" />
+    <ClInclude Include="..\..\include\Pt\Http\Servlet.hpp" />
+    <ClInclude Include="..\..\include\Pt\Http\Validator.h" />
+    <ClInclude Include="..\..\include\Pt\Http\OriginValidator.h" />
     <ClInclude Include="..\..\include\Pt\Http\WebSocket.h" />
     <ClInclude Include="..\..\include\Pt\Http\WebSocketError.h" />
     <ClInclude Include="..\..\include\Pt\Http\WebSocketMessage.h" />
@@ -1583,6 +1586,8 @@
     <ClCompile Include="..\Pt-Http\ServerImpl.cpp" />
     <ClCompile Include="..\Pt-Http\Service.cpp" />
     <ClCompile Include="..\Pt-Http\Servlet.cpp" />
+    <ClCompile Include="..\Pt-Http\Validator.cpp" />
+    <ClCompile Include="..\Pt-Http\OriginValidator.cpp" />
     <ClCompile Include="..\Pt-Http\Sha1.cpp" />
     <ClCompile Include="..\Pt-Http\tests\ParserTest.cpp" />
     <ClCompile Include="..\Pt-Http\tests\Pt-Http-test.cpp" />

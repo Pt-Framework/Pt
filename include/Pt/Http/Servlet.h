@@ -1,11 +1,11 @@
 /*
  * Copyright (C) 2011 by Marc Boris Duerner
- * 
+ *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
  * License as published by the Free Software Foundation; either
  * version 2.1 of the License, or (at your option) any later version.
- * 
+ *
  * As a special exception, you may use this file as part of a free
  * software library without restriction. Specifically, if other files
  * instantiate templates or use macros or inline functions from this
@@ -15,12 +15,12 @@
  * License. This exception does not however invalidate any other
  * reasons why the executable file might be covered by the GNU Library
  * General Public License.
- * 
+ *
  * This library is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
  * Lesser General Public License for more details.
- * 
+ *
  * You should have received a copy of the GNU Lesser General Public
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
@@ -30,8 +30,10 @@
 #define Pt_Http_Servlet_h
 
 #include <Pt/Http/Api.h>
+#include <Pt/Http/Validator.h>
 #include <Pt/NonCopyable.h>
 #include <string>
+#include <vector>
 
 namespace Pt {
 
@@ -56,6 +58,20 @@ class Service;
     appear under more than one name, and they may share one authorizer.
     %service() and %authorizer() return those pointers.
 
+    Pass request policies as a range of validator pointers to the
+    constructor. The servlet copies the pointers in range order and
+    ignores duplicates after their first occurrence. Its validator
+    list cannot be changed after construction. The server calls the
+    validators in that order, before the authorizer and before a
+    responder is created. The first rejection sends the reply prepared
+    by that validator and skips the remaining checks. With no validators
+    processing is unchanged.
+
+    Validators are not owned by the servlet and must remain alive while
+    the servlet can use them. The input range itself need not outlive
+    construction. A validator's own mutable state must be safe for
+    concurrent calls, including when shared by several servlets.
+
     %MapUrl maps one exact URL. %MapAny maps every request. A custom
     servlet implements %onRequest() and returns true when its service
     should run. Do not reimplement %MapUrl unless the mapping rule is
@@ -70,7 +86,10 @@ class Service;
 
     @code
     HelloService hello;
-    Pt::Http::MapUrl mapHello("/hello", hello);
+    Pt::Http::OriginValidator origin;
+    origin.addOrigin("https://example.test");
+    Pt::Http::Validator* validators[] = {&origin};
+    Pt::Http::MapUrl mapHello("/hello", hello, validators, validators + 1);
     server.addServlet(mapHello);
     @endcode
 
@@ -89,6 +108,27 @@ class PT_HTTP_API Servlet : private NonCopyable
         /** @brief Construct with service and authorizer.
         */
         Servlet(Service& s, Authorizer& a);
+
+        /** @brief Creates a mapping with a range of non-owning validators.
+
+            Copies validator pointers from [@a first, @a last) in order.
+            Duplicate pointers are ignored after their first occurrence.
+
+            @throw %std::invalid_argument if the range contains a null pointer.
+        */
+        template <typename InputIterator>
+        Servlet(Service& service, InputIterator first, InputIterator last);
+
+        /** @brief Creates a mapping with an authorizer and validator range.
+
+            Copies validator pointers from [@a first, @a last) in order.
+            Duplicate pointers are ignored after their first occurrence.
+
+            @throw %std::invalid_argument if the range contains a null pointer.
+        */
+        template <typename InputIterator>
+        Servlet(Service& service, Authorizer& authorizer,
+                InputIterator first, InputIterator last);
 
         /** @brief Destructor.
         */
@@ -121,6 +161,14 @@ class PT_HTTP_API Servlet : private NonCopyable
         Authorizer* authorizer()
         { return _auth; }
 
+        /** @brief Returns true if all request validators accept.
+
+            Checks in constructor range order and stops at the first false
+            return, leaving @a reply prepared by that validator.
+            An empty list returns true. Runs before authorization.
+        */
+        bool validate(const Request& request, Reply& reply) const;
+
     protected:
         /** @brief Returns true if the servlet should process the request.
         */
@@ -129,14 +177,18 @@ class PT_HTTP_API Servlet : private NonCopyable
     private:
         // @internal
         void registerServer(Server& server);
-        
+
         // @internal
         void unregisterServer(Server& server);
+
+        template <typename InputIterator>
+        void setValidators(InputIterator first, InputIterator last);
 
     private:
         Server* _server;
         Service* _service;
         Authorizer* _auth;
+        std::vector<Validator*> _validators;
 };
 
 /** @brief Maps requests to a service by URL.
@@ -159,6 +211,26 @@ class PT_HTTP_API MapUrl : public Servlet
         : Servlet(s, a)
         , _url(url)
         {}
+
+        /** @brief Creates a URL mapping with non-owning validators.
+
+            Copies [@a first, @a last), keeping the first occurrence of each pointer.
+
+            @throw %std::invalid_argument if the range contains a null pointer.
+        */
+        template <typename InputIterator>
+        MapUrl(const std::string& url, Service& service,
+               InputIterator first, InputIterator last);
+
+        /** @brief Creates a URL mapping with an authorizer and validators.
+
+            Copies [@a first, @a last), keeping the first occurrence of each pointer.
+
+            @throw %std::invalid_argument if the range contains a null pointer.
+        */
+        template <typename InputIterator>
+        MapUrl(const std::string& url, Service& service, Authorizer& authorizer,
+               InputIterator first, InputIterator last);
 
     protected:
         bool onRequest(const Request& request) const;
@@ -186,6 +258,25 @@ class PT_HTTP_API MapAny : public Servlet
         : Servlet(s, a)
         {}
 
+        /** @brief Creates a catch-all mapping with non-owning validators.
+
+            Copies [@a first, @a last), keeping the first occurrence of each pointer.
+
+            @throw %std::invalid_argument if the range contains a null pointer.
+        */
+        template <typename InputIterator>
+        MapAny(Service& service, InputIterator first, InputIterator last);
+
+        /** @brief Creates a catch-all mapping with an authorizer and validators.
+
+            Copies [@a first, @a last), keeping the first occurrence of each pointer.
+
+            @throw %std::invalid_argument if the range contains a null pointer.
+        */
+        template <typename InputIterator>
+        MapAny(Service& service, Authorizer& authorizer,
+               InputIterator first, InputIterator last);
+
     protected:
         bool onRequest(const Request& request) const;
 };
@@ -195,3 +286,5 @@ class PT_HTTP_API MapAny : public Servlet
 } // namespace Pt
 
 #endif // Pt_Http_Servlet_h
+
+#include <Pt/Http/Servlet.hpp>

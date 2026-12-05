@@ -139,7 +139,8 @@ must serve many applications, platforms, and user requirements.
 - For HTTP clients, authentication, requests, persistent connections and pipelining read:
   `.github/instructions/pt-http-api-clients.instructions.md`
 
-- For HTTP servers, authorization, responders, services, request routing and HTTPS read:
+- For HTTP servers, request validation, Origin policy, authorization, responders,
+  services, request routing and HTTPS read:
   `.github/instructions/pt-http-api-servers.instructions.md`
 
 - For HTTP WebSocket upgrade, framed I/O and handshake services read:

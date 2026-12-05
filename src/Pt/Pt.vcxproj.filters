@@ -2127,6 +2127,15 @@
     <ClInclude Include="..\..\include\Pt\Http\Servlet.h">
       <Filter>Pt-Http</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\include\Pt\Http\Servlet.hpp">
+      <Filter>Pt-Http</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\include\Pt\Http\Validator.h">
+      <Filter>Pt-Http</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\include\Pt\Http\OriginValidator.h">
+      <Filter>Pt-Http</Filter>
+    </ClInclude>
     <ClInclude Include="..\Pt-Http\ClientImpl.h">
       <Filter>Pt-Http</Filter>
     </ClInclude>
@@ -5123,6 +5132,12 @@
       <Filter>Pt-Http</Filter>
     </ClCompile>
     <ClCompile Include="..\Pt-Http\Servlet.cpp">
+      <Filter>Pt-Http</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Pt-Http\Validator.cpp">
+      <Filter>Pt-Http</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Pt-Http\OriginValidator.cpp">
       <Filter>Pt-Http</Filter>
     </ClCompile>
     <ClCompile Include="..\Pt-Http\tests\ParserTest.cpp">

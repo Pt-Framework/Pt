@@ -67,8 +67,11 @@
     service.setMaxSockets(100);
     service.setIdleTimeout(60000);
     service.setMaxMessageSize(1 << 20);
+    Pt::Http::OriginValidator origin;
+    origin.addOrigin("https://example.test");
     Pt::Http::WebSocketServlet sockets(service);
-    Pt::Http::MapUrl mapUrl("/ws", service);
+    Pt::Http::Validator* validators[] = {&origin};
+    Pt::Http::MapUrl mapUrl("/ws", service, validators, validators + 1);
     server.addServlet(mapUrl);
     @endcode
 
@@ -82,9 +85,8 @@
     503 when no %WebSocketServlet is attached or the accepted-session
     limit is already reached, with 400 when Sec-WebSocket-Key is
     missing or invalid, with 426 and Sec-WebSocket-Version: 13 when
-    Sec-WebSocket-Version is not 13, with 400 when Origin is empty,
-    or with 403 when a configured Origin list rejects the Origin
-    value. After those checks, and after a place has been taken from
+    Sec-WebSocket-Version is not 13.
+    After those checks, and after a place has been taken from
     the session limit, %onHandshake() may reject the opening request.
     A false return sends the reply the service described, closes the
     connection, and opens no stream. A status below 300 on that reply
@@ -96,14 +98,28 @@
     name several accepted values. An empty list accepts
     the upgrade and selects no name. A non-empty list selects the
     first offered name that is also accepted, and a request that
-    offers none of them is answered with 400. %addOrigin() names one
-    Origin this endpoint accepts. Several calls name several values.
-    An empty list does not check Origin. A non-empty list accepts
-    one Origin value that matches an entry. The comparison ignores
-    ASCII case and uses the whole stored value. The literal null is
-    accepted only when it is an entry. A missing value or a value
-    that matches no entry is answered with 403. An empty Origin value
-    is answered with 400. %setMaxSockets(),
+    offers none of them is answered with 400.
+
+    Origin protection belongs to an %OriginValidator passed in the
+    HTTP mapping servlet's constructor range, not to this service
+    or the %WebSocketServlet that owns sessions. The example registers
+    the constructed mapping with %Server::addServlet(). Validators run before
+    authorization and before the handshake responder exists, so their
+    rejection takes no session place and never calls %onHandshake().
+    They send an ordinary HTTP rejection reply without requiring the
+    connection-close policy of the handshake responder. Without such
+    a validator, the service does not check Origin.
+
+    %OriginValidator::addOrigin() names one accepted value. Matching
+    uses the whole stored value and ignores ASCII case. A non-empty
+    list rejects an unmatched value with 403, including literal null
+    unless explicitly listed. A missing header is also 403 unless
+    %OriginValidator::setRequired(false) permits it. The default
+    required setting is true. An empty list disables list matching and
+    accepts a missing header regardless of that setting. Empty or
+    multiple Origin fields are always 400 when the validator is used.
+
+    %setMaxSockets(),
     %setIdleTimeout(), %setPingInterval(), %setPingTimeout(),
     %setCloseTimeout() and %setMaxMessageSize() are endpoint policy
     of the %WebSocketService.

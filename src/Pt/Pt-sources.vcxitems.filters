@@ -798,6 +798,12 @@
     <ClCompile Include="$(MSBuildThisFileDirectory)..\Pt-Http\Servlet.cpp">
       <Filter>Pt-Http</Filter>
     </ClCompile>
+    <ClCompile Include="$(MSBuildThisFileDirectory)..\Pt-Http\Validator.cpp">
+      <Filter>Pt-Http</Filter>
+    </ClCompile>
+    <ClCompile Include="$(MSBuildThisFileDirectory)..\Pt-Http\OriginValidator.cpp">
+      <Filter>Pt-Http</Filter>
+    </ClCompile>
     <ClCompile Include="$(MSBuildThisFileDirectory)..\Pt-Http\tests\ParserTest.cpp">
       <Filter>Pt-Http\tests</Filter>
     </ClCompile>
@@ -2841,6 +2847,15 @@
       <Filter>Pt-Http</Filter>
     </ClInclude>
     <ClInclude Include="$(MSBuildThisFileDirectory)..\..\include\Pt\Http\Servlet.h">
+      <Filter>Pt-Http</Filter>
+    </ClInclude>
+    <ClInclude Include="$(MSBuildThisFileDirectory)..\..\include\Pt\Http\Servlet.hpp">
+      <Filter>Pt-Http</Filter>
+    </ClInclude>
+    <ClInclude Include="$(MSBuildThisFileDirectory)..\..\include\Pt\Http\Validator.h">
+      <Filter>Pt-Http</Filter>
+    </ClInclude>
+    <ClInclude Include="$(MSBuildThisFileDirectory)..\..\include\Pt\Http\OriginValidator.h">
       <Filter>Pt-Http</Filter>
     </ClInclude>
     <ClInclude Include="$(MSBuildThisFileDirectory)..\Pt-Http\ClientImpl.h">

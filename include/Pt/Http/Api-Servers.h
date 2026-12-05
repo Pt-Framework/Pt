@@ -12,7 +12,8 @@
     %Server is the listening HTTP service. It binds a local %Endpoint
     and accepts connections, but it does not implement a resource.
     Incoming requests are mapped by servlets. Each %Servlet combines a
-    mapping rule, a %Service, and an optional %Authorizer.
+    mapping rule, a %Service, an ordered list of %Validator objects,
+    and an optional %Authorizer.
     %addServlet() registers the servlet, and the first servlet that
     maps the request handles it.
 
@@ -55,6 +56,31 @@
     service should run. Several servlets may share one service, so the
     same resource can appear under more than one name.
 
+    Request policies belong to the mapping servlet. Pass a range of
+    %Validator pointers when constructing it, optionally with an
+    %Authorizer. The servlet copies the pointers without taking
+    ownership, keeping the first occurrence of each pointer. Its list
+    is fixed after construction, so server threads cannot race with
+    list changes. The input range need not outlive construction; keep
+    the validators alive while the servlet can use them and until
+    their calls finish.
+
+    After mapping, the server checks validators in constructor range order,
+    then invokes the authorizer, then creates a responder. A validator
+    returns false to stop processing and prepares the HTTP rejection
+    reply. No later validator, authorizer or responder runs. The server
+    sends the prepared status, header and body; a status below 300 on
+    rejection becomes 403 Forbidden. A prepared 3xx reply, including
+    its Location header, is preserved. No validators means the normal
+    authorization and responder lifecycle is unchanged.
+
+    Validators are synchronous checks on server threads. Their shared
+    mutable state must be thread-safe and they must not wait for I/O.
+    %OriginValidator is one reusable policy: it compares Origin against
+    an allowlist, including for WebSocket opening requests. It is not
+    authentication and does not generate CORS headers. Checks that
+    need asynchronous work remain the responsibility of an %Authorizer.
+
     %Authorizer is the server-side access check. It is attached to a
     servlet, not to the server as a whole, and the same authorizer may
     be shared. %BasicAuthorizer implements HTTP Basic authentication
@@ -71,7 +97,10 @@
     Pt::Http::Server server(loop, Pt::Net::Endpoint::ip4Any(80));
 
     HelloService hello;
-    Pt::Http::MapUrl mapHello("/hello", hello);
+    Pt::Http::OriginValidator origin;
+    origin.addOrigin("https://example.test");
+    Pt::Http::Validator* validators[] = {&origin};
+    Pt::Http::MapUrl mapHello("/hello", hello, validators, validators + 1);
     server.addServlet(mapHello);
 
     loop.run();

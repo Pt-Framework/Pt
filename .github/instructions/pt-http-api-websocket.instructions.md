@@ -20,6 +20,10 @@ description: "HTTP WebSocket"
   `include/Pt/Http/WebSocket.h`
 - WebSocket handshake service, endpoint policy defaults and keepalive settings:
   `include/Pt/Http/WebSocketService.h`
+- Protect WebSocket handshakes with an OriginValidator before authorization:
+  `include/Pt/Http/OriginValidator.h`
+- Pass request validator iterator ranges to the HTTP mapping constructor:
+  `include/Pt/Http/Servlet.h`
 - Server-side session, receive loop, pong processing and timeout renewal:
   `include/Pt/Http/WebSocketSession.h`
 - Endpoint policy and owner of the sessions a WebSocket service creates:

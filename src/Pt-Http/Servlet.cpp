@@ -32,6 +32,7 @@
 #include <Pt/Http/Service.h>
 #include <Pt/Http/Request.h>
 #include <Pt/Http/Reply.h>
+#include <Pt/Http/Validator.h>
 
 namespace Pt {
 
@@ -89,6 +90,18 @@ void Servlet::detach()
 void Servlet::registerServer(Server& server)
 {
     _server = &server;
+}
+
+
+bool Servlet::validate(const Request& request, Reply& reply) const
+{
+    for(Validator* validator : _validators)
+    {
+        if( ! validator->validate(request, reply) )
+            return false;
+    }
+
+    return true;
 }
         
 
