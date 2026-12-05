@@ -15,7 +15,7 @@ description: "HTTP Servers, Services and Request Validation"
   `include/Pt/Http/Servlet.h`
 - Implement synchronous request checks before authorization and responder creation:
   `include/Pt/Http/Validator.h`
-- Validate Same-Origin matching, Origin allowlists, required headers and malformed Origin fields:
+- Same-Origin validation, Origin allowlists, required headers and validator defaults:
   `include/Pt/Http/OriginValidator.h`
 - Authorize HTTP server replies with an asynchronous lifecycle:
   `include/Pt/Http/Authorizer.h`

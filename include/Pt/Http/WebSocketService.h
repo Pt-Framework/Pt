@@ -72,18 +72,7 @@ class WebSocketServlet;
     name several accepted values. An empty list accepts
     the upgrade and selects no name. A non-empty list selects the
     first offered name that is also accepted, and a request that
-    offers none of them is answered with 400. This service does not
-    check Origin. Pass an %OriginValidator in the HTTP mapping
-    servlet's constructor range for that policy, as in the example.
-    Without further configuration it enforces same-origin Host and
-    port matching, without comparing the connection scheme.
-    %OriginValidator::addOrigin() is only needed to allow additional
-    Origins. The validator runs before the %Authorizer,
-    before a handshake responder is created, and before
-    a session place is reserved. An Origin rejection follows the
-    ordinary HTTP reply lifecycle, not the handshake responder's
-    connection-close policy. Without a validator no Origin check
-    is performed. %setMaxSockets(),
+    offers none of them is answered with 400. %setMaxSockets(),
     %setIdleTimeout(), %setPingInterval(), %setPingTimeout(),
     %setCloseTimeout() and %setMaxMessageSize() are endpoint policy
     of this service.
@@ -161,6 +150,27 @@ class WebSocketServlet;
     This service does not keep a session list. %socketCount() is that
     count.
 
+    @par Security
+    This service does not check Origin. A browser-accessible endpoint
+    needs an %OriginValidator registered in the mapping %Servlet's
+    constructor range. Without a validator, every Origin is accepted.
+
+    @code
+    Pt::Http::OriginValidator origin;
+    Pt::Http::Validator* validators[] = {&origin};
+    Pt::Http::MapUrl mapUrl("/ws", service, validators, validators + 1);
+    server.addServlet(mapUrl);
+    @endcode
+
+    Same-origin matching compares the Origin host and port with the
+    Host header. Behind a reverse proxy that rewrites Host, use
+    %OriginValidator::addOrigin() for the public Origin or
+    %OriginValidator::setSameOrigin(false) with an explicit allowlist.
+    Native clients without Origin need %OriginValidator::setRequired(false).
+    See OriginValidator.h for the validation policy. The validator runs
+    before authorization and handshake responder creation; a rejection
+    follows the ordinary HTTP reply lifecycle.
+
     @par Defaults
     The endpoint defaults to 1024 sessions, no idle timeout, a
     30000 ms ping interval, no ping timeout, a 10000 ms close timeout,
@@ -170,6 +180,8 @@ class WebSocketServlet;
     guarantee detection of dead peers or release of their session
     slots. A positive %setPingTimeout() requires a receive loop,
     even for sessions that only send application messages.
+
+    @see OriginValidator, OriginValidator.h
 
     @ingroup Pt-Http-WebSocket-Server
 */

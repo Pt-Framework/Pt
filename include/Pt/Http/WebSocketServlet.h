@@ -46,8 +46,10 @@ class WebSocketSession;
     service.setMaxSockets(100);
     service.setIdleTimeout(60000);
     service.setMaxMessageSize(1 << 20);
+    Pt::Http::OriginValidator origin;
     Pt::Http::WebSocketServlet sockets(service);
-    Pt::Http::MapUrl mapUrl("/ws", service);
+    Pt::Http::Validator* validators[] = {&origin};
+    Pt::Http::MapUrl mapUrl("/ws", service, validators, validators + 1);
     server.addServlet(mapUrl);
     @endcode
 

@@ -110,14 +110,11 @@
     connection-close policy of the handshake responder. Without such
     a validator, the service does not check Origin.
 
-    %OriginValidator::addOrigin() names one accepted value. Matching
-    uses the whole stored value and ignores ASCII case. A non-empty
-    list rejects an unmatched value with 403, including literal null
-    unless explicitly listed. A missing header is also 403 unless
-    %OriginValidator::setRequired(false) permits it. The default
-    required setting is true. An empty list disables list matching and
-    accepts a missing header regardless of that setting. Empty or
-    multiple Origin fields are always 400 when the validator is used.
+    The registered validator defaults to same-origin Host and port
+    matching with Origin required. The example uses
+    %OriginValidator::addOrigin() to accept an additional Origin.
+    See OriginValidator.h for the validation policy and
+    %WebSocketService for browser, reverse-proxy and native-client setup.
 
     %setMaxSockets(),
     %setIdleTimeout(), %setPingInterval(), %setPingTimeout(),

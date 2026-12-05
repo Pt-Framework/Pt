@@ -18,7 +18,7 @@ description: "HTTP WebSocket"
   `include/Pt/Http/WebSocketMessage.h`
 - Client handshake, messages, keepalive and client-specific defaults:
   `include/Pt/Http/WebSocket.h`
-- WebSocket handshake service, endpoint policy defaults and keepalive settings:
+- WebSocket handshake service, browser endpoint security and keepalive settings:
   `include/Pt/Http/WebSocketService.h`
 - Protect WebSocket handshakes with Same-Origin matching and Origin allowlists before authorization:
   `include/Pt/Http/OriginValidator.h`

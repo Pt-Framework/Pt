@@ -21,8 +21,9 @@ namespace Http {
     accepts an Origin matching the request's Host header. The allowlist
     adds accepted Origins to that same-origin rule. Same-origin matching
     is enabled, the allowlist is empty and %isRequired() returns true.
-    This protects HTTP requests and WebSocket handshakes, but does not
-    authenticate clients: a non-browser client can choose the header.
+    The validator protects browser requests, including WebSocket handshakes,
+    but does not replace authentication: a non-browser client can choose
+    the header.
     This validator does not generate CORS response headers.
 
     Pass the validator's pointer in the HTTP mapping servlet's constructor
@@ -54,8 +55,9 @@ namespace Http {
     missing header. Accepted requests leave the reply unchanged.
 
     @par Host and port matching
-    Same-origin matching compares Host and port, not the connection's
-    scheme. Origin must contain only a scheme and authority, without path,
+    Same-origin matching compares host and port. The Host header carries
+    no scheme, so the Origin scheme is not checked against the actual
+    connection. Origin must contain only a scheme and authority, without path,
     query, fragment or user information. The accepted schemes are http,
     https, ws and wss, ignoring ASCII case. Host names and bracketed IPv6
     literals are compared as text ignoring ASCII case, without address
@@ -63,7 +65,9 @@ namespace Http {
     the allowlist may still accept the Origin.
 
     Origin uses its explicit port, or 80 for http and ws and 443 for https
-    and wss. An explicit Host port must equal that effective port. Without
+    and wss. An explicit Host port must equal that effective port, so
+    https://example.test matches Host: example.test:443, and
+    http://example.test matches Host: example.test:80. Without
     a Host port, the connection scheme is unknown: the default port of the
     Origin scheme is assumed. Thus both http://example.test and
     https://example.test match Host: example.test, but

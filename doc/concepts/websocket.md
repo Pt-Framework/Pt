@@ -445,14 +445,13 @@ opened.
 Origin policy is a generic HTTP request check before authorization
 and before the handshake responder is created. Pass an
 `OriginValidator` pointer in the HTTP mapping's constructor range,
-not the WebSocket session owner. `OriginValidator::addOrigin()` names
-one accepted value. A non-empty list compares whole stored values
-against its entries, ignoring ASCII case. Unmatched values are 403;
-the literal `null` must be explicitly listed. A missing header is
-403 unless `setRequired(false)` permits it; the default is true.
-An empty list disables list matching and permits a missing header.
-Empty or multiple Origin fields are always 400 when the validator
-is used. These rejections follow the HTTP reply lifecycle, without
+not the WebSocket session owner. Browser-accessible endpoints need
+this registration. The validator defaults to same-origin host and
+port matching with Origin required. Its allowlist adds accepted
+Origins; an empty list does not disable same-origin matching or the
+Origin requirement. See
+[OriginValidator](../../include/Pt/Http/OriginValidator.h) for the
+validation policy. These rejections follow the HTTP reply lifecycle, without
 reserving a session place or requiring a connection close. Without
 a validator, the WebSocket service performs no Origin check.
 
