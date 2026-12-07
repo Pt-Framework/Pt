@@ -90,10 +90,13 @@ class WebSocketChannel;
 
     Construct the socket with the %Client that performs the
     handshake. Connect %connected() and call %beginConnect() with a
-    request path, or with a %ws:// URL whose host and port are
-    already the client's endpoint. The path and query of that URL
-    become the request URL; the client does not take the host from
-    the URL. The optional second argument is the Origin header.
+    request path, or with a %ws:// or %wss:// URL. A request path is
+    empty or begins with /; an empty path selects /. The URL scheme
+    is compared ignoring ASCII case: ws requires a plaintext client,
+    and wss requires a client configured for TLS. Only the path and
+    query of that URL become the request URL. Host and port come from
+    the client; the URL host is not compared with the client's host.
+    The optional second argument is the Origin header.
 
     %header() accesses the client's request header directly. Set
     Authorization, Cookie or other application fields there before
@@ -261,9 +264,11 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
 
         /** @brief Begins a client handshake for @a url.
 
-            @a url is a request path, or a %ws:// URL whose host and
-            port are the client's endpoint. @a origin is the Origin
-            header. Host, port and TLS come from the client.
+            @a url is a request path beginning with /, an empty string
+            selecting /, or a %ws:// or %wss:// URL. The scheme is
+            compared ignoring ASCII case and must match the client's
+            TLS setting. Host and port come from the client, without
+            comparing the URL host. @a origin is the Origin header.
 
             Preserves application headers and discards any prepared
             request body. A nonempty @a origin replaces an existing
@@ -273,7 +278,11 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
             before this.
 
             @throw %std::logic_error if a handshake is still pending
-            or a stream is still bound.
+            or a stream is still bound, or if ws is used with a secure
+            client or wss with a non-secure client.
+            @throw %std::invalid_argument if a full URL has an unsupported scheme.
+            @throw %Pt::System::InvalidUri if the URL syntax is invalid,
+            including a missing scheme.
         */
         void beginConnect(const std::string& url,
                           const std::string& origin = std::string());
@@ -552,7 +561,7 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
         void setCloseTimeout(std::size_t ms);
 
     private:
-        void parseUrl(const std::string& url, const std::string& origin);
+        void parseUrl(const std::string& url);
 
         void onRequestSent(Client& client);
 

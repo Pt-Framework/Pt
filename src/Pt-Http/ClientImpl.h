@@ -100,6 +100,9 @@ class ClientImpl : public Connectable
 
         void setSecure(Ssl::Context& ctx);
 
+        bool isSecure() const
+        { return _conn.isSecure(); }
+
         void setPeerName(const std::string& peer);
 
         void send(bool finished);

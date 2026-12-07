@@ -95,7 +95,7 @@ void WebSocket::beginConnect(const std::string& url, const std::string& origin)
     _error = std::exception_ptr();
     _acceptKey.clear();
     _protocol.clear();
-    parseUrl(url, origin);
+    parseUrl(url);
 
     Request& request = _client->request();
     request.discard();
@@ -406,7 +406,7 @@ void WebSocket::onPong(const std::string& payload)
 }
 
 
-void WebSocket::parseUrl(const std::string& url, const std::string& /*origin*/)
+void WebSocket::parseUrl(const std::string& url)
 {
     if(url.empty())
     {
@@ -421,6 +421,23 @@ void WebSocket::parseUrl(const std::string& url, const std::string& /*origin*/)
     }
 
     Pt::System::Uri uri(url);
+
+    const std::string& scheme = uri.protocol();
+    if( MessageHeader::isMatch(scheme.c_str(), "ws") )
+    {
+        if( _client->isSecure() )
+            throw std::logic_error("Invalid WebSocket scheme");
+    }
+    else if( MessageHeader::isMatch(scheme.c_str(), "wss") )
+    {
+        if( ! _client->isSecure() )
+            throw std::logic_error("Invalid WebSocket scheme");
+    }
+    else
+    {
+        throw std::invalid_argument("Invalid WebSocket scheme");
+    }
+
     _path = uri.path().empty() ? "/" : uri.path();
     if( ! uri.query().empty() )
         _path += "?" + uri.query();

@@ -124,6 +124,12 @@ void Client::setSecure(Ssl::Context& ctx)
 }
 
 
+bool Client::isSecure() const
+{
+    return _impl->isSecure();
+}
+
+
 void Client::setPeerName(const std::string& peer)
 {
     _impl->setPeerName(peer);

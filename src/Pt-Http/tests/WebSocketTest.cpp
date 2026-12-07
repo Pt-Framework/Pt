@@ -26,6 +26,10 @@
 #include "Pt/System/MainLoop.h"
 #include "Pt/System/IOError.h"
 #include "Pt/System/Timer.h"
+#include <Pt/System/Uri.h>
+#ifdef PT_HTTP_WITH_SSL
+#include <Pt/Ssl/Context.h>
+#endif
 #include <Pt/Base64Codec.h>
 #include <Pt/TextStream.h>
 #include "Sha1.h"
@@ -2539,6 +2543,16 @@ class WebSocketTest : public Pt::Unit::TestSuite
             registerMethod("HandshakePending", *this, &WebSocketTest::HandshakePending);
             registerMethod("ConnectedThrows", *this, &WebSocketTest::ConnectedThrows);
             registerMethod("FailedConnectedThrows", *this, &WebSocketTest::FailedConnectedThrows);
+            registerMethod("SecureState", *this, &WebSocketTest::SecureState);
+            registerMethod("ConnectWssPlain", *this, &WebSocketTest::ConnectWssPlain);
+#ifdef PT_HTTP_WITH_SSL
+            registerMethod("ConnectWsSecure", *this, &WebSocketTest::ConnectWsSecure);
+#endif
+            registerMethod("ConnectInvalidScheme", *this, &WebSocketTest::ConnectInvalidScheme);
+            registerMethod("ConnectMissingScheme", *this, &WebSocketTest::ConnectMissingScheme);
+            registerMethod("ConnectSchemeRetry", *this, &WebSocketTest::ConnectSchemeRetry);
+            registerMethod("ConnectUrl", *this, &WebSocketTest::ConnectUrl);
+            registerMethod("ConnectMalformedUrl", *this, &WebSocketTest::ConnectMalformedUrl);
             registerMethod("HandshakeRetry", *this, &WebSocketTest::HandshakeRetry);
             registerMethod("HandshakeReconnect", *this, &WebSocketTest::HandshakeReconnect);
             registerMethod("ConnectWhileOpen", *this, &WebSocketTest::ConnectWhileOpen);
@@ -4949,6 +4963,204 @@ class WebSocketTest : public Pt::Unit::TestSuite
             socket.outgoing().body() << "not sent";
             PT_UNIT_ASSERT_THROW(socket.beginSend(), std::logic_error);
             PT_UNIT_ASSERT_THROW(socket.beginReceive(), std::logic_error);
+        }
+
+        void SecureState()
+        {
+#ifdef PT_HTTP_WITH_SSL
+            Pt::Ssl::Context context;
+#endif
+            Pt::Http::Client http;
+            const Pt::Http::Client& constHttp = http;
+            PT_UNIT_ASSERT( ! constHttp.isSecure() );
+#ifdef PT_HTTP_WITH_SSL
+            http.setSecure(context);
+            PT_UNIT_ASSERT( constHttp.isSecure() );
+#endif
+        }
+
+        void ConnectWssPlain()
+        {
+            Pt::Http::Client http;
+            Pt::Http::WebSocket socket(http);
+            const char* urls[] = { "wss://host/chat", "WSS://host/chat" };
+            for(const char* url : urls)
+            {
+                try
+                {
+                    socket.beginConnect(url);
+                    PT_UNIT_FAIL("Expected a WebSocket URL scheme mismatch");
+                }
+                catch(const std::invalid_argument&)
+                {
+                    PT_UNIT_FAIL("Expected a TLS mismatch, not an invalid scheme");
+                }
+                catch(const std::logic_error& error)
+                {
+                    PT_UNIT_ASSERT_EQUALS(std::string(error.what()),
+                        "Invalid WebSocket scheme");
+                }
+            }
+        }
+
+#ifdef PT_HTTP_WITH_SSL
+        void ConnectWsSecure()
+        {
+            Pt::Ssl::Context context;
+            Pt::Http::Client http;
+            http.setSecure(context);
+            Pt::Http::WebSocket socket(http);
+            const char* urls[] = { "ws://host/chat", "Ws://host/chat" };
+            for(const char* url : urls)
+            {
+                try
+                {
+                    socket.beginConnect(url);
+                    PT_UNIT_FAIL("Expected a WebSocket URL scheme mismatch");
+                }
+                catch(const std::invalid_argument&)
+                {
+                    PT_UNIT_FAIL("Expected a TLS mismatch, not an invalid scheme");
+                }
+                catch(const std::logic_error& error)
+                {
+                    PT_UNIT_ASSERT_EQUALS(std::string(error.what()),
+                        "Invalid WebSocket scheme");
+                }
+            }
+        }
+#endif
+
+        void ConnectInvalidScheme()
+        {
+            Pt::Http::Client http;
+            Pt::Http::WebSocket socket(http);
+            const char* urls[] =
+            {
+                "http://host/chat", "https://host/chat", "ftp://host/chat"
+            };
+            for(const char* url : urls)
+            {
+                PT_UNIT_ASSERT_THROW(socket.beginConnect(url), std::invalid_argument);
+            }
+        }
+
+        void ConnectMissingScheme()
+        {
+            Pt::Http::Client http;
+            Pt::Http::WebSocket socket(http);
+            const char* urls[] =
+            {
+                "chat", "host/chat", "://host/chat", "chat?next=ws://host", "chat/path:tail"
+            };
+            for(const char* url : urls)
+            {
+                PT_UNIT_ASSERT_THROW(socket.beginConnect(url), Pt::System::InvalidUri);
+            }
+        }
+
+        void ConnectSchemeRetry()
+        {
+            Pt::Net::Endpoint ep("127.0.0.1", 8332);
+            Pt::Http::Server server(*_loop, ep);
+            ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
+            Pt::Http::WebSocketServlet sockets(service);
+            Pt::Http::MapUrl mapUrl("/chat", service);
+            server.addServlet(mapUrl);
+
+            Pt::Http::Client http(*_loop, ep);
+            Pt::Http::WebSocket socket(http);
+            HandshakeObserver observer(*_loop);
+            socket.connected() += Pt::slot(observer, &HandshakeObserver::onConnected);
+
+            Pt::Http::Request& request = http.request();
+            request.setMethod("POST");
+            request.setUrl("/original");
+            request.setQParams("old=query");
+            request.body() << "old body";
+            const std::size_t pending = request.pending();
+            request.header().set("Authorization", "Bearer test");
+            request.header().set("Origin", "https://original.test");
+            request.header().set("Sec-WebSocket-Key", "old-key");
+
+            PT_UNIT_ASSERT_THROW(socket.beginConnect("wss://host/chat", "https://new.test"),
+                                 std::logic_error);
+            PT_UNIT_ASSERT_THROW(socket.beginConnect("http://host/chat"), std::invalid_argument);
+            PT_UNIT_ASSERT_THROW(socket.beginConnect("ftp://host/chat"), std::invalid_argument);
+            PT_UNIT_ASSERT_THROW(socket.beginConnect("host/chat"), Pt::System::InvalidUri);
+            PT_UNIT_ASSERT_EQUALS(request.method(), "POST");
+            PT_UNIT_ASSERT_EQUALS(request.url(), "/original");
+            PT_UNIT_ASSERT_EQUALS(request.qparams(), "old=query");
+            PT_UNIT_ASSERT_EQUALS(request.pending(), pending);
+            PT_UNIT_ASSERT(request.header().isSet("Authorization", "Bearer test"));
+            PT_UNIT_ASSERT(request.header().isSet("Origin", "https://original.test"));
+            PT_UNIT_ASSERT(request.header().isSet("Sec-WebSocket-Key", "old-key"));
+            PT_UNIT_ASSERT( ! request.header().has("Upgrade") );
+            PT_UNIT_ASSERT_EQUALS(observer.count(), static_cast<std::size_t>(0));
+
+            socket.beginConnect("ws://host/chat?x=1");
+            _loop->run();
+
+            PT_UNIT_ASSERT_EQUALS(observer.count(), static_cast<std::size_t>(1));
+            socket.endConnect();
+        }
+
+        void ConnectUrl()
+        {
+            struct UrlCase
+            {
+                const char* url;
+                const char* path;
+            };
+            const UrlCase cases[] =
+            {
+                { "", "/" },
+                { "/chat", "/chat" },
+                { "/chat?x=1", "/chat?x=1" },
+                { "ws://host", "/" },
+                { "ws://host/chat?x=1", "/chat?x=1" },
+                { "Ws://host/chat?x=1", "/chat?x=1" }
+            };
+
+            Pt::Net::Endpoint ep("127.0.0.1", 8333);
+            Pt::Http::Server server(*_loop, ep);
+            ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
+            Pt::Http::WebSocketServlet sockets(service);
+            Pt::Http::MapUrl rootUrl("/", service);
+            Pt::Http::MapUrl chatUrl("/chat", service);
+            server.addServlet(rootUrl);
+            server.addServlet(chatUrl);
+
+            for(const UrlCase& testCase : cases)
+            {
+                Pt::Http::Client http(*_loop, ep);
+                http.request().setQParams("old=query");
+                Pt::Http::WebSocket socket(http);
+                HandshakeObserver observer(*_loop);
+                socket.connected() += Pt::slot(observer, &HandshakeObserver::onConnected);
+                socket.beginConnect(testCase.url);
+                PT_UNIT_ASSERT_EQUALS(http.request().url(), testCase.path);
+                PT_UNIT_ASSERT(http.request().qparams().empty());
+
+                _loop->run();
+
+                PT_UNIT_ASSERT_EQUALS(observer.count(), static_cast<std::size_t>(1));
+                socket.endConnect();
+            }
+        }
+
+        void ConnectMalformedUrl()
+        {
+            Pt::Http::Client http;
+            Pt::Http::WebSocket socket(http);
+            const char* urls[] =
+            {
+                "ws:/host/chat", "ws://host:invalid/chat", "ws://host/%GG"
+            };
+            for(const char* url : urls)
+            {
+                PT_UNIT_ASSERT_THROW(socket.beginConnect(url), Pt::System::InvalidUri);
+            }
         }
 
         void HandshakeHeaders()

@@ -124,6 +124,9 @@ class Connection : public Connectable
 
         void setSecure(Ssl::Context& ctx);
 
+        bool isSecure() const
+        { return _ssl; }
+
         void setPeerName(const std::string& peer);
 
         System::EventLoop* loop() const

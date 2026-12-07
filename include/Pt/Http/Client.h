@@ -179,9 +179,10 @@ namespace Http {
     on a closed or timed-out connection opens a new one.
 
     %setSecure() assigns a %Pt::Ssl::Context so further connections
-    are HTTPS. %setPeerName() sets the name expected in the peer
-    certificate. Send and receive are otherwise unchanged. Certificate
-    and handshake details live in the SSL module.
+    are HTTPS. %isSecure() reports whether TLS is configured, even
+    before a connection is opened. %setPeerName() sets the name
+    expected in the peer certificate. Send and receive are otherwise
+    unchanged. Certificate and handshake details live in the SSL module.
 
     A finished reply with status 101 switches the connection to a
     %Stream. Call %upgrade() after %endReceive() reports the reply
@@ -230,6 +231,10 @@ class PT_HTTP_API Client : public Connectable
         /** @brief Enables HTTPS with @a ctx.
         */
         void setSecure(Ssl::Context& ctx);
+
+        /** @brief Returns whether TLS is configured.
+        */
+        bool isSecure() const;
 
         /** @brief Sets the expected SSL peer name.
         */

@@ -408,6 +408,15 @@ the session. It reads and writes header fields. It does not own a
 second parser for whitespace or lists. That grammar belongs to the
 HTTP header.
 
+On the client, `beginConnect()` accepts an empty URL or a path beginning
+with `/` without a scheme check. A full URL must use `ws` for a plaintext
+`Client` or `wss` for a `Client` configured for TLS, ignoring ASCII
+scheme case. A mismatch throws `std::logic_error`; an unsupported scheme
+throws `std::invalid_argument`. URI syntax is checked first, so a missing
+scheme or another URI syntax error throws `Pt::System::InvalidUri`.
+Only the URL path and query are used. Host and port come from the
+`Client`, and the URL host is not compared with the client's host.
+
 The request is an upgrade to the protocol `websocket`, so `Upgrade`
 names that protocol and `Connection` lists `Upgrade`. The version
 field is the token `13`. The key field is one token whose Base64
