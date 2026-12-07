@@ -3057,14 +3057,15 @@ static void argument_error( char const * message, FUNCTION * procedure,
     FRAME * frame, OBJECT * arg )
 {
     extern void print_source_line( FRAME * );
-    LOL * actual = frame->args;
+    (void)arg;
     backtrace_line( frame->prev );
     out_printf( "*** argument error\n* rule %s ( ", frame->rulename );
     argument_list_print( procedure->formal_arguments,
-        procedure->num_formal_arguments );
-    out_printf( " )\n* called with: ( " );
-    lol_print( actual );
-    out_printf( " )\n* %s %s\n", message, arg ? object_str ( arg ) : "" );
+                         procedure->num_formal_arguments );
+
+    /* Pt extension */
+    /* Do not print actual argument values; they may contain secrets. */
+    out_printf( " )\n* %s\n", message );
     function_location( procedure, &frame->file, &frame->line );
     print_source_line( frame );
     out_printf( "see definition of rule '%s' being called\n", frame->rulename );
