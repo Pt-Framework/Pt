@@ -21,7 +21,10 @@
             "id": "switchConfig",
             "type": "pickString",
             "description": "Select build configuration",
-            "options": ["debug", "release"],
+            "options": [
+                { "label": "Debug",   "value": "debug" },
+                { "label": "Release", "value": "release" }
+            ],
             "default": "debug"
         }
     ],
@@ -62,7 +65,7 @@
             "presentation": {
                 "reveal": "always", "focus": false, "panel": "shared"
             }
-        }
+        },
         {
             "label": "Build",
             "type": "shell",
