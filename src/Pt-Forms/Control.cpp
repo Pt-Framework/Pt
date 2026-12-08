@@ -76,7 +76,7 @@ void Control::unparent()
     _parent->onRelease(*this);
     _parent->onDetach(*this);
     _parent = 0;
-        
+
     onSetParent(0);
 }
 
@@ -90,7 +90,7 @@ void Control::setParent(View& parent)
 
     parent.onAttach(*this);
     _parent = &parent;
-    
+
     onSetParent(_parent);
 
     _parent->onInit(*this);
@@ -173,14 +173,14 @@ void Control::onInit(Control& control)
     control.setForm(_form);
 
     double scaling = scaleFactor();
-    
+
     if( screen )
     {
         RescaleEvent ev(control, scaling);
         control.processEvent(ev);
         //Application::instance().loop().commitEvent(ev);
     }
-    
+
     relayout();
 }
 
@@ -304,7 +304,7 @@ Gfx::PointF Control::onToControl(const Control& control, const Gfx::PointF& pos)
     //if( parentView == this || ! parentView )
         return pos - control.position();
 
-    //return pos - parentView->onToControl(control, pos);    
+    //return pos - parentView->onToControl(control, pos);
 }
 
 
@@ -349,7 +349,7 @@ size_t Control::focusIndex() const
 void Control::setFocusIndex(size_t index)
 {
     _focusIndex = index;
-    
+
     if(_form)
         _form->onSetFocusIndex(*this, index);
 }
@@ -370,7 +370,7 @@ void Control::focus()
 
 void Control::onProcessFocusEvent(const FocusEvent& ev)
 {
-    //std::clog << "FOCUS: " << typeid(*this).name() 
+    //std::clog << "FOCUS: " << typeid(*this).name()
     //          << " " << ev.isFocused() << std::endl;
     onFocusEvent(ev);
 }
@@ -423,7 +423,7 @@ void Control::setShortcut(const Key* key)
     else
         _shortcutKey = *key;
 
-    if(_form) 
+    if(_form)
         _form->onSetShortcut(*this, onGetShortcuts());
 }
 
@@ -570,14 +570,14 @@ void Control::onRepaintRequest(Control& control, const Gfx::RectF& rect)
 
 
 void Control::onProcessPaintEvent(const PaintEvent& ev)
-{    
+{
     const Gfx::RectF& r = ev.rect();
     if( r.isEmpty() )
         return;
 
     if( ! isVisible() )
         return;
-        
+
     Base::onProcessPaintEvent(ev);
 
     //
@@ -604,7 +604,7 @@ void Control::onProcessPaintEvent(const PaintEvent& ev)
 
 
 void Control::onPaintEvent(const PaintEvent& ev)
-{    
+{
     //static int nnn = 0;
     //std::clog << "PAINT EVENT: " << typeid(*this).name() << " " << ++nnn << std::endl;
 
@@ -738,7 +738,7 @@ Gfx::SizeF Control::measure(const SizePolicy& policy)
         if(contentPolicy.horizontal() == SizePolicy::Maximum)
             _preferredSize.setWidth( std::min( _preferredSize.width(),
                                                contentPolicy.width() ) );
-    
+
         _isMeasureInvalid = false;
         _isLayoutInvalid = true;
     }
@@ -762,7 +762,7 @@ void Control::onProcessLayoutEvent(const LayoutEvent& ev)
     // align to physical pixel grid
     //
     //const Gfx::RectF& r = ev.rect();
-    
+
     const Gfx::RectF& r = geometry();
     //Gfx::RectF rect = _surface.scaling().align(r);
     Gfx::RectF rect = scaling().align(r);
@@ -771,12 +771,12 @@ void Control::onProcessLayoutEvent(const LayoutEvent& ev)
     //std::clog << "LAYOUT: " << name() << " " << ++lll << std::endl;
 
     //
-    // layout position and size of contents 
+    // layout position and size of contents
     //
     LayoutEvent lev(*this);
     lev.setRect(rect);
     onLayoutEvent(lev);
-    
+
     //
     // layout content marked invalid
     //
@@ -844,12 +844,12 @@ void Control::onRescale(double scaleFactor)
                   scaling.align( _padding.top() ),
                   scaling.align( _padding.right() ),
                   scaling.align( _padding.bottom() ) );
-    
+
     _sizePolicy.setSize( scaling.align( _sizePolicy.size() ) );
 
     // TODO: invalidate in derived class only when neccessary
     invalidate();
-    
+
     relayout();
 }
 
@@ -890,7 +890,7 @@ void Control::onSetSizeLimits(const Gfx::SizeF& minSize,
 
 
 void Control::onRequestResize(const Gfx::SizeF& size)
-{   
+{
     _requestedSize = size;
 
     _isLayoutInvalid = true;
@@ -951,7 +951,7 @@ void Control::onResizeEvent(const ResizeEvent& ev)
 
 
 bool Control::acceptsInput() const
-{    
+{
     if( ! isEnabled() )
         return false;
 
@@ -1022,7 +1022,7 @@ void Control::onProcessEnableEvent(const EnableEvent& ev)
     for( size_t i = 0; i < _children.size(); ++i)
     {
         Control* control = _children[i];
-        
+
         EnableEvent controlEvent(*control, isEnabled);
         control->processEvent(controlEvent);
     }
@@ -1087,7 +1087,7 @@ void Control::onRaiseRequest(Control& control)
 {
     Base::onRaiseRequest(control);
 
-    std::vector<Control*>::iterator it = std::find(_children.begin(), 
+    std::vector<Control*>::iterator it = std::find(_children.begin(),
                                                   _children.end(), &control);
     if( it == _children.end() )
         return;
@@ -1216,7 +1216,7 @@ void Control::onProcessMouseEvent(const MouseEvent& ev)
 
     //
     // stop capture on press
-    // 
+    //
     if(_isCapture)
     {
         if( ev.isRelease() )
@@ -1228,7 +1228,7 @@ void Control::onProcessMouseEvent(const MouseEvent& ev)
 
     //
     // hit test
-    // 
+    //
     Gfx::PointF pos = fromGlobal( ev.position() );
 
     std::vector<Control*>::reverse_iterator it;
@@ -1236,7 +1236,7 @@ void Control::onProcessMouseEvent(const MouseEvent& ev)
     {
         Control* control = *it;
 
-        if( control->geometry().contains(pos) && 
+        if( control->geometry().contains(pos) &&
             control->acceptsInput() )
         {
             control->processEvent(ev);
@@ -1277,7 +1277,7 @@ void Control::onProcessTouchEvent(const TouchEvent& ev)
 
     //
     // stop capture on press
-    // 
+    //
     if(_isCapture)
     {
         if( ev.isRelease() )
@@ -1289,7 +1289,7 @@ void Control::onProcessTouchEvent(const TouchEvent& ev)
 
     //
     // hit test
-    // 
+    //
     Gfx::PointF pos = fromGlobal( ev.position() );
 
     std::vector<Control*>::reverse_iterator it;
@@ -1297,7 +1297,7 @@ void Control::onProcessTouchEvent(const TouchEvent& ev)
     {
         Control* control = *it;
 
-        if( control->geometry().contains(pos) && 
+        if( control->geometry().contains(pos) &&
             control->acceptsInput() )
         {
             control->processEvent(ev);

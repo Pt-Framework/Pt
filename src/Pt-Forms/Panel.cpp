@@ -71,13 +71,26 @@ Control* Panel::content() const
 
 void Panel::setContent(Control* control)
 {
+    if(control)
+    {
+        add(*control);
+    }
+    else
+    {
+        if(_content)
+            remove(*_content);
+    }
+}
+
+
+void Panel::onAddControl(Control& control)
+{
+    Base::onAddControl(control);
+
     if(_content)
         remove(*_content);
 
-    _content = control;
-
-    if(control)
-        add(*control);
+    _content = &control;
 }
 
 

@@ -33,6 +33,7 @@
 #include <Pt/Forms/View.h>
 #include <Pt/Forms/SizePolicy.h>
 #include <Pt/Forms/Spacing.h>
+#include <Pt/Forms/Style.h>
 
 #include <Pt/Forms/MouseEvent.h>
 #include <Pt/Forms/TouchEvent.h>
@@ -49,6 +50,8 @@
 #include <Pt/Forms/ShowEvent.h>
 #include <Pt/Forms/FocusEvent.h>
 
+#include <Pt/Reflex/Type.h>
+
 #include <Pt/Gfx/PaintSurface.h>
 #include <Pt/Gfx/Point.h>
 #include <Pt/Gfx/Size.h>
@@ -57,6 +60,7 @@
 #include <Pt/Signal.h>
 #include <Pt/Delegate.h>
 #include <vector>
+#include <map>
 
 namespace Pt {
 
@@ -121,6 +125,18 @@ class PT_FORMS_API Control : public View
             Attached controls are not destroyed.
         */
         virtual ~Control();
+
+        template <typename T>
+        const T* findOption() const
+        {
+            return _options.find<T>();
+        }
+
+        template <typename T>
+        void setOption(const T& option)
+        {
+            _options.set(option);
+        }
 
     public:
         /** @brief Attaches this control to @a parent.
@@ -731,6 +747,8 @@ class PT_FORMS_API Control : public View
     private:
         View*                        _parent;
         std::vector<Control*>        _children;
+
+        StyleOptions                 _options;
 
         Form*                        _form;
 

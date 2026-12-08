@@ -141,6 +141,8 @@ class PT_FORMS_API Panel : public Control
         void setRenderer(PanelRenderer* renderer);
 
     protected:
+        virtual void onAddControl(Control& control);
+
         /** @brief Clears the content pointer when @a control is detached.
         */
         virtual void onRemoveControl(Control& control);

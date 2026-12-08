@@ -48,8 +48,9 @@ DockingLayout::~DockingLayout()
 
 void DockingLayout::addItem(Control& control, DockMode d)
 {
-    _docking[&control] = d;
     add(control);
+
+    control.setOption( DockingOption( d) );
 }
 
 
@@ -61,9 +62,7 @@ void DockingLayout::removeItem(Control& control)
 
 void DockingLayout::setDockingStyle(Control& control, DockMode d)
 {
-    std::map<Control*, DockMode>::iterator it = _docking.find(&control);
-    if( it != _docking.end() )
-        it->second = d;
+    control.setOption( DockingOption(d ) );
 }
 
 
@@ -74,10 +73,6 @@ void DockingLayout::onAddControl(Control& control)
 
 void DockingLayout::onRemoveControl(Control& control)
 {
-    std::map<Control*, DockMode>::iterator it = _docking.find(&control);
-
-    if( it != _docking.end() )
-        _docking.erase(it);
 }
 
 
@@ -99,14 +94,12 @@ Gfx::SizeF DockingLayout::onMeasure(const SizePolicy& policy)
         if( ! (*it)->isVisible() )
             continue;
 
-        std::map<Control*, DockMode>::iterator docking = _docking.find(*it);
-        if( docking == _docking.end() )
-            continue;
+        const DockingOption* docking = (*it)->findOption<DockingOption>();
+        DockMode d = docking ? docking->value() : _defaultDocking;
 
         double hspace = padding().leftRight() + (*it)->margin().leftRight();
         double vspace = padding().topBottom() + (*it)->margin().topBottom();
 
-        DockMode d = docking->second;
         switch(d)
         {
             case DockingLayout::Fill:
@@ -171,12 +164,10 @@ Gfx::SizeF DockingLayout::onMeasure(const SizePolicy& policy)
         if( ! (*rit)->isVisible() )
             continue;
 
-        std::map<Control*, DockMode>::iterator docking = _docking.find(*rit);
-        if( docking == _docking.end() )
-            continue;
+        const DockingOption* docking = (*rit)->findOption<DockingOption>();
+        DockMode d = docking ? docking->value() : _defaultDocking;
 
-        DockMode d = docking->second;
-        switch(d)
+         switch(d)
         {
 
             case DockingLayout::Left:
@@ -229,11 +220,8 @@ void DockingLayout::onLayout(const Gfx::RectF& rect)
         if( ! (*it)->isVisible() )
             continue;
 
-        std::map<Control*, DockMode>::iterator docking = _docking.find(*it);
-        if( docking == _docking.end() )
-            continue;
-
-        DockMode d = docking->second;
+        const DockingOption* docking = (*it)->findOption<DockingOption>();
+        DockMode d = docking ? docking->value() : _defaultDocking;
 
         switch(d)
         {
@@ -271,7 +259,7 @@ void DockingLayout::onLayout(const Gfx::RectF& rect)
                                      (*it)->preferredSize().height() );
 
                 Gfx::PointF pos(x, y);
-  
+
                 (*it)->move(pos);
                 (*it)->resize(itemSize);
 
@@ -316,7 +304,7 @@ void DockingLayout::onLayout(const Gfx::RectF& rect)
 
                 Gfx::SizeF itemSize( (posRight - posLeft) - (*it)->margin().leftRight(),
                                      preferredHeight );
-                
+
                 Gfx::PointF pos(x, y);
 
                 (*it)->move(pos);
@@ -334,11 +322,9 @@ void DockingLayout::onLayout(const Gfx::RectF& rect)
 
     for(it = controls().begin(); it != end; ++it)
     {
-        std::map<Control*, DockMode>::iterator docking = _docking.find(*it);
-        if( docking == _docking.end() )
-            continue;
 
-        DockMode d = docking->second;
+        const DockingOption* docking = (*it)->findOption<DockingOption>();
+        DockMode d = docking ? docking->value() : _defaultDocking;
 
         if(d == DockingLayout::Fill)
         {
