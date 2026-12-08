@@ -4,6 +4,7 @@ SubDirC++Flags [ FDefines PT_REFLEX_API_EXPORT ] ;
 SubDirObjects $(PT_OUTPUT_OBJECT) Pt-Reflex ;
 
 SharedLibrary Pt-Reflex : Type.cpp
+                          AttributeSet.cpp
                           GenericType.cpp
                           TypeManager.cpp ;
 

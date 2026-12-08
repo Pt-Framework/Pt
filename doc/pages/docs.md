@@ -183,7 +183,10 @@
   </div>
 
   <div class="pt-portal">
-    <h3>Reflex</h3>
+    <h3><a href="Pt-Reflex-Page.html">Reflex</a></h3>
+    <ul>
+      <li><a href="Pt-Reflex-Page.html#Pt-Reflex-Page-Attributes">Declaration Attributes</a></li>
+    </ul>
   </div>
 
   <div class="pt-portal">

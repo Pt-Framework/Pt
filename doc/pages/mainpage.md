@@ -77,10 +77,10 @@
       <h3>MCP</h3>
       <p>MCP servers that expose C++ procedures as tools.</p>
     </a>
-    <div class="pt-card">
+    <a class="pt-card" href="Pt-Reflex-Page.html">
       <h3>Reflex</h3>
-      <p>Object introspection, reflection, and meta-objects.</p>
-    </div>
+      <p>Reflected types, invocation, and named declaration attributes.</p>
+    </a>
     <a class="pt-card" href="namespacePt_1_1Cosmo.html">
       <h3>Cosmo</h3>
       <p>Component model with interfaces, plugins, and dependency resolution.</p>

@@ -2,6 +2,12 @@
 description: "Reflection and Meta-Objects"
 ---
 
+- Reflection overview:
+  `include/Pt/Reflex/Api-Reflex.h`
+- Declaration-attribute workflow:
+  `include/Pt/Reflex/Api-Attributes.h`
+- Store, find, iterate, and remove named metadata values on reflected declarations:
+  `include/Pt/Reflex/AttributeSet.h`
 - Define reflected types, inheritance, constructors, methods, properties, and object lifetime hooks:
   `include/Pt/Reflex/Type.h`
 - Register, unregister, and find reflected types, generic types, and global functions:

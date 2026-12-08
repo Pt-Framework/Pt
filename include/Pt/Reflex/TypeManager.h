@@ -346,8 +346,13 @@ class PT_REFLEX_API TypeManager
 
         Pt::Reflex::FunctionInfo* function(const std::string& name, Pt::Reflex::Type** args, std::size_t nargs);
 
+        /** @brief Registers a function and returns its non-owning descriptor.
+
+            Returns null if its signature is already registered. Removing or
+            destroying the declaration can invalidate the returned pointer.
+        */
         template <typename R, typename... As>
-        void registerFunction(const char* name, R (*func)(As...));
+        FunctionInfo* registerFunction(const char* name, R (*func)(As...));
 
         TypeTable& types()
         { return _ttab; }
@@ -379,11 +384,16 @@ namespace Pt {
 namespace Reflex {
 
 template <typename R, typename... As>
-inline void TypeManager::registerFunction(const char* name, R (*func)(As...))
+inline FunctionInfo* TypeManager::registerFunction(const char* name, R (*func)(As...))
 {
     Function<R, As...>* fi = new Function<R, As...>(*this, name, func);
     if( ! TypeManager::registerFunction(fi) )
+    {
         delete fi;
+        return nullptr;
+    }
+
+    return fi;
 }
 
 }

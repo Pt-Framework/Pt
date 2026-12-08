@@ -31,6 +31,7 @@
 #define PT_REFLEX_METHODINFO_H
 
 #include <Pt/Reflex/Api.h>
+#include <Pt/Reflex/AttributeSet.h>
 #include <Pt/Reflex/Argument.h>
 #include <string>
 #include <cstddef>
@@ -56,6 +57,18 @@ class MethodInfo
 
         const char* name() const
         { return _name.c_str(); }
+
+        /** @brief Returns this declaration's editable attributes.
+
+            Inherited methods may share this descriptor with their base type.
+        */
+        AttributeSet& attributes()
+        { return _attributes; }
+
+        /** @brief Returns this declaration's attributes.
+        */
+        const AttributeSet& attributes() const
+        { return _attributes; }
 
         std::size_t psize() const
         { return _nargs; }
@@ -109,6 +122,7 @@ class MethodInfo
         MethodInfo& operator=(const MethodInfo&);
 
     private:
+        AttributeSet _attributes;
         unsigned _refs;
         std::string _name;
         Pt::Reflex::Type* _rtype;

@@ -31,6 +31,7 @@
 #define PT_REFLEX_TYPE_H
 
 #include <Pt/Reflex/Api.h>
+#include <Pt/Reflex/AttributeSet.h>
 #include <Pt/Reflex/ConstructorInfo.h>
 #include <Pt/Reflex/MethodInfo.h>
 #include <Pt/Reflex/PropertyInfo.h>
@@ -431,6 +432,18 @@ class PT_REFLEX_API Type
         const std::string& name() const
         { return _name; }
 
+        /** @brief Returns this type's editable attributes.
+
+            Type attributes are local and are not inherited from the base type.
+        */
+        AttributeSet& attributes()
+        { return _attributes; }
+
+        /** @brief Returns this type's attributes without searching base types.
+        */
+        const AttributeSet& attributes() const
+        { return _attributes; }
+
         Type* base() const;
 
         void inherit(TypeManager& ctx, Type& base);
@@ -541,23 +554,52 @@ class PT_REFLEX_API Type
         void registerConstructor( TypeManager& tm, T& type, void (T::*method)(void*, As...) );
 
 
+        /** @brief Registers a generic method proxy and returns its descriptor.
+
+            The returned pointer is non-owning. Replacing or destroying its
+            declaration can invalidate it. Existing attributes are not copied.
+        */
         template <typename T, typename... As, typename... Ts>
-        void registerMethod(const char* name, Pt::Any (*proxy)(T&, As&...),
-                            Pt::Reflex::Type& rtype, Ts&... ts);
+        MethodInfo* registerMethod(const char* name, Pt::Any (*proxy)(T&, As&...),
+                                   Pt::Reflex::Type& rtype, Ts&... ts);
 
 
+        /** @brief Registers a method proxy and returns its non-owning descriptor.
+
+            Replacing or destroying the declaration can invalidate the pointer.
+            Existing attributes are not copied to the replacement.
+        */
         template <typename R, typename T, typename... As>
-        void registerMethod( TypeManager& context, const char* name, R (*method)(T&, As...) );
+        MethodInfo* registerMethod(TypeManager& context, const char* name,
+                                   R (*method)(T&, As...));
 
+        /** @brief Registers a member method and returns its non-owning descriptor.
+
+            Replacing or destroying the declaration can invalidate the pointer.
+            Existing attributes are not copied to the replacement.
+        */
         template <typename R, typename T, typename... As>
-        void registerMethod( TypeManager& context, const char* name, R (T::*method)(As...) );
+        MethodInfo* registerMethod(TypeManager& context, const char* name,
+                                   R (T::*method)(As...));
 
 
+        /** @brief Registers property proxies and returns their descriptor.
+
+            Returns null if the property name is already registered. The pointer
+            is non-owning and can be invalidated by removal or destruction.
+        */
         template <typename C, typename T>
-        void registerProperty( TypeManager& context, const char* name, T (*getter)(C&), void (*setter)(C&, T) );
+        PropertyInfo* registerProperty(TypeManager& context, const char* name,
+                                       T (*getter)(C&), void (*setter)(C&, T));
 
+        /** @brief Registers a member property and returns its descriptor.
+
+            Returns null if the property name is already registered. The pointer
+            is non-owning and can be invalidated by removal or destruction.
+        */
         template <typename C, typename T>
-        void registerProperty( TypeManager& context, const char* name, T (C::*getter)() const, void (C::*setter)(T) );
+        PropertyInfo* registerProperty(TypeManager& context, const char* name,
+                                       T (C::*getter)() const, void (C::*setter)(T));
 
         bool registerConstructor(ConstructorInfo* mi);
 
@@ -582,6 +624,7 @@ class PT_REFLEX_API Type
         Type& operator=(const Type&);
 
     private:
+        AttributeSet _attributes;
         TypeManager* _tm;
         unsigned _refs;
         std::string _name;
@@ -642,53 +685,63 @@ inline void Type::registerConstructor( TypeManager& tm, T& type, void (T::*proxy
 
 
 template <typename T, typename... As, typename... Ts>
-void Type::registerMethod(const char* name, Pt::Any (*proxy)(T&, As&...),
-                          Pt::Reflex::Type& rtype, Ts&... ts)
+MethodInfo* Type::registerMethod(const char* name, Pt::Any (*proxy)(T&, As&...),
+                                 Pt::Reflex::Type& rtype, Ts&... ts)
 {
     GenericMethod<T, sizeof...(Ts)>* gm =
         new GenericMethod<T, sizeof...(Ts)>(name, proxy, rtype, ts...);
     this->registerMethod(gm);
+    return gm;
 }
 
 
 template <typename R, typename T, typename... As>
-inline void Type::registerMethod( TypeManager& context, const char* name, R (*proxy)(T&, As...) )
+inline MethodInfo* Type::registerMethod(TypeManager& context, const char* name,
+                                        R (*proxy)(T&, As...))
 {
     MethodProxy<R, T, As...>* mi = new MethodProxy<R, T, As...>(context, name, proxy);
     Type::registerMethod(mi);
+    return mi;
 }
 
 
 template <typename R, typename T, typename... As>
-inline void Type::registerMethod( TypeManager& context, const char* name,
-                                  R (T::*proxy)(As...) )
+inline MethodInfo* Type::registerMethod(TypeManager& context, const char* name,
+                                        R (T::*proxy)(As...))
 {
     Method<R, T, As...>* mi = new Method<R, T, As...>(context, name, proxy);
     Type::registerMethod(mi);
+    return mi;
 }
 
 
 template <typename C, typename T>
-void Type::registerProperty( TypeManager& tm, const char* name,
-                             T (*getter)(C&), void (*setter)(C&, T) )
+PropertyInfo* Type::registerProperty(TypeManager& tm, const char* name,
+                                     T (*getter)(C&), void (*setter)(C&, T))
 {
     PropertyInfo* pi = new ReadWritePropertyProxy<C, T>(tm, name, getter, setter);
     if ( ! Type::registerProperty(pi) )
     {
         delete pi;
+        return nullptr;
     }
+
+    return pi;
 }
 
 
 template <typename C, typename T>
-void Type::registerProperty( TypeManager& tm, const char* name,
-                             T (C::*getter)() const, void (C::*setter)(T) )
+PropertyInfo* Type::registerProperty(TypeManager& tm, const char* name,
+                                     T (C::*getter)() const, void (C::*setter)(T))
 {
     PropertyInfo* pi = new Property<C, T>(tm, name, getter, setter);
     if ( ! Type::registerProperty(pi) )
     {
         delete pi;
+        return nullptr;
     }
+
+    return pi;
 }
 
 }

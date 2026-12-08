@@ -29,6 +29,7 @@
 #define PT_REFLEX_FUNCTIONINFO_H
 
 #include <Pt/Reflex/Api.h>
+#include <Pt/Reflex/AttributeSet.h>
 #include <Pt/Reflex/Argument.h>
 #include <vector>
 #include <cstddef>
@@ -56,6 +57,16 @@ class FunctionInfo
 
         const char* name() const
         { return _name.c_str(); }
+
+        /** @brief Returns this declaration's editable attributes.
+        */
+        AttributeSet& attributes()
+        { return _attributes; }
+
+        /** @brief Returns this declaration's attributes.
+        */
+        const AttributeSet& attributes() const
+        { return _attributes; }
 
         std::size_t psize() const
         { return _nargs; }
@@ -110,6 +121,7 @@ class FunctionInfo
         FunctionInfo& operator=(const FunctionInfo&);
 
     private:
+        AttributeSet _attributes;
         TypeManager* _tm;
         unsigned _refs;
         std::string _name;

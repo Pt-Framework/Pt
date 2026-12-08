@@ -29,6 +29,7 @@
 #define PT_REFLEX_PROPERTYINFO_H
 
 #include <Pt/Reflex/Api.h>
+#include <Pt/Reflex/AttributeSet.h>
 
 namespace Pt {
 
@@ -47,6 +48,18 @@ class PropertyInfo
         virtual Type& type() = 0;
 
         virtual const char* name() const = 0;
+
+        /** @brief Returns this declaration's editable attributes.
+
+            Inherited properties may share this descriptor with their base type.
+        */
+        AttributeSet& attributes()
+        { return _attributes; }
+
+        /** @brief Returns this declaration's attributes.
+        */
+        const AttributeSet& attributes() const
+        { return _attributes; }
 
         virtual Any get(void* instance) = 0;
 
@@ -76,6 +89,7 @@ class PropertyInfo
         {}
 
     private:
+        AttributeSet _attributes;
         unsigned _refs;
 };
 
@@ -84,4 +98,3 @@ class PropertyInfo
 }
 
 #endif
-
