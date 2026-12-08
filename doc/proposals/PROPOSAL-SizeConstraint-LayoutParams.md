@@ -1,29 +1,29 @@
 # Proposal: Umstellung Pt-Forms auf SizeConstraint und LayoutParams
 
-Status: Entwurf  
-Scope: nur Measure/Layout-Vertrag in Pt-Forms  
+Status: Entwurf
+Scope: nur Measure/Layout-Vertrag in Pt-Forms
 Nicht in diesem Schritt: `setAutoSize`, `applyDock`, Alignment, Grid-`*`
 
 ## Ziel
 
-`SizePolicy` und den Merge „strengere Parent-Policy überschreibt das Kind“ ersetzen durch das Android/WPF-Modell:
+`SizePolicy` und den Merge "strengere Parent-Policy ueberschreibt das Kind" ersetzen durch das Android/WPF-Modell:
 
 - Parent reicht einen **Slot-Constraint** (`SizeConstraint`).
-- Kind hat **eigene** Längen (`LayoutParams`: `Exact` / `Auto` / `Fill`) plus gespeicherte Größe.
+- Kind hat **eigene** Laengen (`LayoutParams`: `Exact` / `Auto` / `Fill`) plus gespeicherte Groesse.
 - Default bleibt designer-tauglich: `Exact` + aktuelle `size()` (nicht intrinsisch 0).
 
-Wildcat kann später `AutoSize` und `DockPosition` auf `Length` abbilden. Pt kennt diese Flags in dieser Stufe nicht.
+Wildcat kann spaeter `AutoSize` und `DockPosition` auf `Length` abbilden. Pt kennt diese Flags in dieser Stufe nicht.
 
 ## Warum
 
 Heutiges `Control::measure(const SizePolicy&)`:
 
-- merged Parent- und Kind-Policy (`horizontal() > …` oder Parent `Fixed`);
+- merged Parent- und Kind-Policy (`horizontal() > ï¿½` oder Parent `Fixed`);
 - Default-`onMeasure` liefert `(0, 0)`;
-- `Fixed` des Parents überschreibt Kind-`Fixed` (Designer-Größe geht verloren);
+- `Fixed` des Parents ueberschreibt Kind-`Fixed` (Designer-Groesse geht verloren);
 - `maximumSize()` wird in `measure` nicht angewendet.
 
-Das ist weder WYSIWYG-fähig noch kompatibel mit Match/Wrap/Exact.
+Das ist weder WYSIWYG-faehig noch kompatibel mit Match/Wrap/Exact.
 
 ## Neue Typen
 
@@ -84,22 +84,22 @@ class LayoutParams
 } }
 ```
 
-`SizeConstraint` beschreibt nur das Angebot des Parents.  
+`SizeConstraint` beschreibt nur das Angebot des Parents.
 `LayoutParams` beschreibt nur den Wunsch des Kindes. Kein Merge zweier Policy-Enums.
 
-### Auflösung einer Achse
+### Aufloesung einer Achse
 
-| Kind `Length` | Parent `Mode` | gemessene Länge |
+| Kind `Length` | Parent `Mode` | gemessene Laenge |
 |---|---|---|
 | `Exact` | * | `LayoutParams.size` (Min/Max) |
 | `Auto` | `Unspecified` | intrinsisch (`onMeasure`) |
 | `Auto` | `AtMost` / `Exactly` | intrinsisch, gedeckelt auf Slot |
 | `Fill` | `Unspecified` | intrinsisch |
-| `Fill` | `AtMost` / `Exactly` | Slotgröße |
+| `Fill` | `AtMost` / `Exactly` | Slotgroesse |
 
-Danach: `max(minSize)`, `min(maxSize)` wenn Max gesetzt, Pixel-Align über `scaling()`.
+Danach: `max(minSize)`, `min(maxSize)` wenn Max gesetzt, Pixel-Align ï¿½ber `scaling()`.
 
-## Änderungen an `Control`
+## ï¿½nderungen an `Control`
 
 Dateien: `include/Pt/Forms/Control.h`, `src/Pt-Forms/Control.cpp`
 
@@ -115,12 +115,12 @@ Dateien: `include/Pt/Forms/Control.h`, `src/Pt-Forms/Control.cpp`
 
 ### Semantik
 
-- `setLayoutParams`: Align der Größe, Member setzen, `relayout()`.
-- `onRequestResize` / `setSize`: `_layoutParams.setSize(alignedSize)`. Die `Length`-Modes bleiben unverändert.
+- `setLayoutParams`: Align der Grï¿½ï¿½e, Member setzen, `relayout()`.
+- `onRequestResize` / `setSize`: `_layoutParams.setSize(alignedSize)`. Die `Length`-Modes bleiben unverï¿½ndert.
 - `onRescale`: `_layoutParams.setSize(scaling.align(...))` statt `_sizePolicy.setSize`.
-- `relayout`: unverändert `_isMeasureInvalid` / `_isLayoutInvalid`.
-- Default-`onLayout`: unverändert leer (Geometrie nur durch Layouts/`resize`).
-- Default-`onMeasure`: `return _layoutParams.size();` — **nicht** `(0, 0)`.
+- `relayout`: unverï¿½ndert `_isMeasureInvalid` / `_isLayoutInvalid`.
+- Default-`onLayout`: unverï¿½ndert leer (Geometrie nur durch Layouts/`resize`).
+- Default-`onMeasure`: `return _layoutParams.size();` ï¿½ **nicht** `(0, 0)`.
 
 ### `measure` (Kern, kein Policy-Merge)
 
@@ -128,25 +128,25 @@ Dateien: `include/Pt/Forms/Control.h`, `src/Pt-Forms/Control.cpp`
 2. Intrinsik nur berechnen, wenn mindestens eine Achse nicht `Exact` ist **oder** Kinder existieren; sonst `intrinsic = layoutParams.size()`.
 3. Sonst `intrinsic = onMeasure(c)`.
 4. Pro Achse `resolveAxis(...)`.
-5. `_preferredSize` setzen, Measure-Flag löschen, Layout invalidieren.
+5. `_preferredSize` setzen, Measure-Flag lï¿½schen, Layout invalidieren.
 
-`Exactly` des Parents ändert **nicht** ein Kind mit `Length::Exact`. Fill ist ausschließlich `Length::Fill` am Kind.
+`Exactly` des Parents ï¿½ndert **nicht** ein Kind mit `Length::Exact`. Fill ist ausschlieï¿½lich `Length::Fill` am Kind.
 
-`minimumSize()` / `maximumSize()` in `resolveAxis` anwenden (`onSetSizeLimits` löst bereits `relayout` aus).
+`minimumSize()` / `maximumSize()` in `resolveAxis` anwenden (`onSetSizeLimits` lï¿½st bereits `relayout` aus).
 
 ## Form / Top-Level
 
 Datei: Form (bzw. wo das Content-Control gemessen wird)
 
 - Content: `measure(SizeConstraint::exactly(clientSize()))`.
-- `resize` auf Slot-Größe nur, wenn das Content-Control auf der Achse `Fill` ist; sonst `preferredSize` und optionale spätere Alignment-Stufe.
-- Fenster-Wrap-Content: später `SizeConstraint::unspecified()` — nicht in dieser Stufe zwingend.
+- `resize` auf Slot-Grï¿½ï¿½e nur, wenn das Content-Control auf der Achse `Fill` ist; sonst `preferredSize` und optionale spï¿½tere Alignment-Stufe.
+- Fenster-Wrap-Content: spï¿½ter `SizeConstraint::unspecified()` ï¿½ nicht in dieser Stufe zwingend.
 
-## Layout-Klassen (Flow, Dock, Grid, Stack, …)
+## Layout-Klassen (Flow, Dock, Grid, Stack, ï¿½)
 
 Alle `child->measure(SizePolicy(...))` umstellen.
 
-Hilfsregel für den Slot `slot`:
+Hilfsregel fï¿½r den Slot `slot`:
 
 - Achse Kind `Fill` ? Parent-Mode `Exactly` mit `slot` auf dieser Achse.
 - sonst ? `AtMost` mit `slot`.
@@ -159,17 +159,17 @@ Nicht: Kind pauschal mit `exactly(parentSize)` messen.
 
 Jedes Override `onMeasure(const SizePolicy&)` ? `onMeasure(const SizeConstraint&)`.
 
-Vertrag: nur **intrinsische** Größe. Klemmen und Exact/Fill macht `Control::measure`.
+Vertrag: nur **intrinsische** Grï¿½ï¿½e. Klemmen und Exact/Fill macht `Control::measure`.
 
-- Text (Label o. ä.): bei `horizontal() != Unspecified` Breite als Wrap-Maximum nutzen.
-- Blätter ohne Override: Base (`layoutParams.size()`).
+- Text (Label o. ï¿½.): bei `horizontal() != Unspecified` Breite als Wrap-Maximum nutzen.
+- Blï¿½tter ohne Override: Base (`layoutParams.size()`).
 
 Compiler bricht alle alten Signaturen.
 
 ## `SizePolicy` entsorgen
 
 - Header und alle Includes entfernen, sobald die Call-Sites umgestellt sind.
-- Keine Kompatibilitätsschicht in dieser Stufe (vermeidet zwei Modelle).
+- Keine Kompatibilitï¿½tsschicht in dieser Stufe (vermeidet zwei Modelle).
 - Externe Nutzer (Wildcat, Demos, Tests) parallel umstellen.
 
 ## Nicht in dieser Stufe
@@ -180,33 +180,33 @@ Compiler bricht alle alten Signaturen.
 - Star-Grid / Gewicht
 - DesignMode-Sonderpfad
 
-Diese Features setzen `Length` von außen; Pt bleibt das Constraint-Backend.
+Diese Features setzen `Length` von auï¿½en; Pt bleibt das Constraint-Backend.
 
 ## Cache / Events
 
-Unverändert lassen:
+Unverï¿½ndert lassen:
 
 - `relayout()` ? Parent `onRelayoutRequest`
 - `LayoutEvent`-Pipeline, Child-Recursion
-- Padding/Margin-Align bei Rescale (Größe der Params analog SizePolicy)
+- Padding/Margin-Align bei Rescale (Grï¿½ï¿½e der Params analog SizePolicy)
 
 Nur `_lastPolicy` durch `_lastConstraint` ersetzen (Vergleich inkl. Mode + Size).
 
 ## Migrationsreihenfolge
 
 1. Header `SizeConstraint` / `LayoutParams` anlegen, in `Control.h` einbinden.
-2. `Control`-Member und `measure`/`onMeasure` umstellen, Default-`onMeasure` = Params-Größe.
+2. `Control`-Member und `measure`/`onMeasure` umstellen, Default-`onMeasure` = Params-Grï¿½ï¿½e.
 3. `setSize` / Rescale an `LayoutParams.size` koppeln.
 4. Form-Content-Measure auf `SizeConstraint::exactly(clientSize())`.
 5. Layouts auf Slot-`AtMost`/`Exactly` je Kind-`Length`.
 6. Widget-`onMeasure`-Signaturen.
-7. `SizePolicy` löschen, Build von Pt-Forms + Nutzer grün.
+7. `SizePolicy` lï¿½schen, Build von Pt-Forms + Nutzer grï¿½n.
 
 ## Akzeptanzkriterien
 
-- Control mit Default-Params und `size() = (80, 24)` misst 80×24, auch in einem größeren Parent mit `exactly(parent)`.
-- Kind `Length::Fill` auf beiden Achsen füllt den Parent-Slot.
-- Kind `Length::Auto` + `AtMost(100, ?)` darf kleiner als 100 sein, nicht größer (Wrap).
-- Parent-`Exactly` ändert kein `Exact`-Kind.
-- `onMeasure` ohne Override liefert nicht mehr `(0, 0)`, sondern die gesetzte Größe.
+- Control mit Default-Params und `size() = (80, 24)` misst 80ï¿½24, auch in einem grï¿½ï¿½eren Parent mit `exactly(parent)`.
+- Kind `Length::Fill` auf beiden Achsen fï¿½llt den Parent-Slot.
+- Kind `Length::Auto` + `AtMost(100, ?)` darf kleiner als 100 sein, nicht grï¿½ï¿½er (Wrap).
+- Parent-`Exactly` ï¿½ndert kein `Exact`-Kind.
+- `onMeasure` ohne Override liefert nicht mehr `(0, 0)`, sondern die gesetzte Grï¿½ï¿½e.
 - Keine `SizePolicy`-Symbole mehr in Pt-Forms.
