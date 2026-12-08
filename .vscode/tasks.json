@@ -26,6 +26,11 @@
                 { "label": "Release", "value": "release" }
             ],
             "default": "debug"
+        },
+        {
+            "id": "activeConfig",
+            "type": "command",
+            "command": "cpptools.activeConfigName"
         }
     ],
     "tasks": [
