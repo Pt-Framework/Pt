@@ -1620,6 +1620,13 @@ class AcceptResponder : public DeclineResponder
                 setReady(true);
                 return;
             }
+            else if(mode == "redirect")
+            {
+                reply.setStatus(301, "Moved Permanently");
+                reply.header().set("Location", "/redirected");
+                setReady(true);
+                return;
+            }
 
             reply.header().set("Sec-WebSocket-Accept", accept.c_str());
             setReady(true);
@@ -2606,6 +2613,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             registerMethod("HandshakeExtensionsRequested", *this, &WebSocketTest::HandshakeExtensionsRequested);
             registerMethod("HandshakeExtensionsEchoed", *this, &WebSocketTest::HandshakeExtensionsEchoed);
             registerMethod("HandshakeReply", *this, &WebSocketTest::HandshakeReply);
+            registerMethod("HandshakeRedirect", *this, &WebSocketTest::HandshakeRedirect);
             registerMethod("HandshakeReplyUnfinished", *this, &WebSocketTest::HandshakeReplyUnfinished);
             registerMethod("EndAfterClosed", *this, &WebSocketTest::EndAfterClosed);
             registerMethod("PingAfterShutdown", *this, &WebSocketTest::PingAfterShutdown);
@@ -5472,6 +5480,30 @@ class WebSocketTest : public Pt::Unit::TestSuite
             PT_UNIT_ASSERT_EQUALS(socket.reply().statusCode(), 503u);
             PT_UNIT_ASSERT(socket.reply().header().isSet("Retry-After", "120"));
             PT_UNIT_ASSERT(socket.reply().header().isSet("Set-Cookie", "retry=1"));
+        }
+
+        void HandshakeRedirect()
+        {
+            Pt::Net::Endpoint ep("127.0.0.1", 8334);
+            Pt::Http::Server server(*_loop, ep);
+            AcceptService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
+            Pt::Http::WebSocketServlet sockets(service);
+            Pt::Http::MapUrl mapUrl("/ws", service);
+            server.addServlet(mapUrl);
+
+            Pt::Http::Client http(*_loop, ep);
+            Pt::Http::WebSocket socket(http);
+            socket.header().set("X-Test-Reply", "redirect");
+            HandshakeObserver observer(*_loop);
+            socket.connected() += Pt::slot(observer, &HandshakeObserver::onConnected);
+            socket.beginConnect("/ws");
+            _loop->run();
+
+            PT_UNIT_ASSERT_EQUALS(observer.count(), static_cast<std::size_t>(1));
+            PT_UNIT_ASSERT_THROW(socket.endConnect(), Pt::Http::HttpError);
+            PT_UNIT_ASSERT_THROW(socket.endConnect(), Pt::Http::HttpError);
+            PT_UNIT_ASSERT_EQUALS(socket.reply().statusCode(), 301u);
+            PT_UNIT_ASSERT(socket.reply().header().isSet("Location", "/redirected"));
         }
 
         void onConnectedReply(Pt::Http::WebSocket& socket)

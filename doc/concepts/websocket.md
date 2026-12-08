@@ -431,16 +431,22 @@ On the client, headers set before `beginConnect()` are kept.
 and `Sec-WebSocket-Accept` equal to the digest of the key this socket
 sent. The client offers no extension, so an extension field in the
 reply, even an empty one, is a failed handshake. A missing or
-different Accept is a failed handshake. No stream is opened. A
-rejection is an `HttpError` that does not carry the reply. `reply()`
-refers to the reply of the client, like `header()` does for the
-request, so the status and fields such as `Retry-After` or
-`Set-Cookie` are read there. It belongs to the client and is not
-copied. It is the reply of this handshake once `connected()` reports a
-finished receive. If the handshake failed earlier, it is the last
-finished reply of that client, or status 200 with an empty header if
-there was none. Another request on the same client replaces it. The
-key and the masking key come from an unpredictable source.
+different Accept is a failed handshake. No stream is opened. The key
+and the masking key come from an unpredictable source.
+
+Any reply with a status other than 101, including a 3xx redirect,
+rejects the handshake. `endConnect()` rethrows the stored `HttpError`;
+repeated calls report the same error. Rejection neither clears the
+reply nor closes the client. `WebSocket::reply()` and `Client::reply()`
+retain the status and headers, including `Location`, until the next
+request finishes sending. The reply belongs to the client and is not
+copied into the socket or the exception. If a timeout or connection
+loss prevents a complete reply, the default reply has status 200 and
+no headers; this is not a server response. Distinguish rejection
+(`HttpError`) from transport failure (`IOError`, including timeout)
+by the exception type, not the default status. Neither `WebSocket`
+nor `Client` follows redirects: the caller inspects `reply()` and
+explicitly connects again.
 
 On the server, a method other than `GET` is 405 with `Allow: GET`,
 and a version below HTTP/1.1 is 400. A request that names neither

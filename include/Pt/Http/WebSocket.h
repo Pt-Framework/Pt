@@ -123,9 +123,12 @@ class WebSocketChannel;
     the header fields such as Retry-After or Set-Cookie. Read it from
     the %connected() slot, before or after %endConnect(). It belongs
     to the client and is not copied. It is the reply of this
-    handshake once %connected() reports a finished receive. If the
-    handshake failed earlier, it is the last finished reply of this
-    client, or status 200 with an empty header if there was none.
+    handshake once %connected() reports a finished receive. The
+    client's reply is reset to status 200 with an empty header when
+    the handshake request finishes sending. A subsequent timeout or
+    connection loss before a reply arrives leaves these defaults.
+    Only a failure while sending can leave an earlier client reply
+    visible.
     Another request on the same client replaces it.
     %addProtocol() offers one Sec-WebSocket-Protocol name before
     %beginConnect(). Several calls offer several names, in order.
@@ -255,10 +258,14 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
             socket. It is the reply of this handshake once
             %connected() reports a finished receive; read the status
             and header fields there, also after %endConnect() threw.
-            If the handshake failed before a reply was finished, it is
-            the last finished reply of the client, or status 200 with
-            an empty header if there was none. Another request on the
-            same client replaces it.
+            The client's reply is reset to status 200 with an empty
+            header when the handshake request finishes sending. A
+            failure before a reply arrives leaves these defaults;
+            only a failure while sending can leave an earlier client
+            reply visible. After a rejected
+            handshake, status and headers remain readable until the
+            next request on the same client finishes sending.
+            Redirects are not followed.
         */
         const Reply& reply() const;
 
@@ -320,13 +327,16 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
             upgrade, no Sec-WebSocket-Extensions, and the
             Sec-WebSocket-Accept value for the key sent by this
             socket. A rejected response does not open a WebSocket
-            stream. The reason is in %reply().
+            stream. Its status and headers remain in %reply() until
+            the next request finishes sending. Redirects are not
+            followed.
 
             Rethrows the original asynchronous handshake error. The
             error remains available until the next %beginConnect().
 
             @throw %std::logic_error if the handshake is still pending.
-            @throw %HttpError if the reply, Accept or protocol was rejected.
+            @throw %HttpError if the status is not 101, including 3xx,
+            or if the Accept or protocol was rejected.
             @throw %IOError if sending or receiving failed.
         */
         void endConnect();

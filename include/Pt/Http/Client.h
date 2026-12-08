@@ -72,6 +72,8 @@ namespace Http {
     parameters and header fields before the send starts, and write the
     body with %request().body(). The default method is GET. The reply
     is %reply() after a receive step has made it available.
+    The client does not follow 3xx redirects; these replies are returned
+    to the caller.
 
     Asynchronous receive is %beginReceive() and %endReceive().
     %replyReceived() is emitted when a step has completed. The slot
