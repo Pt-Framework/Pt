@@ -148,6 +148,8 @@ if errorlevel 1 (
     rd /s /q "%INCOMING%"
     exit /b 1
 )
+
+echo Downloading "!ARCHIVE_URL!"...
 curl.exe -L -f -o "%ARCHIVE%" !INIT_HEADERS! "!ARCHIVE_URL!"
 if errorlevel 1 (
     echo Could not download "!ARCHIVE_URL!".

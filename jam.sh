@@ -239,6 +239,7 @@ install_snapshot()
 
     ARCHIVE="$INCOMING/jam.tar.gz"
     URL="$JAM_DIST_ROOT/jam-$JAM_PIN/jam.tar.gz"
+    echo "Downloading \"$URL\"..."
     if ! download_archive "$URL" "$ARCHIVE" "$@"; then
         echo "Could not download \"$URL\"." >&2
         rm -rf "$INCOMING"
