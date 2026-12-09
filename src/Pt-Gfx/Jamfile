@@ -41,9 +41,9 @@ SubDirHdrs $(PT_TOP)/src/Pt-Gfx/freetype ;
 SubDirC++Flags [ FDefines PT_GFX_API_EXPORT ] ;
 SubDirObjects $(PT_OUTPUT_OBJECT) Pt-Gfx ;
 
-local packages = [ Package-Dependencies png jpeg freetype ] ;
-SubDirHdrs [ Package-Includes $(packages) ] ;
-SubDirC++Flags [ Package-Defines $(packages) ] ;
+local deps = [ Package-Dependencies png jpeg freetype ] ;
+SubDirHdrs [ Package-Includes $(deps) ] ;
+SubDirC++Flags [ Package-Defines $(deps) ] ;
 
 PT_GFX_IMPL_SUBDIR = [ FDirName $(PT_TOP) src Pt-Gfx $(PT_GFX_IMPL:L) ] ;
 PT_GFX_IMPL_SOURCES += [ GLOB $(PT_GFX_IMPL_SUBDIR) : *.cpp  ] ;
@@ -99,13 +99,13 @@ if $(WITH_BLEND2D_BUILTIN)
     LinkFlags Pt-Gfx : $(BLEND2D_LINKFLAGS) ;
 }
 
-if [ Package-Target $(packages) ]
+if [ Package-Target $(deps) ]
 {
-    LinkLibraries Pt-Gfx : [ Package-Target $(packages) ] ;
+    LinkLibraries Pt-Gfx : [ Package-Target $(deps) ] ;
 }
 
-LinkLibs Pt-Gfx : [ Package-LinkLibs $(packages) ] ;
-LinkFlags Pt-Gfx : [ FLibPath [ Package-LibDir $(packages) ] ]
-                   [ Package-LinkFlags $(packages) ] ;
+LinkLibs Pt-Gfx : [ Package-LinkLibs $(deps) ] ;
+LinkFlags Pt-Gfx : [ FLibPath [ Package-LibDir $(deps) ] ]
+                   [ Package-LinkFlags $(deps) ] ;
 
 SubInclude PT_TOP src Pt-Gfx tests ;
