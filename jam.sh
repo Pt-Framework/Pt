@@ -2,10 +2,15 @@
 set -e
 
 JAM_PIN=4.0.0
+ROOT=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+
+if [ -z "${JAM_DIST_ROOT:-}" ] && [ -f "$ROOT/.jam-dist-root" ]; then
+    JAM_DIST_ROOT=$(cat "$ROOT/.jam-dist-root")
+fi
+
 JAM_DIST_ROOT_DEFAULT=https://github.com/Pt-Framework/Pt/releases/download
 JAM_DIST_ROOT=${JAM_DIST_ROOT:-"$JAM_DIST_ROOT_DEFAULT"}
 
-ROOT=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 JAM_ROOT=${JAM_ROOT:-"$ROOT/jam"}
 INCOMING="$JAM_ROOT.incoming"
 OUTGOING="$JAM_ROOT.outgoing"

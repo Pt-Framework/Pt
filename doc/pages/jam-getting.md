@@ -31,9 +31,15 @@ When @c JAM_ROOT is unset, it defaults to @c jam below the directory
 that contains the entry script. An external @c JAM_ROOT is any directory
 the user sets. The scripts embed a snapshot pin and a default
 @c JAM_DIST_ROOT of
-@c https://github.com/Pt-Framework/Pt/releases/download. Setting
-@c JAM_DIST_ROOT selects a mirror that serves the same
+@c https://github.com/Pt-Framework/Pt/releases/download. Setting the
+@c JAM_DIST_ROOT environment variable selects a mirror that serves the same
 @c jam-<version>/jam.tar.gz layout.
+
+When @c JAM_DIST_ROOT is unset or empty, the scripts read @c .jam-dist-root
+from the directory that contains the entry script. This file must contain
+only the download base URL, encoded as UTF-8 without a BOM or line ending.
+A non-empty environment variable takes precedence over the file. If the
+file is missing or empty, the scripts use the built-in default URL.
 
 The scripts select a host ID and start the host binary under
 @c JAM_ROOT/bin, in the subdirectory named by that host ID,

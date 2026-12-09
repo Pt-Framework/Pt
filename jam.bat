@@ -2,9 +2,15 @@
 setlocal EnableDelayedExpansion
 
 set "JAM_PIN=4.0.0"
+set "ROOT=%~dp0"
+
+if not defined JAM_DIST_ROOT (
+    if exist "%ROOT%.jam-dist-root" (
+        set /p "JAM_DIST_ROOT="<"%ROOT%.jam-dist-root"
+    )
+)
 if not defined JAM_DIST_ROOT set "JAM_DIST_ROOT=https://github.com/Pt-Framework/Pt/releases/download"
 
-set "ROOT=%~dp0"
 if not defined JAM_ROOT set "JAM_ROOT=%ROOT%jam"
 
 set "INCOMING=%JAM_ROOT%.incoming"
@@ -134,7 +140,7 @@ if errorlevel 1 (
 )
 
 set "ARCHIVE=%INCOMING%\jam.tar.gz"
-set "ARCHIVE_URL=%JAM_DIST_ROOT%/jam-%JAM_PIN%/jam.tar.gz"
+set "ARCHIVE_URL=!JAM_DIST_ROOT!/jam-%JAM_PIN%/jam.tar.gz"
 
 where curl.exe >nul 2>&1
 if errorlevel 1 (
@@ -142,9 +148,9 @@ if errorlevel 1 (
     rd /s /q "%INCOMING%"
     exit /b 1
 )
-curl.exe -L -f -o "%ARCHIVE%" !INIT_HEADERS! "%ARCHIVE_URL%"
+curl.exe -L -f -o "%ARCHIVE%" !INIT_HEADERS! "!ARCHIVE_URL!"
 if errorlevel 1 (
-    echo Could not download "%ARCHIVE_URL%".
+    echo Could not download "!ARCHIVE_URL!".
     rd /s /q "%INCOMING%"
     exit /b 1
 )
