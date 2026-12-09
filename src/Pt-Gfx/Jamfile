@@ -41,35 +41,9 @@ SubDirHdrs $(PT_TOP)/src/Pt-Gfx/freetype ;
 SubDirC++Flags [ FDefines PT_GFX_API_EXPORT ] ;
 SubDirObjects $(PT_OUTPUT_OBJECT) Pt-Gfx ;
 
-if [ Package-Includes png ]
-{
-    SubDirHdrs [ Package-Includes png ] ;
-}
-
-if [ Package-Defines png ]
-{
-    SubDirC++Flags [ Package-Defines png ] ;
-}
-
-if [ Package-Includes jpeg ]
-{
-    SubDirHdrs [ Package-Includes jpeg ] ;
-}
-
-if [ Package-Defines jpeg ]
-{
-    SubDirC++Flags [ Package-Defines jpeg ] ;
-}
-
-if [ Package-Includes freetype ]
-{
-    SubDirHdrs [ Package-Includes freetype ] ;
-}
-
-if [ Package-Defines freetype ]
-{
-    SubDirC++Flags [ Package-Defines freetype ] ;
-}
+local packages = [ Package-Dependencies png jpeg freetype ] ;
+SubDirHdrs [ Package-Includes $(packages) ] ;
+SubDirC++Flags [ Package-Defines $(packages) ] ;
 
 PT_GFX_IMPL_SUBDIR = [ FDirName $(PT_TOP) src Pt-Gfx $(PT_GFX_IMPL:L) ] ;
 PT_GFX_IMPL_SOURCES += [ GLOB $(PT_GFX_IMPL_SUBDIR) : *.cpp  ] ;
@@ -125,31 +99,13 @@ if $(WITH_BLEND2D_BUILTIN)
     LinkFlags Pt-Gfx : $(BLEND2D_LINKFLAGS) ;
 }
 
-if [ Package-Target png ]
+if [ Package-Target $(packages) ]
 {
-    LinkLibraries Pt-Gfx : [ Package-Target png ] ;
+    LinkLibraries Pt-Gfx : [ Package-Target $(packages) ] ;
 }
 
-LinkLibs Pt-Gfx : [ Package-LinkLibs png ] ;
-LinkFlags Pt-Gfx : [ FLibPath [ Package-LibDir png ] ]
-                   [ Package-LinkFlags png ] ;
-
-if [ Package-Target jpeg ]
-{
-    LinkLibraries Pt-Gfx : [ Package-Target jpeg ] ;
-}
-
-LinkLibs Pt-Gfx : [ Package-LinkLibs jpeg ] ;
-LinkFlags Pt-Gfx : [ FLibPath [ Package-LibDir jpeg ] ]
-                   [ Package-LinkFlags jpeg ] ;
-
-if [ Package-Target freetype ]
-{
-    LinkLibraries Pt-Gfx : [ Package-Target freetype ] ;
-}
-
-LinkLibs Pt-Gfx : [ Package-LinkLibs freetype ] ;
-LinkFlags Pt-Gfx : [ FLibPath [ Package-LibDir freetype ] ]
-                   [ Package-LinkFlags freetype ] ;
+LinkLibs Pt-Gfx : [ Package-LinkLibs $(packages) ] ;
+LinkFlags Pt-Gfx : [ FLibPath [ Package-LibDir $(packages) ] ]
+                   [ Package-LinkFlags $(packages) ] ;
 
 SubInclude PT_TOP src Pt-Gfx tests ;

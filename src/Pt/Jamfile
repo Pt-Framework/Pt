@@ -3,14 +3,16 @@ SubDirHdrs $(PT_TOP)/include ;
 SubDirC++Flags [ FDefines PT_API_EXPORT ] [ FDefines $(PT_ATOMICS_DEFINES) ] ;
 SubDirObjects $(PT_OUTPUT_OBJECT) Pt ;
 
-if [ Package-Includes zlib ]
+local packages = [ Package-Dependencies zlib ] ;
+
+if [ Package-Includes $(packages) ]
 {
-    SubDirHdrs [ Package-Includes zlib ] ;
+    SubDirHdrs [ Package-Includes $(packages) ] ;
 }
 
-if [ Package-Defines zlib ]
+if [ Package-Defines $(packages) ]
 {
-    SubDirC++Flags [ Package-Defines zlib ] ;
+    SubDirC++Flags [ Package-Defines $(packages) ] ;
 }
 
 SharedLibrary Pt : Atomicity.cpp
@@ -49,13 +51,13 @@ SharedLibrary Pt : Atomicity.cpp
 MakeLocate Pt : $(PT_OUTPUT_TARGET) ;
 MakeInstall Pt : $(PT_INSTALL_LIBDIR) ;
 
-if [ Package-Target zlib ]
+if [ Package-Target $(packages) ]
 {
-    LinkLibraries Pt : [ Package-Target zlib ] ;
+    LinkLibraries Pt : [ Package-Target $(packages) ] ;
 }
 
-LinkLibs Pt : [ Package-LinkLibs zlib ] ;
-LinkFlags Pt : [ FLibPath [ Package-LibDir zlib ] ]
-               [ Package-LinkFlags zlib ] ;
+LinkLibs Pt : [ Package-LinkLibs $(packages) ] ;
+LinkFlags Pt : [ FLibPath [ Package-LibDir $(packages) ] ]
+               [ Package-LinkFlags $(packages) ] ;
 
 SubInclude PT_TOP src Pt tests ;

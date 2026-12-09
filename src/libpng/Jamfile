@@ -1,7 +1,8 @@
 SubDir png.TOP ;
 
-SubDirHdrs [ Package-Includes png ] ;
-SubDirCcFlags [ Package-Defines png ] ;
+local packages = [ Package-Dependencies png ] ;
+SubDirHdrs [ Package-Includes $(packages) ] ;
+SubDirCcFlags [ Package-Defines $(packages) ] ;
 SubDirCcFlags [ FDefines _CRT_SECURE_NO_WARNINGS ] ;
 SubDirCcFlags [ FDefines PNG_ARM_NEON_OPT=0 ] ;
 

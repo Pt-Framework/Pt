@@ -79,16 +79,17 @@ Optional fields (ignored by Jam, available for other tools):
 - `prebuilt.<pkg>.SHA256` — checksum of key artifacts
 - any other `prebuilt.<pkg>.*` key
 
-Each package entry is the complete public usage of that package for
-the linkage of this bundle: `LIBS`, `SYSLIBS`, `FRAMEWORKS`, `DEFINES`
-and `LINKFLAGS`. The author copies public flags of dependencies onto
-the consumed entry when a consumer of that entry needs them. A shared
-bundle lists the public libraries. A static bundle lists the full
-closure in link order.
+Each package entry contains its own usage: `LIBS`, `SYSLIBS`, `FRAMEWORKS`,
+`DEFINES`, paths and `LINKFLAGS`. Dependencies are separate package names
+in `DEPENDS`, not copied libraries or flags. Both shared and static entries
+follow this contract. OpenSSL's `ssl` and `crypto` remain two libraries of
+one package, not two package dependencies.
 
-`DEPENDS` is the dependency graph of the bundle. `Prebuilt-Enable` walks
-it only for include paths and library search directories. There is no
-linkage field and no walk for `LINKLIBS`, `DEFINES` or `LINKFLAGS`.
+`Prebuilt-Enable` makes the requested package and its bundle dependencies'
+own metadata available, preserving already selected providers and explicit
+hints. It maps `prebuilt.<pkg>.DEPENDS` to `pkg.DEPENDS`. Consumers call
+`Package-Dependencies` once to obtain a unique, consumer-before-dependency
+package list, then query its usage. The common getters do not expand it again.
 
 Deployment uses the same graph. A consumer calls `Prebuilt-Depends` to
 obtain the closure, then passes it to `Prebuilt-Runtime-Bin` and
@@ -160,24 +161,24 @@ the package, empty otherwise. On success it fills only still-empty common
 flag variables (already set values, including `-s` overrides, are left
 unchanged):
 
-- `pkg.INCLUDES` from the include paths (default `<pkg>/include` plus
-  any `prebuilt.<pkg>.INCLUDES`, walking `DEPENDS`)
-- `pkg.DEFINES` from `prebuilt.<pkg>.DEFINES` (via `FDefines`).
-  `DEPENDS` is not walked.
+- `pkg.INCLUDES` from its own paths (default `<pkg>/include` plus
+  any `prebuilt.<pkg>.INCLUDES`)
+- `pkg.DEFINES` from `prebuilt.<pkg>.DEFINES` (via `FDefines`)
 - `pkg.LINKLIBS` from `prebuilt.<pkg>.LIBS`, `SYSLIBS` and
-  `FRAMEWORKS` (via `FLinkLibs`). `DEPENDS` is not walked. The entry
-  is the complete public link line for this bundle.
-- `pkg.LIBDIR` from the library paths (default `<pkg>/lib` plus any
-  `prebuilt.<pkg>.LIBDIR`, walking `DEPENDS`)
-- `pkg.LINKFLAGS` from `prebuilt.<pkg>.LINKFLAGS`. `DEPENDS` is not
-  walked.
+  `FRAMEWORKS` (via `FLinkLibs`)
+- `pkg.LIBDIR` from its own paths (default `<pkg>/lib` plus any
+  `prebuilt.<pkg>.LIBDIR`)
+- `pkg.LINKFLAGS` from `prebuilt.<pkg>.LINKFLAGS`
+- `pkg.DEPENDS` from `prebuilt.<pkg>.DEPENDS`
 - leaves `pkg.TARGET` empty
 
 `Prebuilt-Enable` prints nothing. Filling hints is not a find. The
 following `*-Configure` decides the find.
 
 The fill is done through the `Package-Set*` accessors, but only when
-the corresponding variable is still empty. The existing `Prebuilt-*`
-primitive rules stay. They walk `prebuilt.<pkg>.DEPENDS` for include
-paths and library search directories. They read the bundle bound by
-`Prebuilt-Import`.
+the corresponding variable is still empty. This fill also runs for bundle
+dependencies without their own Pt-specific Configure rule. Own usage is not
+overwritten for selected builtin or successfully configured packages.
+`Prebuilt-Includes` and `Prebuilt-LibDir` read only the named packages;
+`Prebuilt-Depends` remains the separate bundle walk used by deployment.
+All primitives read the bundle bound by `Prebuilt-Import`.

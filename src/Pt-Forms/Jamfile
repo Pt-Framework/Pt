@@ -6,6 +6,12 @@ SubDirHdrs $(PT_TOP)/src/Pt-Forms/generic ;
 SubDirC++Flags [ FDefines PT_FORMS_API_EXPORT ] ;
 SubDirObjects $(PT_OUTPUT_OBJECT) Pt-Forms ;
 
+local freetype_packages ;
+if $(WITH_FORMS_NANOVG) || $(PT_FORMS_RENDERER) = nanovg
+{
+    freetype_packages = [ Package-Dependencies freetype ] ;
+}
+
 if $(PT_FORMS_C++FLAGS)
 {
     SubDirC++Flags $(PT_FORMS_C++FLAGS) ;
@@ -54,15 +60,15 @@ if $(WITH_FORMS_NANOVG)
     PT_FORMS_IMPL_SOURCES += [ GLOB $(NANOVG_DIR) : *.c ] ;
     PT_FORMS_IMPL_SOURCES += [ GLOB $(NANOVG_DIR) : *.cpp ] ;
 
-    if [ Package-Includes freetype ]
+    if [ Package-Includes $(freetype_packages) ]
     {
-        SubDirHdrs [ Package-Includes freetype ] ;
+        SubDirHdrs [ Package-Includes $(freetype_packages) ] ;
     }
 
-    if [ Package-Defines freetype ]
+    if [ Package-Defines $(freetype_packages) ]
     {
-        SubDirCcFlags [ Package-Defines freetype ] ;
-        SubDirC++Flags [ Package-Defines freetype ] ;
+        SubDirCcFlags [ Package-Defines $(freetype_packages) ] ;
+        SubDirC++Flags [ Package-Defines $(freetype_packages) ] ;
     }
 
     SubDirHdrs [ FDirName $(PT_TOP) src Pt-Gfx freetype ] ;
@@ -179,14 +185,14 @@ MakeInstall Pt-Forms : $(PT_INSTALL_LIBDIR) ;
 
 if $(PT_FORMS_RENDERER) = nanovg
 {
-    if [ Package-Target freetype ]
+    if [ Package-Target $(freetype_packages) ]
     {
-        LinkLibraries Pt-Forms : [ Package-Target freetype ] ;
+        LinkLibraries Pt-Forms : [ Package-Target $(freetype_packages) ] ;
     }
 
-    LinkLibs Pt-Forms : [ Package-LinkLibs freetype ] ;
-    LinkFlags Pt-Forms : [ FLibPath [ Package-LibDir freetype ] ]
-                         [ Package-LinkFlags freetype ] ;
+    LinkLibs Pt-Forms : [ Package-LinkLibs $(freetype_packages) ] ;
+    LinkFlags Pt-Forms : [ FLibPath [ Package-LibDir $(freetype_packages) ] ]
+                         [ Package-LinkFlags $(freetype_packages) ] ;
 }
 
 SubInclude PT_TOP src Pt-Forms demo ;

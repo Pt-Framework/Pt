@@ -13,17 +13,19 @@ A package name `pkg` exposes these variables:
 - `pkg.LIBDIR`
 - `pkg.LINKFLAGS`
 - `pkg.TARGET`
+- `pkg.DEPENDS`
 
-The six variables are the complete public usage of the package, the
-same result a consumer would get from pkgconf. Consumers read only
-these variables. Package-specific `*-Configure` rules stay ignorant of
+The six usage variables describe the package itself. `DEPENDS` lists
+direct package dependencies by package name, not by library target.
+Consumers expand a package list once with `Package-Dependencies`, then
+query its usage. Package-specific `*-Configure` rules stay ignorant of
 whether the values came from a user, a prebuilt bundle, a source tree,
 or a system probe.
 
 Prebuilt and system packages fill the flag variables and leave
 `TARGET` empty. A source package fills `TARGET` with its Jam library
-target and usually `INCLUDES`. When it depends on other packages it
-copies their public usage onto its own variables.
+target and usually `INCLUDES`. Dependencies are referenced through
+`DEPENDS`; their flags and targets are never copied into this package.
 
 A non-empty `pkg.TARGET` means the package is builtin (source-built).
 Prebuilt and system leave `TARGET` empty.
@@ -50,24 +52,26 @@ includes or defines.
 A consumer applies the variables with the ordinary Jam rules:
 
 ```
-if [ Package-Includes pkg ]
+local packages = [ Package-Dependencies png jpeg freetype ] ;
+
+if [ Package-Includes $(packages) ]
 {
-    SubDirHdrs [ Package-Includes pkg ] ;
+    SubDirHdrs [ Package-Includes $(packages) ] ;
 }
 
-if [ Package-Defines pkg ]
+if [ Package-Defines $(packages) ]
 {
-    SubDirCcFlags [ Package-Defines pkg ] ;
+    SubDirCcFlags [ Package-Defines $(packages) ] ;
 }
 
-if [ Package-Target pkg ]
+if [ Package-Target $(packages) ]
 {
-    LinkLibraries tgt : [ Package-Target pkg ] ;
+    LinkLibraries tgt : [ Package-Target $(packages) ] ;
 }
 
-LinkLibs  tgt : [ Package-LinkLibs pkg ] ;
-LinkFlags tgt : [ FLibPath [ Package-LibDir pkg ] ]
-                [ Package-LinkFlags pkg ] ;
+LinkLibs  tgt : [ Package-LinkLibs $(packages) ] ;
+LinkFlags tgt : [ FLibPath [ Package-LibDir $(packages) ] ]
+                [ Package-LinkFlags $(packages) ] ;
 ```
 
 C targets use `SubDirCcFlags`. C++ targets use `SubDirC++Flags`.
@@ -80,24 +84,46 @@ The former five-tuple names (`ZLIB_*`, `PNG_*`, `JPEG_*`, `FREETYPE_*`,
 names by hand:
 
 ```
-Package-Includes pkg
-Package-Defines pkg
-Package-LinkLibs pkg
-Package-LibDir pkg
-Package-LinkFlags pkg
-Package-Target pkg
+Package-Depends packages *
+Package-Dependencies packages *
+Package-Includes packages *
+Package-Defines packages *
+Package-LinkLibs packages *
+Package-LibDir packages *
+Package-LinkFlags packages *
+Package-Target packages *
 
 Package-SetIncludes pkg : values *
 Package-SetDefines pkg : values *
 Package-SetLinkLibs pkg : values *
 Package-SetLibDir pkg : values *
 Package-SetLinkFlags pkg : values *
-Package-SetTarget pkg : value
+Package-SetTarget pkg : values *
+Package-SetDepends pkg : packages *
 ```
 
-Getters return the current list (empty if unset). Setters replace the
-list. Direct assignment to the dotted variables remains valid; the
-accessors are the preferred form.
+`Package-Depends` reads only the named packages' direct `DEPENDS` declarations.
+It does not include the input packages, traverse the graph, validate package
+names, or remove repeated dependency values from different declarations.
+Configure rules can use it to inspect hints without resolving dependencies.
+
+`Package-Dependencies` returns the inputs and all transitive dependencies,
+each package once, with every consumer before its dependencies. Discovery
+order breaks ties. Unknown package names and cycles are errors. An empty
+input returns an empty list. A package is known when it has usage,
+dependencies, or a found flag; `Package-Configure` also supports packages
+with no usage requirements. The rule does not choose providers or versions.
+
+Usage getters concatenate only the named packages' own values in list order.
+They ignore repeated package names, do not traverse dependencies, and do not
+deduplicate or reorder raw linker tokens. Setters replace the list. Direct
+assignment to the dotted variables remains valid. One provider is selected
+per package and configuration; aliases of the same library are not inferred.
+An opaque, already flattened pkg-config result remains ordered external
+usage and must not also declare the dependencies already embedded in it.
+
+This interface does not merge `LinkLibraries`, `LinkLibs` and `LinkFlags`.
+Their toolset-specific output order still determines the final link line.
 
 `package.jam` also provides:
 
@@ -107,22 +133,23 @@ Package-Configure pkg
 ```
 
 `Package-Status` is the detail primitive. It prints whether the package
-was found, then the six variables via `EchoOption`, including empty
+was found, then its own usage and `DEPENDS` via `EchoOption`, including empty
 lists. The found line is `yes` after `Package-Configure`, otherwise
 `no`, and shows `pkg.FOUND` in its bracket like every other line. The
 configure run calls it after each package chain.
 
-`Package-Configure` persists the six names via `Configure` and sets
-`pkg.FOUND` to `yes`. It does not persist `pkg.FOUND`. `pkg.FOUND` is
-configure reporting. It is not one of the six usage variables, and
-setting it does not select the package.
+`Package-Configure` persists the own usage and `DEPENDS` of the complete
+package graph, without flattening them, and sets and persists this package's
+`FOUND` as `yes`. Dependencies need not have their own Pt-specific probe,
+for example bzip2 and Brotli from a FreeType bundle. The found flag is not
+one of the usage variables, and setting it does not select the provider.
 
 ## Modules {#modules}
 
 Three modules own the mechanism:
 
 - `package.jam` defines the common variable interface, its accessors,
-  `Package-Status` and `Package-Configure`. It knows nothing about
+    `Package-Dependencies`, `Package-Status` and `Package-Configure`. It knows nothing about
   prebuilt bundles, source package roots, configure options, or
   resolution order.
 - `prebuilt.jam` maps a prebuilt bundle onto the common variables.
@@ -177,6 +204,17 @@ A library `*-Configure` rule takes the package name. It reads the current flag
 values from the accessors as hints. It does not know whether they came
 from a prebuilt bundle, a user override, or an empty system probe.
 
+Declared `DEPENDS` also count as hints. pkg-config is queried only when
+the five own flag variables and `DEPENDS` are all empty. With any hints,
+the rule uses direct compiler/linker probes. The pkg-config path consumes
+only pkg-config's own output, without adding manual dependency requirements.
+
+Before that choice, the rule reads only its own usage and `Package-Depends`.
+It expands the dependency graph only in the direct probe path. pkg-config
+output and guessed include directories are local candidates, adopted only
+after a successful probe. Rejected pkg-config candidates cannot affect
+direct fallback probes, and failed candidates never change stored properties.
+
 It probes with `CheckBuildC++`. `FIncludes` of `INCLUDES` and `FLibPath`
 of `LIBDIR` appear only on the probe line, together with `LINKLIBS` and
 `LINKFLAGS`. On success it writes the five flag variables unmerged
@@ -190,7 +228,7 @@ detect a source package by a non-empty target. `WITH_BUILTIN_xxx` holds
 the inline option during configure. It is not persisted and it is not
 how a consumer detects a builtin package.
 
-`Package-Configure` is the persist primitive for the six names.
+`Package-Configure` persists each package's own usage and `DEPENDS`.
 `*-Configure` and `Builtin-Configure` call it on success. That call
 also sets `pkg.FOUND` to `yes`. An unfound package does not call it,
 so `pkg.FOUND` stays empty and no values are persisted for later build

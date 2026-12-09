@@ -4,8 +4,9 @@ JAMBASE_PACKAGE_JAM_INCLUDED = true ;
 # package.jam
 #
 # Common variable interface for source and prebuilt packages. A package
-# name pkg exposes six dotted variables: pkg.INCLUDES, pkg.DEFINES,
-# pkg.LINKLIBS, pkg.LIBDIR, pkg.LINKFLAGS and pkg.TARGET. This module
+# name pkg exposes its own pkg.INCLUDES, pkg.DEFINES, pkg.LINKLIBS,
+# pkg.LIBDIR, pkg.LINKFLAGS and pkg.TARGET, plus direct pkg.DEPENDS.
+# Package-Dependencies expands package names before list queries. This module
 # knows nothing about prebuilt bundles, source package roots, configure
 # options, or resolution order.
 #
@@ -33,72 +34,95 @@ rule Package-Avail ( pkg )
     return $($(name)) ;
 }
 
-# Package-Includes <pkg>
-#
-# Returns pkg.INCLUDES, the raw include directories of the package.
-# Empty if unset.
-#
-rule Package-Includes ( pkg )
+# internal
+rule Package-Property ( packages * : field )
 {
-    local name = $(pkg).INCLUDES ;
-    return $($(name)) ;
+    local result ;
+    local seen ;
+
+    for local pkg in $(packages)
+    {
+        if ! $(pkg) in $(seen)
+        {
+            local name = $(pkg).$(field) ;
+            result += $($(name)) ;
+            seen += $(pkg) ;
+        }
+    }
+
+    return $(result) ;
 }
 
-# Package-Defines <pkg>
+# Package-Includes <packages>
 #
-# Returns pkg.DEFINES, the formatted compiler flags of the package
+# Returns the named packages' own raw include directories, in list order.
+#
+rule Package-Includes ( packages * )
+{
+    return [ Package-Property $(packages) : INCLUDES ] ;
+}
+
+# Package-Defines <packages>
+#
+# Returns the named packages' own formatted compiler flags
 # (the result of FDefines). Empty if unset.
 #
-rule Package-Defines ( pkg )
+rule Package-Defines ( packages * )
 {
-    local name = $(pkg).DEFINES ;
-    return $($(name)) ;
+    return [ Package-Property $(packages) : DEFINES ] ;
 }
 
-# Package-LinkLibs <pkg>
+# Package-LinkLibs <packages>
 #
-# Returns pkg.LINKLIBS, the link-library flags of the package. Empty
-# if unset.
+# Returns the named packages' own link-library flags without token deduplication.
 #
-rule Package-LinkLibs ( pkg )
+rule Package-LinkLibs ( packages * )
 {
-    local name = $(pkg).LINKLIBS ;
-    return $($(name)) ;
+    return [ Package-Property $(packages) : LINKLIBS ] ;
 }
 
-# Package-LibDir <pkg>
+# Package-LibDir <packages>
 #
-# Returns pkg.LIBDIR, the raw library search directories of the
-# package. Empty if unset. The caller applies FLibPath when passing
+# Returns the named packages' own raw library search directories.
+# The caller applies FLibPath when passing
 # the result to LinkFlags.
 #
-rule Package-LibDir ( pkg )
+rule Package-LibDir ( packages * )
 {
-    local name = $(pkg).LIBDIR ;
-    return $($(name)) ;
+    return [ Package-Property $(packages) : LIBDIR ] ;
 }
 
-# Package-LinkFlags <pkg>
+# Package-LinkFlags <packages>
 #
-# Returns pkg.LINKFLAGS, the extra linker flags of the package. Empty
-# if unset.
+# Returns the named packages' own extra linker flags without reordering tokens.
 #
-rule Package-LinkFlags ( pkg )
+rule Package-LinkFlags ( packages * )
 {
-    local name = $(pkg).LINKFLAGS ;
-    return $($(name)) ;
+    return [ Package-Property $(packages) : LINKFLAGS ] ;
 }
 
-# Package-Target <pkg>
+# Package-Target <packages>
 #
-# Returns pkg.TARGET, the Jam target name of a source-built library.
-# Empty if the package is prebuilt or system. A non-empty value is
-# how consumers detect a builtin package.
+# Returns the named packages' own source-built library targets.
+# A single-package query detects whether that package is builtin.
 #
-rule Package-Target ( pkg )
+rule Package-Target ( packages * )
 {
-    local name = $(pkg).TARGET ;
-    return $($(name)) ;
+    return [ Package-Property $(packages) : TARGET ] ;
+}
+
+# Returns only the named packages' direct dependency declarations.
+rule Package-Depends ( packages * )
+{
+    return [ Package-Property $(packages) : DEPENDS ] ;
+}
+
+
+# Replaces the package's direct dependencies with package names, not targets.
+rule Package-SetDepends ( pkg : packages * )
+{
+    local name = $(pkg).DEPENDS ;
+    $(name) = $(packages) ;
 }
 
 # Package-SetIncludes <pkg> : <values>
@@ -154,20 +178,83 @@ rule Package-SetLinkFlags ( pkg : values * )
     $(name) = $(values) ;
 }
 
-# Package-SetTarget <pkg> : <value>
+# Package-SetTarget <pkg> : <values>
 #
-# Replaces pkg.TARGET with value. value is the Jam target name of a
-# source-built library. Only a builtin package Jamconfigure sets this.
+# Replaces pkg.TARGET with the package's own source-built library targets.
 #
-rule Package-SetTarget ( pkg : value )
+rule Package-SetTarget ( pkg : values * )
 {
     local name = $(pkg).TARGET ;
-    $(name) = $(value) ;
+    $(name) = $(values) ;
+}
+
+# Returns all named packages and their transitive DEPENDS once, with consumers
+# before dependencies. Discovery order breaks ties. Unknown names and cycles exit.
+rule Package-Dependencies ( packages * )
+{
+    local remaining ;
+    local pending = $(packages) ;
+
+    while $(pending)
+    {
+        local pkg = $(pending[1]) ;
+        pending = $(pending[2-]) ;
+
+        if ! $(pkg) in $(remaining)
+        {
+            local known ;
+
+            for local field in INCLUDES DEFINES LINKLIBS LIBDIR LINKFLAGS
+                               TARGET DEPENDS FOUND
+            {
+                known += [ Package-Property $(pkg) : $(field) ] ;
+            }
+
+            if ! $(known)
+            {
+                Exit "Error: unknown package:" $(pkg) ;
+            }
+
+            remaining += $(pkg) ;
+            pending += [ Package-Depends $(pkg) ] ;
+        }
+    }
+
+    local result ;
+
+    while $(remaining)
+    {
+        local required = [ Package-Depends $(remaining) ] ;
+        local free ;
+        local rest ;
+
+        for local pkg in $(remaining)
+        {
+            if ! $(free) && ! $(pkg) in $(required)
+            {
+                free = $(pkg) ;
+            }
+            else
+            {
+                rest += $(pkg) ;
+            }
+        }
+
+        if ! $(free)
+        {
+            Exit "Error: cyclic package dependencies:" $(remaining) ;
+        }
+
+        result += $(free) ;
+        remaining = $(rest) ;
+    }
+
+    return $(result) ;
 }
 
 # Package-Status <pkg>
 #
-# Prints whether the package was found, then the six common variables
+# Prints whether the package was found, then its own usage and dependencies
 # via EchoOption, including empty lists. The found line reports
 # pkg.FOUND, with no as the display fallback if unset. Operates only
 # on the common names plus the found flag. Does not decide whether
@@ -184,26 +271,30 @@ rule Package-Status ( pkg : name ? )
     EchoOption $(pkg).LIBDIR    : "$(desc) library dir" ;
     EchoOption $(pkg).LINKFLAGS : "$(desc) link flags" ;
     EchoOption $(pkg).TARGET    : "$(desc) target" ;
+    EchoOption $(pkg).DEPENDS   : "$(desc) dependencies" ;
 }
 
 # Package-Configure <pkg>
 #
-# Persists the six common variables via Configure, including empty
-# lists, and sets and persists pkg.FOUND as yes. Setting pkg.FOUND
-# does not select the package. Operates only on the common names plus
-# the found flag. Does not probe and does not decide success. The
-# caller invokes this only when the package was found.
+# Persists the package graph's own usage and dependencies, including empty
+# lists, and sets and persists this package's FOUND as yes. Does not select
+# providers or probe. The caller invokes this only when the package was found.
 #
 rule Package-Configure ( pkg )
 {
-    Configure $(pkg).INCLUDES ;
-    Configure $(pkg).DEFINES ;
-    Configure $(pkg).LINKLIBS ;
-    Configure $(pkg).LIBDIR ;
-    Configure $(pkg).LINKFLAGS ;
-    Configure $(pkg).TARGET ;
-
     $(pkg).FOUND = yes ;
+
+    for local package in [ Package-Dependencies $(pkg) ]
+    {
+        Configure $(package).INCLUDES ;
+        Configure $(package).DEFINES ;
+        Configure $(package).LINKLIBS ;
+        Configure $(package).LIBDIR ;
+        Configure $(package).LINKFLAGS ;
+        Configure $(package).TARGET ;
+        Configure $(package).DEPENDS ;
+    }
+
     Configure $(pkg).FOUND ;
 }
 

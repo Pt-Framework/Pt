@@ -16,36 +16,35 @@ rule MbedTls-Probe ( includes * : defines * : linklibs * : libdir * : linkflags 
 
 rule MbedTls-ConfigureLink ( includes * : defines * : linklibs * : libdir * : linkflags * )
 {
-    local used ;
-    local candidate ;
+    local result ;
 
-    if ! $(used) && $(linklibs)
+    if ! $(result) && $(linklibs)
     {
         if [ MbedTls-Probe $(includes) : $(defines) : $(linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(linklibs) ;
+            result = $(linklibs) ;
         }
     }
 
-    if ! $(used)
+    if ! $(result)
     {
-        candidate = [ FLinkLibs mbedtls mbedx509 mbedcrypto ] ;
-        if [ MbedTls-Probe $(includes) : $(defines) : $(candidate) : $(libdir) : $(linkflags) ]
+        local _linklibs = [ FLinkLibs mbedtls mbedx509 mbedcrypto ] ;
+        if [ MbedTls-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(candidate) ;
+            result = $(_linklibs) ;
         }
     }
 
-    if ! $(used)
+    if ! $(result)
     {
-        candidate = [ FLinkLibs mbedcrypto ] ;
-        if [ MbedTls-Probe $(includes) : $(defines) : $(candidate) : $(libdir) : $(linkflags) ]
+        local _linklibs = [ FLinkLibs mbedcrypto ] ;
+        if [ MbedTls-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(candidate) ;
+            result = $(_linklibs) ;
         }
     }
 
-    return $(used) ;
+    return $(result) ;
 }
 
 # MbedTls-Configure pkg
@@ -68,19 +67,27 @@ rule MbedTls-Configure ( pkg )
     local libdir    = [ Package-LibDir $(pkg) ] ;
     local linkflags = [ Package-LinkFlags $(pkg) ] ;
 
-    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines) && ! $(linkflags)
+    local depends = [ Package-Depends $(pkg) ] ;
+
+    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines)
+       && ! $(linkflags) && ! $(depends)
     {
         Load pkgconfig.jam ;
 
         if [ PkgConfig-Exists mbedtls ]
         {
-            includes  = [ PkgConfig-Includes mbedtls ] ;
-            defines   = [ PkgConfig-CFlags mbedtls ] ;
-            linklibs  = [ PkgConfig-LinkLibs mbedtls ] ;
-            linkflags = [ PkgConfig-LinkFlags mbedtls ] ;
+            local _includes = [ PkgConfig-Includes mbedtls ] ;
+            local _defines = [ PkgConfig-CFlags mbedtls ] ;
+            local _linklibs = [ PkgConfig-LinkLibs mbedtls ] ;
+            local _linkflags = [ PkgConfig-LinkFlags mbedtls ] ;
 
-            if [ MbedTls-Probe $(includes) : $(defines) : $(linklibs) : : $(linkflags) ]
+            if [ MbedTls-Probe $(_includes) : $(_defines)
+                              : $(_linklibs) : : $(_linkflags) ]
             {
+                includes = $(_includes) ;
+                defines = $(_defines) ;
+                linklibs = $(_linklibs) ;
+                linkflags = $(_linkflags) ;
                 result = $(pkg) ;
             }
         }
@@ -88,13 +95,22 @@ rule MbedTls-Configure ( pkg )
 
     if ! $(result)
     {
-        if [ MbedTls-Probe $(includes) : $(defines) ]
+        local dependencies = [ Package-Dependencies $(depends) ] ;
+        local _includes = $(includes) [ Package-Includes $(dependencies) ] ;
+        local _defines = $(defines) [ Package-Defines $(dependencies) ] ;
+        local _linkflags = $(linkflags) ;
+        _linkflags += [ Package-LinkLibs $(dependencies) ] ;
+        _linkflags += [ FLibPath [ Package-LibDir $(dependencies) ] ] ;
+        _linkflags += [ Package-LinkFlags $(dependencies) ] ;
+
+        if [ MbedTls-Probe $(_includes) : $(_defines) ]
         {
-            local used = [ MbedTls-ConfigureLink $(includes) : $(defines)
-                                               : $(linklibs) : $(libdir) : $(linkflags) ] ;
-            if $(used)
+            local _linklibs = [ MbedTls-ConfigureLink $(_includes) : $(_defines)
+                                                    : $(linklibs) : $(libdir)
+                                                    : $(_linkflags) ] ;
+            if $(_linklibs)
             {
-                linklibs = $(used) ;
+                linklibs = $(_linklibs) ;
                 result = $(pkg) ;
             }
         }

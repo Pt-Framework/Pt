@@ -15,56 +15,56 @@ rule ZLib-Probe ( includes * : defines * : linklibs * : libdir * : linkflags * )
 
 rule ZLib-ConfigureLink ( includes * : defines * : linklibs * : libdir * : linkflags * )
 {
-    local used ;
+    local result ;
 
     local is_debug ;
     if $(WITH_DEBUG) && ! $(WITH_OPTIM) { is_debug = true ; }
 
-    if ! $(used) && $(linklibs)
+    if ! $(result) && $(linklibs)
     {
         if [ ZLib-Probe $(includes) : $(defines) : $(linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(linklibs) ;
+            result = $(linklibs) ;
         }
     }
 
-    if ! $(used) && $(is_debug)
+    if ! $(result) && $(is_debug)
     {
-        local candidate = [ FLinkLibs zlibd ] ;
-        if [ ZLib-Probe $(includes) : $(defines) : $(candidate) : $(libdir) : $(linkflags) ]
+        local _linklibs = [ FLinkLibs zlibd ] ;
+        if [ ZLib-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(candidate) ;
+            result = $(_linklibs) ;
         }
     }
 
-    if ! $(used)
+    if ! $(result)
     {
-        local candidate = [ FLinkLibs zlib ] ;
-        if [ ZLib-Probe $(includes) : $(defines) : $(candidate) : $(libdir) : $(linkflags) ]
+        local _linklibs = [ FLinkLibs zlib ] ;
+        if [ ZLib-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(candidate) ;
+            result = $(_linklibs) ;
         }
     }
 
-    if ! $(used)
+    if ! $(result)
     {
-        local candidate = [ FLinkLibs zlib1 ] ;
-        if [ ZLib-Probe $(includes) : $(defines) : $(candidate) : $(libdir) : $(linkflags) ]
+        local _linklibs = [ FLinkLibs zlib1 ] ;
+        if [ ZLib-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(candidate) ;
+            result = $(_linklibs) ;
         }
     }
 
-    if ! $(used)
+    if ! $(result)
     {
-        local candidate = [ FLinkLibs z ] ;
-        if [ ZLib-Probe $(includes) : $(defines) : $(candidate) : $(libdir) : $(linkflags) ]
+        local _linklibs = [ FLinkLibs z ] ;
+        if [ ZLib-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(candidate) ;
+            result = $(_linklibs) ;
         }
     }
 
-    return $(used) ;
+    return $(result) ;
 }
 
 # ZLib-Configure pkg
@@ -87,19 +87,27 @@ rule ZLib-Configure ( pkg )
     local libdir    = [ Package-LibDir $(pkg) ] ;
     local linkflags = [ Package-LinkFlags $(pkg) ] ;
 
-    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines) && ! $(linkflags)
+    local depends = [ Package-Depends $(pkg) ] ;
+
+    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines) &&
+       ! $(linkflags) && ! $(depends)
     {
         Load pkgconfig.jam ;
 
         if [ PkgConfig-Exists zlib ]
         {
-            includes  = [ PkgConfig-Includes zlib ] ;
-            defines   = [ PkgConfig-CFlags zlib ] ;
-            linklibs  = [ PkgConfig-LinkLibs zlib ] ;
-            linkflags = [ PkgConfig-LinkFlags zlib ] ;
+            local _includes = [ PkgConfig-Includes zlib ] ;
+            local _defines = [ PkgConfig-CFlags zlib ] ;
+            local _linklibs = [ PkgConfig-LinkLibs zlib ] ;
+            local _linkflags = [ PkgConfig-LinkFlags zlib ] ;
 
-            if [ ZLib-Probe $(includes) : $(defines) : $(linklibs) : : $(linkflags) ]
+            if [ ZLib-Probe $(_includes) : $(_defines)
+                           : $(_linklibs) : : $(_linkflags) ]
             {
+                includes = $(_includes) ;
+                defines = $(_defines) ;
+                linklibs = $(_linklibs) ;
+                linkflags = $(_linkflags) ;
                 result = $(pkg) ;
             }
         }
@@ -107,13 +115,22 @@ rule ZLib-Configure ( pkg )
 
     if ! $(result)
     {
-        if [ ZLib-Probe $(includes) : $(defines) ]
+        local dependencies = [ Package-Dependencies $(depends) ] ;
+        local _includes = $(includes) [ Package-Includes $(dependencies) ] ;
+        local _defines = $(defines) [ Package-Defines $(dependencies) ] ;
+        local _linkflags = $(linkflags) ;
+        _linkflags += [ Package-LinkLibs $(dependencies) ] ;
+        _linkflags += [ FLibPath [ Package-LibDir $(dependencies) ] ] ;
+        _linkflags += [ Package-LinkFlags $(dependencies) ] ;
+
+        if [ ZLib-Probe $(_includes) : $(_defines) ]
         {
-            local used = [ ZLib-ConfigureLink $(includes) : $(defines)
-                                            : $(linklibs) : $(libdir) : $(linkflags) ] ;
-            if $(used)
+            local _linklibs = [ ZLib-ConfigureLink $(_includes) : $(_defines)
+                                                 : $(linklibs) : $(libdir)
+                                                 : $(_linkflags) ] ;
+            if $(_linklibs)
             {
-                linklibs = $(used) ;
+                linklibs = $(_linklibs) ;
                 result = $(pkg) ;
             }
         }

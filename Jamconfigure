@@ -870,7 +870,8 @@ else if $(PT_FORMS_IMPL:L) = "x11"
 
         if $(X11_INCLUDES) && $(X11_LIBS) && $(XEXT_LIBS) && $(XFT_INCLUDES) && $(XFT_LIBS)
         {
-            PT_FORMS_INCLUDES = [ Package-Includes freetype ] $(X11_INCLUDES) $(XFT_INCLUDES) ;
+            PT_FORMS_INCLUDES = [ Package-Includes [ Package-Dependencies freetype ] ]
+                               $(X11_INCLUDES) $(XFT_INCLUDES) ;
             PT_FORMS_LINKLIBS += $(X11_LIBS) $(XEXT_LIBS) $(XFT_LIBS) ;
             WITH_FORMS = yes ;
         }
@@ -973,7 +974,7 @@ else if $(PT_FORMS_IMPL:L) = "wayland"
             PT_FORMS_LINKLIBS += $(EGL_LIBS) $(GLESV2_LIBS) $(WAYLAND_EGL_LIBS)
                                 [ Posix-Math-LinkLibs ] ;
             PT_FORMS_LINKFLAGS += [ Posix-Math-LinkFlags ] ;
-            PT_FORMS_INCLUDES += [ Package-Includes freetype ] ;
+            PT_FORMS_INCLUDES += [ Package-Includes [ Package-Dependencies freetype ] ] ;
             PT_FORMS_C++FLAGS += [ FDefines PT_FORMS_WAYLAND_NANOVG ] ;
         }
         else

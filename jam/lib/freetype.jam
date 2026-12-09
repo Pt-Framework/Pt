@@ -17,39 +17,38 @@ rule Freetype-Probe ( includes * : defines * : linklibs * : libdir * : linkflags
 
 rule Freetype-ConfigureLink ( includes * : defines * : linklibs * : libdir * : linkflags * )
 {
-    local used ;
-    local candidate ;
+    local result ;
 
     local is_debug ;
     if $(WITH_DEBUG) && ! $(WITH_OPTIM) { is_debug = true ; }
 
-    if ! $(used) && $(linklibs)
+    if ! $(result) && $(linklibs)
     {
         if [ Freetype-Probe $(includes) : $(defines) : $(linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(linklibs) ;
+            result = $(linklibs) ;
         }
     }
 
-    if ! $(used) && $(is_debug)
+    if ! $(result) && $(is_debug)
     {
-        candidate = [ FLinkLibs freetyped ] ;
-        if [ Freetype-Probe $(includes) : $(defines) : $(candidate) : $(libdir) : $(linkflags) ]
+        local _linklibs = [ FLinkLibs freetyped ] ;
+        if [ Freetype-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(candidate) ;
+            result = $(_linklibs) ;
         }
     }
 
-    if ! $(used)
+    if ! $(result)
     {
-        candidate = [ FLinkLibs freetype ] ;
-        if [ Freetype-Probe $(includes) : $(defines) : $(candidate) : $(libdir) : $(linkflags) ]
+        local _linklibs = [ FLinkLibs freetype ] ;
+        if [ Freetype-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(candidate) ;
+            result = $(_linklibs) ;
         }
     }
 
-    return $(used) ;
+    return $(result) ;
 }
 
 # Freetype-Configure pkg
@@ -66,26 +65,33 @@ rule Freetype-ConfigureLink ( includes * : defines * : linklibs * : libdir * : l
 rule Freetype-Configure ( pkg )
 {
     local result ;
-    local hdr ;
     local includes  = [ Package-Includes $(pkg) ] ;
     local defines   = [ Package-Defines $(pkg) ] ;
     local linklibs  = [ Package-LinkLibs $(pkg) ] ;
     local libdir    = [ Package-LibDir $(pkg) ] ;
     local linkflags = [ Package-LinkFlags $(pkg) ] ;
 
-    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines) && ! $(linkflags)
+    local depends = [ Package-Depends $(pkg) ] ;
+
+    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines) &&
+       ! $(linkflags) && ! $(depends)
     {
         Load pkgconfig.jam ;
 
         if [ PkgConfig-Exists freetype2 ]
         {
-            includes  = [ PkgConfig-Includes freetype2 ] ;
-            defines   = [ PkgConfig-CFlags freetype2 ] ;
-            linklibs  = [ PkgConfig-LinkLibs freetype2 ] ;
-            linkflags = [ PkgConfig-LinkFlags freetype2 ] ;
+            local _includes = [ PkgConfig-Includes freetype2 ] ;
+            local _defines = [ PkgConfig-CFlags freetype2 ] ;
+            local _linklibs = [ PkgConfig-LinkLibs freetype2 ] ;
+            local _linkflags = [ PkgConfig-LinkFlags freetype2 ] ;
 
-            if [ Freetype-Probe $(includes) : $(defines) : $(linklibs) : : $(linkflags) ]
+            if [ Freetype-Probe $(_includes) : $(_defines)
+                               : $(_linklibs) : : $(_linkflags) ]
             {
+                includes = $(_includes) ;
+                defines = $(_defines) ;
+                linklibs = $(_linklibs) ;
+                linkflags = $(_linkflags) ;
                 result = $(pkg) ;
             }
         }
@@ -93,34 +99,40 @@ rule Freetype-Configure ( pkg )
 
     if ! $(result)
     {
-        if [ Freetype-Probe $(includes) : $(defines) ]
+        local dependencies = [ Package-Dependencies $(depends) ] ;
+        local _paths = $(includes) ;
+        local _includes = $(_paths) [ Package-Includes $(dependencies) ] ;
+        local _defines = $(defines) [ Package-Defines $(dependencies) ] ;
+        local _linkflags = $(linkflags) ;
+        _linkflags += [ Package-LinkLibs $(dependencies) ] ;
+        _linkflags += [ FLibPath [ Package-LibDir $(dependencies) ] ] ;
+        _linkflags += [ Package-LinkFlags $(dependencies) ] ;
+
+        local hdr = [ Freetype-Probe $(_includes) : $(_defines) ] ;
+
+        if ! $(hdr) && ! $(includes)
         {
-            hdr = yes ;
+            _paths = /usr/include/freetype2 /usr/include ;
+            _includes = $(_paths) [ Package-Includes $(dependencies) ] ;
+            hdr = [ Freetype-Probe $(_includes) : $(_defines) ] ;
         }
-        else if ! $(includes)
+
+        if ! $(hdr) && ! $(includes)
         {
-            includes = /usr/include/freetype2 /usr/include ;
-            if [ Freetype-Probe $(includes) : $(defines) ]
-            {
-                hdr = yes ;
-            }
-            else
-            {
-                includes = /usr/local/include/freetype2 /usr/local/include ;
-                if [ Freetype-Probe $(includes) : $(defines) ]
-                {
-                    hdr = yes ;
-                }
-            }
+            _paths = /usr/local/include/freetype2 /usr/local/include ;
+            _includes = $(_paths) [ Package-Includes $(dependencies) ] ;
+            hdr = [ Freetype-Probe $(_includes) : $(_defines) ] ;
         }
 
         if $(hdr)
         {
-            local used = [ Freetype-ConfigureLink $(includes) : $(defines)
-                                                : $(linklibs) : $(libdir) : $(linkflags) ] ;
-            if $(used)
+            local _linklibs = [ Freetype-ConfigureLink $(_includes) : $(_defines)
+                                                    : $(linklibs) : $(libdir)
+                                                    : $(_linkflags) ] ;
+            if $(_linklibs)
             {
-                linklibs = $(used) ;
+                includes = $(_paths) ;
+                linklibs = $(_linklibs) ;
                 result = $(pkg) ;
             }
         }

@@ -17,48 +17,47 @@ rule Jpeg-Probe ( includes * : defines * : linklibs * : libdir * : linkflags * )
 
 rule Jpeg-ConfigureLink ( includes * : defines * : linklibs * : libdir * : linkflags * )
 {
-    local used ;
-    local candidate ;
+    local result ;
 
     local is_debug ;
     if $(WITH_DEBUG) && ! $(WITH_OPTIM) { is_debug = true ; }
 
-    if ! $(used) && $(linklibs)
+    if ! $(result) && $(linklibs)
     {
         if [ Jpeg-Probe $(includes) : $(defines) : $(linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(linklibs) ;
+            result = $(linklibs) ;
         }
     }
 
-    if ! $(used) && $(is_debug)
+    if ! $(result) && $(is_debug)
     {
-        candidate = [ FLinkLibs jpegd ] ;
-        if [ Jpeg-Probe $(includes) : $(defines) : $(candidate) : $(libdir) : $(linkflags) ]
+        local _linklibs = [ FLinkLibs jpegd ] ;
+        if [ Jpeg-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(candidate) ;
+            result = $(_linklibs) ;
         }
     }
 
-    if ! $(used)
+    if ! $(result)
     {
-        candidate = [ FLinkLibs jpeg ] ;
-        if [ Jpeg-Probe $(includes) : $(defines) : $(candidate) : $(libdir) : $(linkflags) ]
+        local _linklibs = [ FLinkLibs jpeg ] ;
+        if [ Jpeg-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(candidate) ;
+            result = $(_linklibs) ;
         }
     }
 
-    if ! $(used)
+    if ! $(result)
     {
-        candidate = [ FLinkLibs turbojpeg ] ;
-        if [ Jpeg-Probe $(includes) : $(defines) : $(candidate) : $(libdir) : $(linkflags) ]
+        local _linklibs = [ FLinkLibs turbojpeg ] ;
+        if [ Jpeg-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]
         {
-            used = $(candidate) ;
+            result = $(_linklibs) ;
         }
     }
 
-    return $(used) ;
+    return $(result) ;
 }
 
 # Jpeg-Configure pkg
@@ -81,19 +80,27 @@ rule Jpeg-Configure ( pkg )
     local libdir    = [ Package-LibDir $(pkg) ] ;
     local linkflags = [ Package-LinkFlags $(pkg) ] ;
 
-    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines) && ! $(linkflags)
+    local depends = [ Package-Depends $(pkg) ] ;
+
+    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines)
+       && ! $(linkflags) && ! $(depends)
     {
         Load pkgconfig.jam ;
 
         if [ PkgConfig-Exists libjpeg ]
         {
-            includes  = [ PkgConfig-Includes libjpeg ] ;
-            defines   = [ PkgConfig-CFlags libjpeg ] ;
-            linklibs  = [ PkgConfig-LinkLibs libjpeg ] ;
-            linkflags = [ PkgConfig-LinkFlags libjpeg ] ;
+            local _includes = [ PkgConfig-Includes libjpeg ] ;
+            local _defines = [ PkgConfig-CFlags libjpeg ] ;
+            local _linklibs = [ PkgConfig-LinkLibs libjpeg ] ;
+            local _linkflags = [ PkgConfig-LinkFlags libjpeg ] ;
 
-            if [ Jpeg-Probe $(includes) : $(defines) : $(linklibs) : : $(linkflags) ]
+            if [ Jpeg-Probe $(_includes) : $(_defines)
+                           : $(_linklibs) : : $(_linkflags) ]
             {
+                includes = $(_includes) ;
+                defines = $(_defines) ;
+                linklibs = $(_linklibs) ;
+                linkflags = $(_linkflags) ;
                 result = $(pkg) ;
             }
         }
@@ -101,13 +108,22 @@ rule Jpeg-Configure ( pkg )
 
     if ! $(result)
     {
-        if [ Jpeg-Probe $(includes) : $(defines) ]
+        local dependencies = [ Package-Dependencies $(depends) ] ;
+        local _includes = $(includes) [ Package-Includes $(dependencies) ] ;
+        local _defines = $(defines) [ Package-Defines $(dependencies) ] ;
+        local _linkflags = $(linkflags) ;
+        _linkflags += [ Package-LinkLibs $(dependencies) ] ;
+        _linkflags += [ FLibPath [ Package-LibDir $(dependencies) ] ] ;
+        _linkflags += [ Package-LinkFlags $(dependencies) ] ;
+
+        if [ Jpeg-Probe $(_includes) : $(_defines) ]
         {
-            local used = [ Jpeg-ConfigureLink $(includes) : $(defines)
-                                            : $(linklibs) : $(libdir) : $(linkflags) ] ;
-            if $(used)
+            local _linklibs = [ Jpeg-ConfigureLink $(_includes) : $(_defines)
+                                                 : $(linklibs) : $(libdir)
+                                                 : $(_linkflags) ] ;
+            if $(_linklibs)
             {
-                linklibs = $(used) ;
+                linklibs = $(_linklibs) ;
                 result = $(pkg) ;
             }
         }

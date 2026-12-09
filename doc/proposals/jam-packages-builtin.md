@@ -18,8 +18,8 @@ A builtin package is also a consumer of the package interface. It may
 depend on other packages. Those dependencies are already resolved when
 the builtin is configured. The builtin does not care whether a
 dependency is itself builtin, prebuilt, or system. As a provider it
-publishes complete public usage on the six variables, the same result
-a consumer would get from pkgconf.
+publishes only its own usage on the six variables and names direct
+dependencies in `pkg.DEPENDS`. Consumers expand the graph explicitly.
 
 ## Timing {#timing}
 
@@ -30,9 +30,9 @@ png, jpeg, FreeType, then openssl.
 
 When `Builtin-Configure` includes a package `Jamconfigure`, and later when
 the package `Jamfile` is entered, the six variables of every dependency
-are already final. The `Jamconfigure` reads them through the accessors
-to publish this package. The `Jamfile` reads them through the accessors
-to compile.
+are already final. The `Jamconfigure` references dependency package names
+without copying their usage. The `Jamfile` calls `Package-Dependencies`
+and reads the resulting package list through the usage accessors to compile.
 
 ## Init {#init}
 
@@ -52,8 +52,9 @@ root and returns the package name when the package succeeds, empty
 otherwise.
 
 Presence is a directory check. There is no network access and no
-download. When the root exists the rule sets `pkg.TOP` and includes
-the package's `Jamconfigure`. When `pkg.TARGET` is set it persists
+download. When the root exists the rule clears previous common package
+hints, sets `pkg.TOP`, and includes the package's `Jamconfigure`. When
+`pkg.TARGET` is set it persists
 `pkg.TOP` and the six common variables via `Package-Configure` and
 returns the package name. It does not print. It does not set
 `pkg.TARGET`.
@@ -75,8 +76,9 @@ The source package sets the common variables itself in its own
 `Jamconfigure`, after `Builtin-Configure` has set `pkg.TOP`:
 
 ```
-Package-SetIncludes png : [ Builtin-Top png ] [ Package-Includes zlib ] ;
+Package-SetIncludes png : [ Builtin-Top png ] ;
 Package-SetTarget   png : png ;
+Package-SetDepends  png : zlib ;
 ```
 
 (`z` or `libz`, whichever name the `Library` or `SharedLibrary` rule
@@ -153,37 +155,29 @@ only when `Package-Target` is set. They are not persisted.
 
 ## Dependencies {#dependencies}
 
-The source package `Jamconfigure` publishes complete public usage.
-It sets this package's `INCLUDES` and `TARGET`, then copies each
-dependency onto the flag variables. When a dependency is itself
-builtin, it appends that dependency's `TARGET` so `LinkLibraries`
-receives every Jam library the consumer needs. `Package-SetTarget`
-still sets this package's own name.
+The source package `Jamconfigure` publishes only its own usage and
+direct dependency names. It does not copy dependency flags or append
+dependency targets. `Package-Target png` therefore always returns only
+PNG's target, independent of zlib's provider.
 
-The package `Jamfile` consumes dependencies through the accessors to
-compile. A static `Library` does not link.
+The package `Jamfile` expands its package graph and consumes the resulting
+usage to compile. A static `Library` does not link. Final consumers collect
+all required library targets and external libraries from the expanded list.
 
 Example for png that depends on zlib:
 
 ```
 # src/libpng/Jamconfigure
-Package-SetIncludes png : [ Builtin-Top png ] [ Package-Includes zlib ] ;
-Package-SetDefines  png : [ Package-Defines zlib ] ;
+Package-SetIncludes png : [ Builtin-Top png ] ;
 Package-SetTarget   png : png ;
-Package-SetLinkLibs png : [ Package-LinkLibs zlib ] ;
-Package-SetLibDir   png : [ Package-LibDir zlib ] ;
-Package-SetLinkFlags png : [ Package-LinkFlags zlib ] ;
-
-if [ Package-Target zlib ]
-{
-    png.TARGET += [ Package-Target zlib ] ;
-}
+Package-SetDepends  png : zlib ;
 
 # src/libpng/Jamfile
 SubDir png.TOP ;
 
-SubDirHdrs [ Package-Includes png ] ;
-SubDirCcFlags [ Package-Defines png ] ;
+local packages = [ Package-Dependencies png ] ;
+SubDirHdrs [ Package-Includes $(packages) ] ;
+SubDirCcFlags [ Package-Defines $(packages) ] ;
 
 if [ Builtin-Get png : OUTPUT_OBJECT ]
 {
@@ -201,33 +195,34 @@ if [ Builtin-Get png : OUTPUT_TARGET ]
 The png sources are C, so the Jamfile uses `SubDirCcFlags`. A C++
 consumer uses `SubDirC++Flags`.
 
-The consumer of png applies the png package only:
+The consumer of png expands its package graph once:
 
 ```
-if [ Package-Includes png ]
+local packages = [ Package-Dependencies png ] ;
+
+if [ Package-Includes $(packages) ]
 {
-    SubDirHdrs [ Package-Includes png ] ;
+    SubDirHdrs [ Package-Includes $(packages) ] ;
 }
 
-if [ Package-Defines png ]
+if [ Package-Defines $(packages) ]
 {
-    SubDirC++Flags [ Package-Defines png ] ;
+    SubDirC++Flags [ Package-Defines $(packages) ] ;
 }
 
-if [ Package-Target png ]
+if [ Package-Target $(packages) ]
 {
-    LinkLibraries tgt : [ Package-Target png ] ;
+    LinkLibraries tgt : [ Package-Target $(packages) ] ;
 }
 
-LinkLibs  tgt : [ Package-LinkLibs png ] ;
-LinkFlags tgt : [ FLibPath [ Package-LibDir png ] ]
-                [ Package-LinkFlags png ] ;
+LinkLibs  tgt : [ Package-LinkLibs $(packages) ] ;
+LinkFlags tgt : [ FLibPath [ Package-LibDir $(packages) ] ]
+                [ Package-LinkFlags $(packages) ] ;
 ```
 
-Prebuilt packages have no Jamfile, so `Prebuilt-Enable` walks
-`prebuilt.<pkg>.DEPENDS` for `INCLUDES` and `LIBDIR`. That walk is not
-used for builtin packages. The source package `Jamconfigure` copies
-dependency usage itself.
+Builtin, prebuilt and custom packages use the same explicit expansion.
+For `png jpeg freetype`, shared zlib usage is collected once, after all
+packages that consume it. Raw flags within a package remain unchanged.
 
 ## Selection {#selection}
 

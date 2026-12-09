@@ -241,18 +241,17 @@ Optional fields (ignored by Jam, available for other tools):
 - @c prebuilt.<pkg>.SHA256: checksum of key artifacts
 - any other @c prebuilt.<pkg>.* key
 
-Each package entry is the complete public usage of that package for the
-linkage of this bundle: @c LIBS, @c SYSLIBS, @c FRAMEWORKS, @c DEFINES and
-@c LINKFLAGS. The author copies public flags of dependencies onto the
-consumed entry when a consumer of that entry needs them. A shared bundle
-lists the public libraries. A static bundle lists the full closure in link
-order.
+Each package entry describes its own libraries, flags and paths. Direct
+dependencies are package names in @c DEPENDS; their usage is not copied into
+this entry. This contract applies to shared and static libraries alike.
+Multiple libraries of one package, such as OpenSSL's ssl and crypto, remain
+in that package's @c LIBS list.
 
-@c DEPENDS is the dependency graph of the bundle. @c Prebuilt-Enable walks it
-only for include paths and library search directories. There is no linkage
-field and no walk for @c LINKLIBS, @c DEFINES or @c LINKFLAGS. If png is in
-the bundle, zlib is in the bundle too. There are no version ranges, no
-optional dependencies, and no search for a package outside the bundle.
+@c Prebuilt-Enable imports the own metadata of a package and its bundle
+dependencies. It maps @c DEPENDS onto the common package interface without
+flattening the graph. Already selected providers and explicit hints are
+preserved. If png is in the bundle, zlib is in the bundle too. There are no
+version ranges or searches for a package outside the bundle.
 
 The file does not set @c pkg.INCLUDES. @c Prebuilt-Enable fills the common
 package variables from the manifest.
@@ -296,9 +295,15 @@ Every package Configure rule takes the package name:
 *-Configure pkg
 @endverbatim
 
-It reads the current @c pkg.* flag values as hints. If any of those is set,
-pkg-config is skipped and the first link attempt uses the stored libraries.
-If all five are empty, pkg-config and name guessing run. On success the
+It reads the current @c pkg.* flag values and @c pkg.DEPENDS as hints.
+If any is set, pkg-config is skipped and direct compiler/linker probes use
+those requirements. Only when all five flag values and @c DEPENDS are empty
+is pkg-config queried. Its output is probed without additional manually
+declared package dependencies. Before this choice, @c Package-Depends reads
+only direct dependency declarations. @c Package-Dependencies expands them
+only in the direct probe path. pkg-config output and guessed include paths
+remain local candidates until a probe succeeds; rejected candidates do not
+affect the fallback or the stored package properties. On success the
 rule writes the five flags unmerged through @c Package-Set* (@c LIBDIR
 still raw, @c LINKFLAGS still extra flags), persists them with
 @c Package-Configure, and returns the package name. It does not set
@@ -306,7 +311,11 @@ still raw, @c LINKFLAGS still extra flags), persists them with
 
 Jamconfigure calls @c Prebuilt-Import root once after fetch. That binds the
 bundle. @c Prebuilt-Enable pkg fills still-empty @c pkg.* flag variables when
-the bundle lists that package. It leaves @c pkg.TARGET empty.
+the bundle lists that package, and does the same for its bundle dependencies.
+It also imports @c pkg.DEPENDS and leaves @c pkg.TARGET empty. Configure
+probes include dependency requirements without copying them into the package's
+own values. @c Package-Configure persists the graph's separate package values,
+including dependencies without their own Pt-specific probe.
 
 zlib, png, jpeg and FreeType use independent @c ifs. Each package sets
 @c WITH_BUILTIN_xxx from its @c --with-inline-xxx option with @c HasOption.
@@ -336,7 +345,8 @@ if ! $(WITH_ZLIB)
 Package-Status zlib ;
 @endcode
 
-@c Package-Status always prints whether the package was found as @c yes or @c no, then the six variables. @c *-Configure and
+@c Package-Status prints whether the package was found, its own usage and
+@c DEPENDS. @c *-Configure and
 @c Builtin-Configure persist through @c Package-Configure when the package
 was found. A builtin package @c Jamconfigure publishes the six variables,
 including @c pkg.TARGET. @c WITH_BUILTIN_xxx only records the
@@ -351,40 +361,51 @@ selects the Pt-Ssl backend with sequential @c if ! $(WITH_SSL) steps:
 Jamfiles do not mention @c prebuilt.ROOT. They read the accessors:
 
 @code
-if [ Package-Includes png ]
+local packages = [ Package-Dependencies png jpeg freetype ] ;
+
+if [ Package-Includes $(packages) ]
 {
-    SubDirHdrs [ Package-Includes png ] ;
+  SubDirHdrs [ Package-Includes $(packages) ] ;
 }
 
-if [ Package-Defines png ]
+if [ Package-Defines $(packages) ]
 {
-    SubDirC++Flags [ Package-Defines png ] ;
+  SubDirC++Flags [ Package-Defines $(packages) ] ;
 }
 
-if [ Package-Target png ]
+if [ Package-Target $(packages) ]
 {
-    LinkLibraries mylib : [ Package-Target png ] ;
+  LinkLibraries mylib : [ Package-Target $(packages) ] ;
 }
 
-LinkLibs  mylib : [ Package-LinkLibs png ] ;
-LinkFlags mylib : [ FLibPath [ Package-LibDir png ] ]
-                  [ Package-LinkFlags png ] ;
+LinkLibs  mylib : [ Package-LinkLibs $(packages) ] ;
+LinkFlags mylib : [ FLibPath [ Package-LibDir $(packages) ] ]
+          [ Package-LinkFlags $(packages) ] ;
 @endcode
 
 @c pkg.LIBDIR is raw. The consumer applies @c FLibPath when passing it to
 @c LinkFlags.
 
-Include directories always cover dependent packages as well. @c png.h includes
-@c zlib.h, and a Jamfile can call @c SubDirHdrs [ Package-Includes png ]
-without adding zlib. @c Prebuilt-Enable walks @c prebuilt.<pkg>.DEPENDS for
-include directories and library search directories.
-@c Prebuilt-Includes freetype returns FreeType's include dirs plus png and
-zlib. @c Prebuilt-LibDir walks the same graph.
+@c Package-Dependencies returns the inputs and all transitive dependencies,
+each package once, with consumers before dependencies. Discovery order breaks
+ties; cycles and unknown package names are errors. For PNG and FreeType sharing
+zlib, the zlib package is included once after both consumers. The usage getters
+accept package lists and read only their own properties without another graph
+walk. They preserve raw argument order and do not deduplicate linker tokens.
 
-Link lines take @c LIBS, @c SYSLIBS and @c FRAMEWORKS from the named package
-entry only. The entry is the complete public link line for this bundle.
+For example @c Package-Includes png returns only PNG's include paths.
+Passing @c [ Package-Dependencies png ] also includes zlib's paths, whether
+zlib is builtin, prebuilt or custom. Each package has one selected provider.
+Already flattened external pkg-config output is not decomposed into packages;
+its embedded dependencies must not also be declared as separate graph edges.
+
+Link lines take @c LIBS, @c SYSLIBS and @c FRAMEWORKS from each expanded package.
 MSVC OpenSSL still needs @c crypt32 @c ws2_32 @c advapi32 @c user32 on the
 line (@c prebuilt.openssl.SYSLIBS).
+
+@c LinkLibraries, @c LinkLibs and @c LinkFlags remain separate rules. Their
+toolset-specific ordering still controls the final line, especially when
+mixing builtin archives and external libraries or using positional linker flags.
 
 @section jam-prebuilt-page-API Jam Rules
 
@@ -422,8 +443,9 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
 - @c Prebuilt-Enable ( pkg ) \n
   Returns @c pkg when the loaded bundle lists it, empty otherwise. On
   success fills still-empty @c pkg.INCLUDES, @c pkg.DEFINES,
-  @c pkg.LINKLIBS, @c pkg.LIBDIR and @c pkg.LINKFLAGS. Leaves
-  @c pkg.TARGET empty.
+  @c pkg.LINKLIBS, @c pkg.LIBDIR, @c pkg.LINKFLAGS and @c pkg.DEPENDS
+  for it and its bundle dependencies. Preserves already selected providers
+  and explicit hints. Leaves @c pkg.TARGET empty.
 
 - @c Prebuilt-Has ( pkg ) \n
   Returns @c pkg when it is listed in @c prebuilt.PACKAGES, empty
@@ -434,7 +456,7 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
   dependencies last.
 
 - @c Prebuilt-Includes ( packages + ) \n
-  Include directories of those packages and the packages they depend on.
+  Own include directories of the named packages only.
   Always @c $(prebuilt.ROOT)/$(pkg)/include, plus
   @c prebuilt.<pkg>.INCLUDES when set.
 
@@ -448,7 +470,7 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
 
 - @c Prebuilt-LibDir ( packages + ) \n
   Always @c $(prebuilt.ROOT)/$(pkg)/lib, plus @c prebuilt.<pkg>.LIBDIR
-  when set, over the packages returned by @c Prebuilt-Depends.
+  when set, for the named packages only.
 
 - @c Prebuilt-LinkFlags ( packages + ) \n
   Extra flags from @c prebuilt.<pkg>.LINKFLAGS of the named packages

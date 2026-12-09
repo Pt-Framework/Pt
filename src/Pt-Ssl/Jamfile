@@ -4,29 +4,20 @@ SubDirC++Flags [ FDefines NOCRYPT ] ;
 SubDirC++Flags [ FDefines PT_SSL_API_EXPORT ] ;
 SubDirObjects $(PT_OUTPUT_OBJECT) Pt-Ssl ;
 
-if $(PT_SSL_IMPL) = openssl
+local packages ;
+if $(PT_SSL_IMPL) = openssl || $(PT_SSL_IMPL) = mbedtls
 {
-    if [ Package-Includes openssl ]
-    {
-        SubDirHdrs [ Package-Includes openssl ] ;
-    }
-
-    if [ Package-Defines openssl ]
-    {
-        SubDirC++Flags [ Package-Defines openssl ] ;
-    }
+    packages = [ Package-Dependencies $(PT_SSL_IMPL) ] ;
 }
-else if $(PT_SSL_IMPL) = mbedtls
-{
-    if [ Package-Includes mbedtls ]
-    {
-        SubDirHdrs [ Package-Includes mbedtls ] ;
-    }
 
-    if [ Package-Defines mbedtls ]
-    {
-        SubDirC++Flags [ Package-Defines mbedtls ] ;
-    }
+if [ Package-Includes $(packages) ]
+{
+    SubDirHdrs [ Package-Includes $(packages) ] ;
+}
+
+if [ Package-Defines $(packages) ]
+{
+    SubDirC++Flags [ Package-Defines $(packages) ] ;
 }
 
 PT_SSL_SUBDIR = [ FDirName $(PT_TOP) src Pt-Ssl $(PT_SSL_IMPL) ] ;
@@ -45,28 +36,14 @@ LinkSharedLibraries Pt-Ssl : Pt Pt-Net Pt-System ;
 MakeLocate Pt-Ssl : $(PT_OUTPUT_TARGET) ;
 MakeInstall Pt-Ssl : $(PT_INSTALL_LIBDIR) ;
 
-if $(PT_SSL_IMPL) = openssl
+if [ Package-Target $(packages) ]
 {
-    if [ Package-Target openssl ]
-    {
-        LinkLibraries Pt-Ssl : [ Package-Target openssl ] ;
-    }
-
-    LinkLibs Pt-Ssl : [ Package-LinkLibs openssl ] ;
-    LinkFlags Pt-Ssl : [ FLibPath [ Package-LibDir openssl ] ]
-                       [ Package-LinkFlags openssl ] ;
+    LinkLibraries Pt-Ssl : [ Package-Target $(packages) ] ;
 }
-else if $(PT_SSL_IMPL) = mbedtls
-{
-    if [ Package-Target mbedtls ]
-    {
-        LinkLibraries Pt-Ssl : [ Package-Target mbedtls ] ;
-    }
 
-    LinkLibs Pt-Ssl : [ Package-LinkLibs mbedtls ] ;
-    LinkFlags Pt-Ssl : [ FLibPath [ Package-LibDir mbedtls ] ]
-                       [ Package-LinkFlags mbedtls ] ;
-}
+LinkLibs Pt-Ssl : [ Package-LinkLibs $(packages) ] ;
+LinkFlags Pt-Ssl : [ FLibPath [ Package-LibDir $(packages) ] ]
+                   [ Package-LinkFlags $(packages) ] ;
 
 if $(WITH_SSL)
 {

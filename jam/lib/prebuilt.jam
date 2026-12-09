@@ -163,9 +163,9 @@ rule Prebuilt-Import ( root )
 # Prebuilt-Enable <pkg>
 #
 # Returns <pkg> when the loaded bundle lists it, empty otherwise. On
-# success fills still-empty pkg.INCLUDES, pkg.DEFINES, pkg.LINKLIBS,
-# pkg.LIBDIR and pkg.LINKFLAGS from the bundle. Leaves pkg.TARGET
-# empty. Already set values, including -s overrides, are left unchanged.
+# success fills still-empty own usage and DEPENDS for this package and its
+# bundle dependencies. Selected providers and -s overrides are left unchanged.
+# Does not set TARGET or FOUND; the package Configure rule validates the hints.
 #
 rule Prebuilt-Enable ( pkg )
 {
@@ -173,29 +173,41 @@ rule Prebuilt-Enable ( pkg )
 
     if $(pkg) in $(prebuilt.PACKAGES)
     {
-        if ! [ Package-Includes $(pkg) ]
+        for local package in [ Prebuilt-Depends $(pkg) ]
         {
-            Package-SetIncludes $(pkg) : [ Prebuilt-Includes $(pkg) ] ;
-        }
+            if ! [ Package-Target $(package) ] && ! [ Package-Avail $(package) ]
+            {
+                if ! [ Package-Includes $(package) ]
+                {
+                    Package-SetIncludes $(package) : [ Prebuilt-Includes $(package) ] ;
+                }
 
-        if ! [ Package-Defines $(pkg) ]
-        {
-            Package-SetDefines $(pkg) : [ Prebuilt-Defines $(pkg) ] ;
-        }
+                if ! [ Package-Defines $(package) ]
+                {
+                    Package-SetDefines $(package) : [ Prebuilt-Defines $(package) ] ;
+                }
 
-        if ! [ Package-LinkLibs $(pkg) ]
-        {
-            Package-SetLinkLibs $(pkg) : [ Prebuilt-LinkLibs $(pkg) ] ;
-        }
+                if ! [ Package-LinkLibs $(package) ]
+                {
+                    Package-SetLinkLibs $(package) : [ Prebuilt-LinkLibs $(package) ] ;
+                }
 
-        if ! [ Package-LibDir $(pkg) ]
-        {
-            Package-SetLibDir $(pkg) : [ Prebuilt-LibDir $(pkg) ] ;
-        }
+                if ! [ Package-LibDir $(package) ]
+                {
+                    Package-SetLibDir $(package) : [ Prebuilt-LibDir $(package) ] ;
+                }
 
-        if ! [ Package-LinkFlags $(pkg) ]
-        {
-            Package-SetLinkFlags $(pkg) : [ Prebuilt-LinkFlags $(pkg) ] ;
+                if ! [ Package-LinkFlags $(package) ]
+                {
+                    Package-SetLinkFlags $(package) : [ Prebuilt-LinkFlags $(package) ] ;
+                }
+
+                local name = $(package).DEPENDS ;
+                if ! $($(name))
+                {
+                    Package-SetDepends $(package) : $(prebuilt.$(package).DEPENDS) ;
+                }
+            }
         }
 
         result = $(pkg) ;
@@ -222,6 +234,11 @@ rule Prebuilt-Depends ( packages + )
 
         if ! $(pkg) in $(result)
         {
+            if ! $(pkg) in $(prebuilt.PACKAGES)
+            {
+                Exit "Error: unknown prebuilt package:" $(pkg) ;
+            }
+
             result += $(pkg) ;
             pending += $(prebuilt.$(pkg).DEPENDS) ;
         }
@@ -232,16 +249,15 @@ rule Prebuilt-Depends ( packages + )
 
 # Prebuilt-Includes <packages>
 #
-# Include dirs of the prebuilt.$(pkg).DEPENDS closure. Always
+# Own include dirs of the named packages. Always
 # $(root)/$(pkg)/include, plus prebuilt.$(pkg).INCLUDES when set
 # (prefix-relative, may contain /).
 #
 rule Prebuilt-Includes ( packages + )
 {
     local result ;
-    local pkgs = [ Prebuilt-Depends $(packages) ] ;
 
-    for local pkg in $(pkgs)
+    for local pkg in $(packages)
     {
         result += [ FDirName $(prebuilt.ROOT) $(pkg) include ] ;
 
@@ -279,8 +295,8 @@ rule Prebuilt-Defines ( packages + )
 #
 # prebuilt.$(pkg).LIBS, prebuilt.$(pkg).SYSLIBS and
 # prebuilt.$(pkg).FRAMEWORKS of the named packages only. Named packages
-# first. Frameworks are appended as -framework <name>. The package entry
-# is the complete public link line for this bundle.
+# first. Frameworks are appended as -framework <name>. Dependency libraries
+# belong to their own entries, not to this package's LIBS.
 #
 rule Prebuilt-LinkLibs ( packages + )
 {
@@ -302,15 +318,14 @@ rule Prebuilt-LinkLibs ( packages + )
 
 # Prebuilt-LibDir <packages>
 #
-# Library paths of the prebuilt.$(pkg).DEPENDS closure. Always
+# Own library paths of the named packages. Always
 # $(pkg)/lib, plus prebuilt.$(pkg).LIBDIR when set (prefix-relative).
 #
 rule Prebuilt-LibDir ( packages + )
 {
     local result ;
-    local pkgs = [ Prebuilt-Depends $(packages) ] ;
 
-    for local pkg in $(pkgs)
+    for local pkg in $(packages)
     {
         local paths = $(pkg)/lib $(prebuilt.$(pkg).LIBDIR) ;
 
