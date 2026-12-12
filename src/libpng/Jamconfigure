@@ -3,3 +3,4 @@
 Package-SetIncludes png : [ Builtin-Top png ] ;
 Package-SetTarget png : png ;
 Package-SetDepends png : zlib ;
+Package-SetLinkDepends png : zlib ;

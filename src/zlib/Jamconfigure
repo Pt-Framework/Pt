@@ -9,3 +9,4 @@ if ! $(PRELIB)
 
 Package-SetIncludes zlib : [ Builtin-Top zlib ] ;
 Package-SetTarget zlib : $(target) ;
+Package-SetLinkDepends zlib : ;

@@ -1,0 +1,111 @@
+JAM_ROOT = jam ;
+rule Load ( name )
+{
+    include jam/lib/$(name) ;
+}
+
+include jam/lib/base.jam ;
+Load package.jam ;
+Load prebuilt.jam ;
+Load builtin.jam ;
+NOTFILE all ;
+
+rule Configure ( name )
+{
+    CONFIGURED_VARIABLES += $(name) ;
+}
+
+rule Assert-List ( expected * : actual * )
+{
+    if $(expected) != $(actual)
+    {
+        Exit "Expected:" $(expected) "Actual:" $(actual) ;
+    }
+}
+
+Package-SetLinkLibs zlib : z z ;
+Package-SetLinkLibs png : png ;
+Package-SetLinkLibs jpeg : jpeg ;
+Package-SetLinkLibs freetype : freetype ;
+Package-SetDepends png : zlib ;
+Package-SetDepends freetype : png zlib ;
+
+TEST_CASE ?= all ;
+
+switch $(TEST_CASE)
+{
+    case unknown :
+        Package-LinkDependencies missing ;
+        Exit "Unknown package was accepted" ;
+    case cycle :
+        Package-SetDepends zlib : png ;
+        Package-SetLinkDepends zlib : png ;
+        Package-SetLinkDepends png : zlib ;
+        Package-LinkDependencies png ;
+        Exit "Link cycle was accepted" ;
+    case invalid :
+        Package-SetLinkDepends png : jpeg ;
+        Package-LinkDependencies png ;
+        Exit "Undeclared exported dependency was accepted" ;
+    case all :
+        Assert-List : [ Package-LinkDependencies ] ;
+        Package-SetLinkDepends png : zlib ;
+        Package-SetLinkDepends freetype : png zlib ;
+        Assert-List jpeg freetype png zlib
+                  : [ Package-LinkDependencies png jpeg freetype png ] ;
+        Assert-List png z z
+                  : [ Package-LinkLibs [ Package-LinkDependencies png ] ] ;
+
+        Package-SetLinkDepends png : ;
+        Package-SetLinkDepends freetype : ;
+        Assert-List png jpeg freetype
+                  : [ Package-LinkDependencies png jpeg freetype ] ;
+        Assert-List jpeg freetype png zlib
+                  : [ Package-Dependencies png jpeg freetype ] ;
+
+        Package-SetLinkDepends freetype : zlib ;
+        Assert-List png jpeg freetype zlib
+                  : [ Package-LinkDependencies png jpeg freetype ] ;
+        Assert-List png zlib
+                  : [ Package-LinkDependencies png zlib ] ;
+
+        Package-SetLinkDepends freetype : png ;
+        Assert-List freetype png : [ Package-LinkDependencies freetype ] ;
+        Package-SetLinkDepends png : zlib ;
+        Assert-List freetype png zlib : [ Package-LinkDependencies freetype ] ;
+
+        prebuilt.ROOT = bundle ;
+        prebuilt.PACKAGES = png zlib ;
+        prebuilt.png.DEPENDS = zlib ;
+        prebuilt.png.LINKDEPENDS = ;
+        prebuilt.zlib.RUNTIME = zlib/bin/zlib1.dll ;
+        Prebuilt-Enable png ;
+        Assert-List png : [ Package-LinkDependencies png ] ;
+        Assert-List png zlib : [ Package-Dependencies png ] ;
+        Assert-List zlib1.dll : [ Prebuilt-Runtime-Bin zlib ] ;
+
+        prebuilt.png.LINKDEPENDS = zlib ;
+        Prebuilt-Enable png ;
+        Assert-List png zlib : [ Package-LinkDependencies png ] ;
+
+        png.FOUND = yes ;
+        prebuilt.png.LINKDEPENDS = ;
+        Prebuilt-Enable png ;
+        Assert-List zlib : [ Package-LinkDepends png ] ;
+
+        Package-SetLinkDepends png : ;
+        Assert-List png : [ Builtin-Configure png : src libpng ] ;
+        Assert-List png zlib : [ Package-LinkDependencies png ] ;
+        Assert-List zlib : [ Package-LinkDepends png ] ;
+        if ! png.LINKDEPENDS in $(CONFIGURED_VARIABLES)
+        {
+            Exit "Link dependencies were not configured" ;
+        }
+
+        Assert-List freetype : [ Builtin-Configure freetype : src freetype ] ;
+        Assert-List png freetype zlib
+                  : [ Package-LinkDependencies png freetype ] ;
+        Echo "Package graph checks passed" ;
+    case * :
+        Exit "Unknown test case:" $(TEST_CASE) ;
+}

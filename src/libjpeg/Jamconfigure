@@ -2,3 +2,4 @@
 
 Package-SetIncludes jpeg : [ Builtin-Top jpeg ] ;
 Package-SetTarget jpeg : jpeg ;
+Package-SetLinkDepends jpeg : ;

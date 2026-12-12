@@ -19,7 +19,9 @@ depend on other packages. Those dependencies are already resolved when
 the builtin is configured. The builtin does not care whether a
 dependency is itself builtin, prebuilt, or system. As a provider it
 publishes only its own usage on the six variables and names direct
-dependencies in `pkg.DEPENDS`. Consumers expand the graph explicitly.
+dependencies in `pkg.DEPENDS`. It publishes the subset that link consumers
+must additionally link in `pkg.LINKDEPENDS`. Its own build uses the complete
+graph; downstream Jamfiles use the exported graph for compilation and linking.
 
 ## Timing {#timing}
 
@@ -53,9 +55,9 @@ otherwise.
 
 Presence is a directory check. There is no network access and no
 download. When the root exists the rule clears previous common package
-hints, sets `pkg.TOP`, and includes the package's `Jamconfigure`. When
+hints, including `LINKDEPENDS`, sets `pkg.TOP`, and includes the package's `Jamconfigure`. When
 `pkg.TARGET` is set it persists
-`pkg.TOP` and the six common variables via `Package-Configure` and
+`pkg.TOP`, the six usage variables and both dependency lists via `Package-Configure` and
 returns the package name. It does not print. It does not set
 `pkg.TARGET`.
 
@@ -79,6 +81,7 @@ The source package sets the common variables itself in its own
 Package-SetIncludes png : [ Builtin-Top png ] ;
 Package-SetTarget   png : png ;
 Package-SetDepends  png : zlib ;
+Package-SetLinkDepends png : zlib ;
 ```
 
 (`z` or `libz`, whichever name the `Library` or `SharedLibrary` rule
@@ -156,13 +159,18 @@ only when `Package-Target` is set. They are not persisted.
 ## Dependencies {#dependencies}
 
 The source package `Jamconfigure` publishes only its own usage and
-direct dependency names. It does not copy dependency flags or append
+direct `DEPENDS` and `LINKDEPENDS` names. It does not copy dependency flags or append
 dependency targets. `Package-Target png` therefore always returns only
 PNG's target, independent of zlib's provider.
 
 The package `Jamfile` expands its package graph and consumes the resulting
 usage to compile. A static `Library` does not link. Final consumers collect
-all required library targets and external libraries from the expanded list.
+all required library targets and external libraries through
+`Package-LinkDependencies`. A static provider exports the dependencies
+needed to resolve its objects. A shared provider exports only dependencies
+its consumers must additionally link. Its private dependencies stay in
+`DEPENDS`; an empty `LINKDEPENDS` does not forward them. A non-empty `TARGET`
+identifies a source-built provider, not whether its library is static or shared.
 
 Example for png that depends on zlib:
 
@@ -171,6 +179,7 @@ Example for png that depends on zlib:
 Package-SetIncludes png : [ Builtin-Top png ] ;
 Package-SetTarget   png : png ;
 Package-SetDepends  png : zlib ;
+Package-SetLinkDepends png : zlib ;
 
 # src/libpng/Jamfile
 SubDir png.TOP ;
@@ -195,34 +204,37 @@ if [ Builtin-Get png : OUTPUT_TARGET ]
 The png sources are C, so the Jamfile uses `SubDirCcFlags`. A C++
 consumer uses `SubDirC++Flags`.
 
-The consumer of png expands its package graph once:
+The consumer of png resolves one exported package list for compilation and
+linking:
 
 ```
-local packages = [ Package-Dependencies png ] ;
+local deps = [ Package-LinkDependencies png ] ;
 
-if [ Package-Includes $(packages) ]
+if [ Package-Includes $(deps) ]
 {
-    SubDirHdrs [ Package-Includes $(packages) ] ;
+    SubDirHdrs [ Package-Includes $(deps) ] ;
 }
 
-if [ Package-Defines $(packages) ]
+if [ Package-Defines $(deps) ]
 {
-    SubDirC++Flags [ Package-Defines $(packages) ] ;
+    SubDirC++Flags [ Package-Defines $(deps) ] ;
 }
 
-if [ Package-Target $(packages) ]
+if [ Package-Target $(deps) ]
 {
-    LinkLibraries tgt : [ Package-Target $(packages) ] ;
+    LinkLibraries tgt : [ Package-Target $(deps) ] ;
 }
 
-LinkLibs  tgt : [ Package-LinkLibs $(packages) ] ;
-LinkFlags tgt : [ FLibPath [ Package-LibDir $(packages) ] ]
-                [ Package-LinkFlags $(packages) ] ;
+LinkLibs  tgt : [ Package-LinkLibs $(deps) ] ;
+LinkFlags tgt : [ FLibPath [ Package-LibDir $(deps) ] ]
+                [ Package-LinkFlags $(deps) ] ;
 ```
 
 Builtin, prebuilt and custom packages use the same explicit expansion.
-For `png jpeg freetype`, shared zlib usage is collected once, after all
-packages that consume it. Raw flags within a package remain unchanged.
+For `png jpeg freetype`, zlib is collected once when an exported path requires
+it, after all packages that consume it. Private dependencies of shared
+providers do not add link arguments; a remaining static path still does.
+Raw flags within a package remain unchanged.
 
 ## Selection {#selection}
 
@@ -237,7 +249,8 @@ Presence of the root alone does not select the package. Without the
 option and without a failed earlier step the package is not builtin.
 
 When builtin is selected the package-specific `*-Configure` is not
-called. The source package has already published the six variables.
+called. The source package has already published the six usage variables
+and both dependency lists.
 
 The parent stores the inline option and skips prebuilt and system
 while it is set. `Builtin-Configure` then runs once, as override or as

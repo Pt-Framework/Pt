@@ -9,7 +9,7 @@ SubDirObjects $(PT_OUTPUT_OBJECT) Pt-Forms ;
 local deps ;
 if $(WITH_FORMS_NANOVG) || $(PT_FORMS_RENDERER) = nanovg
 {
-    deps = [ Package-Dependencies freetype ] ;
+    deps = [ Package-LinkDependencies freetype ] ;
 }
 
 if $(PT_FORMS_C++FLAGS)

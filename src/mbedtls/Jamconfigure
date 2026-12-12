@@ -2,6 +2,7 @@
 
 Package-SetIncludes mbedtls : [ FDirName [ Builtin-Top mbedtls ] include ] ;
 Package-SetTarget mbedtls : mbedtls ;
+Package-SetLinkDepends mbedtls : ;
 
 WITH_BCRYPT = [ CheckBuildC++ "#include <windows.h>"
                               "#include <bcrypt.h>"

@@ -3,7 +3,7 @@ SubDirHdrs $(PT_TOP)/include ;
 SubDirC++Flags [ FDefines PT_API_EXPORT ] [ FDefines $(PT_ATOMICS_DEFINES) ] ;
 SubDirObjects $(PT_OUTPUT_OBJECT) Pt ;
 
-local deps = [ Package-Dependencies zlib ] ;
+local deps = [ Package-LinkDependencies zlib ] ;
 
 if [ Package-Includes $(deps) ]
 {

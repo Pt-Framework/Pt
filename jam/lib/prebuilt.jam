@@ -163,7 +163,8 @@ rule Prebuilt-Import ( root )
 # Prebuilt-Enable <pkg>
 #
 # Returns <pkg> when the loaded bundle lists it, empty otherwise. On
-# success fills still-empty own usage and DEPENDS for this package and its
+# success fills still-empty own usage and DEPENDS, and publishes LINKDEPENDS
+# for this package and its
 # bundle dependencies. Selected providers and -s overrides are left unchanged.
 # Does not set TARGET or FOUND; the package Configure rule validates the hints.
 #
@@ -206,6 +207,11 @@ rule Prebuilt-Enable ( pkg )
                 if ! $($(name))
                 {
                     Package-SetDepends $(package) : $(prebuilt.$(package).DEPENDS) ;
+                }
+
+                if ! [ Package-LinkDepends $(package) ]
+                {
+                    Package-SetLinkDepends $(package) : $(prebuilt.$(package).LINKDEPENDS) ;
                 }
             }
         }

@@ -53,11 +53,13 @@ Bundle-wide variables:
 - `prebuilt.PACKAGES` — list of package names
 
 Per-package variables use the form `prebuilt.<pkg>.<FIELD>`.
-Omit empty lists. Values are names, tokens or paths relative to the
+Omit empty lists except `LINKDEPENDS`, which is emitted for every package,
+including an explicitly empty assignment. Values are names, tokens or paths relative to the
 bundle root:
 
 - `prebuilt.<pkg>.LIBS` — library names inside the bundle
 - `prebuilt.<pkg>.DEPENDS` — other packages in this bundle
+- `prebuilt.<pkg>.LINKDEPENDS`: direct package dependencies exported to link consumers
 - `prebuilt.<pkg>.SYSLIBS` — OS linker names (not in the archive)
 - `prebuilt.<pkg>.FRAMEWORKS` — macOS framework names
 - `prebuilt.<pkg>.DEFINES` — preprocessor tokens
@@ -81,17 +83,29 @@ Optional fields (ignored by Jam, available for other tools):
 
 Each package entry contains its own usage: `LIBS`, `SYSLIBS`, `FRAMEWORKS`,
 `DEFINES`, paths and `LINKFLAGS`. Dependencies are separate package names
-in `DEPENDS`, not copied libraries or flags. Both shared and static entries
+in `DEPENDS`, not copied libraries or flags. Exported link dependencies are
+separate names in `LINKDEPENDS` and must also belong to `DEPENDS`. Both shared and static entries
 follow this contract. OpenSSL's `ssl` and `crypto` remain two libraries of
 one package, not two package dependencies.
 
+Static providers export their required link dependencies. Shared providers
+export only consumer-visible link requirements, usually none. The Conan
+deployer uses the provider's package type and the `transitive_libs` requirement
+trait to produce this interface; it does not infer it from `RUNTIME`.
+Bundles and configurations must be regenerated when adopting this interface.
+An empty link interface does not fall back to the complete dependency graph.
+
 `Prebuilt-Enable` makes the requested package and its bundle dependencies'
 own metadata available, preserving already selected providers and explicit
-hints. It maps `prebuilt.<pkg>.DEPENDS` to `pkg.DEPENDS`. Consumers call
-`Package-Dependencies` once to obtain a unique, consumer-before-dependency
-package list, then query its usage. The common getters do not expand it again.
+hints. It maps `prebuilt.<pkg>.DEPENDS` to `pkg.DEPENDS` and publishes
+`prebuilt.<pkg>.LINKDEPENDS` as `pkg.LINKDEPENDS`, including empty lists.
+Consumer Jamfiles call `Package-LinkDependencies` once and use that list for
+includes, defines and linking. `Package-Dependencies` resolves the complete
+graph for provider builds and deployment. Both return unique,
+consumer-before-dependency package lists. The common getters do not expand them again.
 
-Deployment uses the same graph. A consumer calls `Prebuilt-Depends` to
+Deployment follows the complete `DEPENDS` graph, not `LINKDEPENDS`.
+A bundle-only consumer calls `Prebuilt-Depends` to
 obtain the closure, then passes it to `Prebuilt-Runtime-Bin` and
 `Prebuilt-Runtime-Lib`, which return the runtime files by directory role as
 paths relative to that directory. `Prebuilt-Files-Bin` and `Prebuilt-Files-Lib` list all files
@@ -113,14 +127,28 @@ prebuilt.ID       = windows-x64-msvc-md ;
 prebuilt.PACKAGES = zlib png jpeg freetype openssl ;
 
 prebuilt.zlib.LIBS     = z ;
+prebuilt.zlib.LINKDEPENDS = ;
 prebuilt.zlib.VERSION  = 1.3.1 ;
 prebuilt.zlib.LICENSE  = Zlib ;
 
+prebuilt.png.LIBS = png16 ;
+prebuilt.png.DEPENDS = zlib ;
+prebuilt.png.LINKDEPENDS = ;
+prebuilt.jpeg.LIBS = jpeg ;
+prebuilt.jpeg.LINKDEPENDS = ;
+prebuilt.freetype.LIBS = freetype ;
+prebuilt.freetype.DEPENDS = png zlib ;
+prebuilt.freetype.LINKDEPENDS = ;
+
 prebuilt.openssl.LIBS     = ssl crypto ;
+prebuilt.openssl.LINKDEPENDS = ;
 prebuilt.openssl.SYSLIBS  = crypt32 ws2_32 advapi32 user32 ;
 prebuilt.openssl.VERSION  = 3.3.1 ;
 prebuilt.openssl.LICENSE  = OpenSSL ;
 ```
+
+This example assumes shared libraries with private package dependencies.
+A static PNG entry instead exports `prebuilt.png.LINKDEPENDS = zlib ;`.
 
 Directory layout:
 
@@ -170,13 +198,16 @@ unchanged):
   `prebuilt.<pkg>.LIBDIR`)
 - `pkg.LINKFLAGS` from `prebuilt.<pkg>.LINKFLAGS`
 - `pkg.DEPENDS` from `prebuilt.<pkg>.DEPENDS`
+- publishes `pkg.LINKDEPENDS` from `prebuilt.<pkg>.LINKDEPENDS`, including empty lists
 - leaves `pkg.TARGET` empty
 
 `Prebuilt-Enable` prints nothing. Filling hints is not a find. The
 following `*-Configure` decides the find.
 
 The fill is done through the `Package-Set*` accessors, but only when
-the corresponding variable is still empty. This fill also runs for bundle
+the corresponding usage or `DEPENDS` variable is still empty. `LINKDEPENDS`
+is published as the selected bundle provider's interface, including empty lists.
+This also runs for bundle
 dependencies without their own Pt-specific Configure rule. Own usage is not
 overwritten for selected builtin or successfully configured packages.
 `Prebuilt-Includes` and `Prebuilt-LibDir` read only the named packages;

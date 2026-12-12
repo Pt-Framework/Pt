@@ -14,11 +14,14 @@ A package name `pkg` exposes these variables:
 - `pkg.LINKFLAGS`
 - `pkg.TARGET`
 - `pkg.DEPENDS`
+- `pkg.LINKDEPENDS`
 
 The six usage variables describe the package itself. `DEPENDS` lists
 direct package dependencies by package name, not by library target.
-Consumers expand a package list once with `Package-Dependencies`, then
-query its usage. Package-specific `*-Configure` rules stay ignorant of
+`LINKDEPENDS` lists the direct dependencies exported to link consumers.
+Consumer Jamfiles use `Package-LinkDependencies` for both compilation and
+linking. `Package-Dependencies` resolves the complete graph for provider builds
+and deployment. Package-specific `*-Configure` rules stay ignorant of
 whether the values came from a user, a prebuilt bundle, a source tree,
 or a system probe.
 
@@ -33,7 +36,8 @@ Prebuilt and system leave `TARGET` empty.
 ## Variables {#variables}
 
 The common variables are dotted: `$(pkg.INCLUDES)`, `$(pkg.DEFINES)`,
-`$(pkg.LINKLIBS)`, `$(pkg.LIBDIR)`, `$(pkg.LINKFLAGS)`, `$(pkg.TARGET)`.
+`$(pkg.LINKLIBS)`, `$(pkg.LIBDIR)`, `$(pkg.LINKFLAGS)`, `$(pkg.TARGET)`,
+`$(pkg.DEPENDS)` and `$(pkg.LINKDEPENDS)`.
 
 `pkg.TARGET` is the Jam target name of a source-built library. Empty
 when the package is prebuilt or system. Consumers call `LinkLibraries`
@@ -52,26 +56,26 @@ includes or defines.
 A consumer applies the variables with the ordinary Jam rules:
 
 ```
-local packages = [ Package-Dependencies png jpeg freetype ] ;
+local deps = [ Package-LinkDependencies png jpeg freetype ] ;
 
-if [ Package-Includes $(packages) ]
+if [ Package-Includes $(deps) ]
 {
-    SubDirHdrs [ Package-Includes $(packages) ] ;
+    SubDirHdrs [ Package-Includes $(deps) ] ;
 }
 
-if [ Package-Defines $(packages) ]
+if [ Package-Defines $(deps) ]
 {
-    SubDirCcFlags [ Package-Defines $(packages) ] ;
+    SubDirCcFlags [ Package-Defines $(deps) ] ;
 }
 
-if [ Package-Target $(packages) ]
+if [ Package-Target $(deps) ]
 {
-    LinkLibraries tgt : [ Package-Target $(packages) ] ;
+    LinkLibraries tgt : [ Package-Target $(deps) ] ;
 }
 
-LinkLibs  tgt : [ Package-LinkLibs $(packages) ] ;
-LinkFlags tgt : [ FLibPath [ Package-LibDir $(packages) ] ]
-                [ Package-LinkFlags $(packages) ] ;
+LinkLibs  tgt : [ Package-LinkLibs $(deps) ] ;
+LinkFlags tgt : [ FLibPath [ Package-LibDir $(deps) ] ]
+                [ Package-LinkFlags $(deps) ] ;
 ```
 
 C targets use `SubDirCcFlags`. C++ targets use `SubDirC++Flags`.
@@ -86,6 +90,8 @@ names by hand:
 ```
 Package-Depends packages *
 Package-Dependencies packages *
+Package-LinkDepends packages *
+Package-LinkDependencies packages *
 Package-Includes packages *
 Package-Defines packages *
 Package-LinkLibs packages *
@@ -100,6 +106,7 @@ Package-SetLibDir pkg : values *
 Package-SetLinkFlags pkg : values *
 Package-SetTarget pkg : values *
 Package-SetDepends pkg : packages *
+Package-SetLinkDepends pkg : packages *
 ```
 
 `Package-Depends` reads only the named packages' direct `DEPENDS` declarations.
@@ -113,6 +120,26 @@ order breaks ties. Unknown package names and cycles are errors. An empty
 input returns an empty list. A package is known when it has usage,
 dependencies, or a found flag; `Package-Configure` also supports packages
 with no usage requirements. The rule does not choose providers or versions.
+
+`Package-LinkDepends` reads only the named packages' direct `LINKDEPENDS`.
+`Package-LinkDependencies` returns the inputs and their transitive exported
+link dependencies with the same unique, consumer-before-dependency ordering.
+Every exported direct link dependency must also be in that package's
+`DEPENDS`. Unknown packages and cycles are errors. An empty `LINKDEPENDS`
+does not forward `DEPENDS`; a package explicitly named as an input remains
+in the result.
+
+The provider publishes its link interface. A static library exports the
+dependencies required to resolve its objects. A shared library exports
+only dependencies that its consumers must additionally link, for example
+because public inline code uses them. Its private dependencies remain in
+`DEPENDS` for the provider's own compilation and deployment, but not in
+`LINKDEPENDS`. Consumer Jamfiles apply includes and defines from the same
+exported package list as the link requirements, not from the complete graph.
+A static PNG provider therefore exports zlib; a shared PNG provider
+normally does not. A different static path to zlib still retains zlib once
+in the consumer's link list. Linkage is not inferred from `TARGET`, file
+extensions or runtime files.
 
 Usage getters concatenate only the named packages' own values in list order.
 They ignore repeated package names, do not traverse dependencies, and do not
@@ -133,13 +160,13 @@ Package-Configure pkg
 ```
 
 `Package-Status` is the detail primitive. It prints whether the package
-was found, then its own usage and `DEPENDS` via `EchoOption`, including empty
+was found, then its own usage, `DEPENDS` and `LINKDEPENDS` via `EchoOption`, including empty
 lists. The found line is `yes` after `Package-Configure`, otherwise
 `no`, and shows `pkg.FOUND` in its bracket like every other line. The
 configure run calls it after each package chain.
 
-`Package-Configure` persists the own usage and `DEPENDS` of the complete
-package graph, without flattening them, and sets and persists this package's
+`Package-Configure` persists the own usage, `DEPENDS` and `LINKDEPENDS` of the complete
+package graph, including empty lists and without flattening them, and sets and persists this package's
 `FOUND` as `yes`. Dependencies need not have their own Pt-specific probe,
 for example bzip2 and Brotli from a FreeType bundle. The found flag is not
 one of the usage variables, and setting it does not select the provider.
@@ -149,7 +176,8 @@ one of the usage variables, and setting it does not select the provider.
 Three modules own the mechanism:
 
 - `package.jam` defines the common variable interface, its accessors,
-    `Package-Dependencies`, `Package-Status` and `Package-Configure`. It knows nothing about
+        `Package-Dependencies`, `Package-LinkDependencies`, `Package-Status` and
+    `Package-Configure`. It knows nothing about
   prebuilt bundles, source package roots, configure options, or
   resolution order.
 - `prebuilt.jam` maps a prebuilt bundle onto the common variables.
@@ -188,13 +216,13 @@ how a consumer detects the package.
 
 `Prebuilt-Enable` returns the package name when the bundle contains it,
 empty otherwise. Its return value is not assigned to `WITH_pkg`. It
-only fills still-empty flag variables.
+fills still-empty flag variables and publishes the bundle's `LINKDEPENDS`.
 
 `Builtin-Configure pkg : dir` joins `dir` to the source root, sets
 `pkg.TOP`, and includes the source package's `Jamconfigure`. That file
-publishes the six variables only after its checks succeed. A non-empty
+publishes its own usage and both dependency lists only after its checks succeed. A non-empty
 `pkg.TARGET` is the success signal. On success the rule persists
-`pkg.TOP` and the six common variables via `Package-Configure` and
+`pkg.TOP`, the six usage variables and both dependency lists via `Package-Configure` and
 returns the package name. A missing directory returns empty. A missing
 package `Jamconfigure` is an `Exit`. A configure error in the package
 `Jamconfigure` calls `Exit` and aborts. The rule does not set
@@ -228,7 +256,7 @@ detect a source package by a non-empty target. `WITH_BUILTIN_xxx` holds
 the inline option during configure. It is not persisted and it is not
 how a consumer detects a builtin package.
 
-`Package-Configure` persists each package's own usage and `DEPENDS`.
+`Package-Configure` persists each package's own usage, `DEPENDS` and `LINKDEPENDS`.
 `*-Configure` and `Builtin-Configure` call it on success. That call
 also sets `pkg.FOUND` to `yes`. An unfound package does not call it,
 so `pkg.FOUND` stays empty and no values are persisted for later build
@@ -236,7 +264,7 @@ steps.
 
 When builtin is selected the package-specific `*-Configure` is not
 called. The source package `Jamconfigure` has already published the
-six variables.
+six usage variables and both dependency lists.
 
 ### System features {#system-features}
 
@@ -297,7 +325,7 @@ then POSIX and rejects a target for which neither probe succeeds.
 
 `Jamconfigure` calls `Package-Status` after the chain. That is the whole
 package report. `Package-Status` prints the found line first, then the
-six variables.
+six usage variables, `DEPENDS` and `LINKDEPENDS`.
 
 The found value is `yes` when `Package-Configure` ran, and `no` when it
 did not. Every bracket names the variable behind its line. For library
@@ -328,6 +356,8 @@ Package-Status zlib ;
 - zlib library dir [zlib.LIBDIR]: <pkg.LIBDIR>
 - zlib link flags [zlib.LINKFLAGS]: <pkg.LINKFLAGS>
 - zlib target [zlib.TARGET]: <pkg.TARGET>
+- zlib dependencies [zlib.DEPENDS]: <pkg.DEPENDS>
+- zlib link dependencies [zlib.LINKDEPENDS]: <pkg.LINKDEPENDS>
 ```
 
 When nothing was found, `pkg.FOUND` prints `no` and the six variables

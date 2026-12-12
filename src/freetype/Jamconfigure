@@ -3,3 +3,4 @@
 Package-SetIncludes freetype : [ FDirName [ Builtin-Top freetype ] include ] ;
 Package-SetTarget freetype : freetype ;
 Package-SetDepends freetype : zlib ;
+Package-SetLinkDepends freetype : zlib ;

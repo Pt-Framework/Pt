@@ -75,7 +75,7 @@ rule Builtin-Configure ( pkg : dir + )
         else
         {
             for local field in INCLUDES DEFINES LINKLIBS LIBDIR LINKFLAGS TARGET
-                               DEPENDS FOUND
+                               DEPENDS LINKDEPENDS FOUND
             {
                 local property = $(pkg).$(field) ;
                 $(property) = ;

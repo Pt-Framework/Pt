@@ -64,3 +64,4 @@ EchoOption OPENSSL_CFLAGS : "OpenSSL CFLAGS" ;
 
 Package-SetIncludes openssl : [ FDirName $(top) include ] ;
 Package-SetTarget openssl : Pt-Ssl-openssl ;
+Package-SetLinkDepends openssl : ;

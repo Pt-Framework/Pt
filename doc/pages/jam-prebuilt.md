@@ -211,13 +211,16 @@ Bundle-wide variables:
 - @c prebuilt.PACKAGES lists the package names that have dotted keys.
 
 Per-package variables use the form @c prebuilt.<pkg>.<FIELD>. Omit empty
-lists. Values are names, tokens, or paths relative to @c prebuilt.ROOT,
+lists except @c LINKDEPENDS, which is emitted for every package, including
+an explicitly empty assignment. Values are names, tokens, or paths relative to @c prebuilt.ROOT,
 never raw flags (@c -l, @c -I, @c -D, @c -framework, @c /LIBPATH):
 
 - @c prebuilt.<pkg>.LIBS: library names inside the bundle
   (@c zlib, @c png16, @c ssl @c crypto). Not @c -lssl or @c zlib.lib.
 - @c prebuilt.<pkg>.DEPENDS: other packages in this bundle that
   this one needs.
+- @c prebuilt.<pkg>.LINKDEPENDS: direct dependencies exported to link consumers.
+  Each must also be in @c DEPENDS. Empty means no additional package link requirements.
 - @c prebuilt.<pkg>.SYSLIBS: OS linker names that are not in the archive
   (@c crypt32, @c ws2_32). Jam applies @c FLinkLibs.
 - @c prebuilt.<pkg>.FRAMEWORKS: macOS framework names.
@@ -243,13 +246,17 @@ Optional fields (ignored by Jam, available for other tools):
 
 Each package entry describes its own libraries, flags and paths. Direct
 dependencies are package names in @c DEPENDS; their usage is not copied into
-this entry. This contract applies to shared and static libraries alike.
+this entry. @c LINKDEPENDS describes the exported consumer link interface.
+Static providers export dependencies required to resolve their objects;
+shared providers export only requirements their consumers must additionally
+link, usually none. This contract applies to shared and static libraries alike.
 Multiple libraries of one package, such as OpenSSL's ssl and crypto, remain
 in that package's @c LIBS list.
 
 @c Prebuilt-Enable imports the own metadata of a package and its bundle
 dependencies. It maps @c DEPENDS onto the common package interface without
-flattening the graph. Already selected providers and explicit hints are
+flattening the graph, and publishes @c LINKDEPENDS as @c pkg.LINKDEPENDS.
+Already selected providers and explicit usage hints are
 preserved. If png is in the bundle, zlib is in the bundle too. There are no
 version ranges or searches for a package outside the bundle.
 
@@ -265,23 +272,33 @@ prebuilt.ID       = windows-x64-msvc-md ;
 prebuilt.PACKAGES = zlib png jpeg freetype openssl ;
 
 prebuilt.zlib.LIBS     = zlib ;
+prebuilt.zlib.LINKDEPENDS = ;
 prebuilt.zlib.VERSION  = 1.3.1 ;
 
 prebuilt.png.LIBS      = png16 ;
 prebuilt.png.DEPENDS   = zlib ;
+prebuilt.png.LINKDEPENDS = ;
 prebuilt.png.VERSION   = 1.6.43 ;
 
 prebuilt.jpeg.LIBS     = jpeg ;
+prebuilt.jpeg.LINKDEPENDS = ;
 prebuilt.jpeg.VERSION  = 3.0.3 ;
 
 prebuilt.freetype.LIBS    = freetype ;
 prebuilt.freetype.DEPENDS = png zlib ;
+prebuilt.freetype.LINKDEPENDS = ;
 prebuilt.freetype.VERSION = 2.13.2 ;
 
 prebuilt.openssl.LIBS     = ssl crypto ;
+prebuilt.openssl.LINKDEPENDS = ;
 prebuilt.openssl.SYSLIBS  = crypt32 ws2_32 advapi32 user32 ;
 prebuilt.openssl.VERSION  = 3.3.1 ;
 @endcode
+
+This example assumes shared libraries with private package dependencies.
+For static PNG, use @c prebuilt.png.LINKDEPENDS = zlib ; instead.
+An empty link interface never falls back to @c DEPENDS. Regenerate bundles
+and build configurations when adopting this interface.
 
 A macOS bundle uses a three-part @c prebuilt.ID such as @c macos-arm64-clang.
 The Windows @c mdd folder uses @c prebuilt.ID = windows-x64-msvc-mdd and
@@ -312,7 +329,8 @@ still raw, @c LINKFLAGS still extra flags), persists them with
 Jamconfigure calls @c Prebuilt-Import root once after fetch. That binds the
 bundle. @c Prebuilt-Enable pkg fills still-empty @c pkg.* flag variables when
 the bundle lists that package, and does the same for its bundle dependencies.
-It also imports @c pkg.DEPENDS and leaves @c pkg.TARGET empty. Configure
+It also imports @c pkg.DEPENDS, publishes @c pkg.LINKDEPENDS including empty
+lists, and leaves @c pkg.TARGET empty. Configure
 probes include dependency requirements without copying them into the package's
 own values. @c Package-Configure persists the graph's separate package values,
 including dependencies without their own Pt-specific probe.
@@ -346,10 +364,10 @@ Package-Status zlib ;
 @endcode
 
 @c Package-Status prints whether the package was found, its own usage and
-@c DEPENDS. @c *-Configure and
+both @c DEPENDS and @c LINKDEPENDS. @c *-Configure and
 @c Builtin-Configure persist through @c Package-Configure when the package
 was found. A builtin package @c Jamconfigure publishes the six variables,
-including @c pkg.TARGET. @c WITH_BUILTIN_xxx only records the
+including @c pkg.TARGET, and both dependency lists. @c WITH_BUILTIN_xxx only records the
 @c --with-inline-xxx option; @c WITH_xxx holds the result.
 
 OpenSSL is package @c openssl, mbedTLS is package @c mbedtls. Jamconfigure
@@ -358,29 +376,30 @@ selects the Pt-Ssl backend with sequential @c if ! $(WITH_SSL) steps:
 @c --with-mbedtls, then default openssl, then default mbedtls, then
 @c nossl. Success sets @c WITH_SSL and @c PT_SSL_IMPL.
 
-Jamfiles do not mention @c prebuilt.ROOT. They read the accessors:
+Consumer Jamfiles do not mention @c prebuilt.ROOT. They resolve one exported
+package list for includes, defines and linking, then read the accessors:
 
 @code
-local packages = [ Package-Dependencies png jpeg freetype ] ;
+local deps = [ Package-LinkDependencies png jpeg freetype ] ;
 
-if [ Package-Includes $(packages) ]
+if [ Package-Includes $(deps) ]
 {
-  SubDirHdrs [ Package-Includes $(packages) ] ;
+  SubDirHdrs [ Package-Includes $(deps) ] ;
 }
 
-if [ Package-Defines $(packages) ]
+if [ Package-Defines $(deps) ]
 {
-  SubDirC++Flags [ Package-Defines $(packages) ] ;
+  SubDirC++Flags [ Package-Defines $(deps) ] ;
 }
 
-if [ Package-Target $(packages) ]
+if [ Package-Target $(deps) ]
 {
-  LinkLibraries mylib : [ Package-Target $(packages) ] ;
+  LinkLibraries mylib : [ Package-Target $(deps) ] ;
 }
 
-LinkLibs  mylib : [ Package-LinkLibs $(packages) ] ;
-LinkFlags mylib : [ FLibPath [ Package-LibDir $(packages) ] ]
-          [ Package-LinkFlags $(packages) ] ;
+LinkLibs  mylib : [ Package-LinkLibs $(deps) ] ;
+LinkFlags mylib : [ FLibPath [ Package-LibDir $(deps) ] ]
+          [ Package-LinkFlags $(deps) ] ;
 @endcode
 
 @c pkg.LIBDIR is raw. The consumer applies @c FLibPath when passing it to
@@ -389,17 +408,25 @@ LinkFlags mylib : [ FLibPath [ Package-LibDir $(packages) ] ]
 @c Package-Dependencies returns the inputs and all transitive dependencies,
 each package once, with consumers before dependencies. Discovery order breaks
 ties; cycles and unknown package names are errors. For PNG and FreeType sharing
-zlib, the zlib package is included once after both consumers. The usage getters
+zlib, the zlib package is included once after both consumers.
+@c Package-LinkDependencies uses only @c LINKDEPENDS with the same ordering
+and uniqueness. An empty exported interface stops private link propagation,
+but does not remove a package explicitly named as an input or reached through
+another exported path. Its exported direct dependencies must also be in
+@c DEPENDS. The usage getters
 accept package lists and read only their own properties without another graph
 walk. They preserve raw argument order and do not deduplicate linker tokens.
 
 For example @c Package-Includes png returns only PNG's include paths.
-Passing @c [ Package-Dependencies png ] also includes zlib's paths, whether
-zlib is builtin, prebuilt or custom. Each package has one selected provider.
+Passing @c [ Package-LinkDependencies png ] includes zlib's paths only when
+an exported dependency requires zlib. Provider builds and deployment use the
+complete graph from @c Package-Dependencies, including private dependencies.
+Each package has one selected provider.
 Already flattened external pkg-config output is not decomposed into packages;
 its embedded dependencies must not also be declared as separate graph edges.
 
-Link lines take @c LIBS, @c SYSLIBS and @c FRAMEWORKS from each expanded package.
+Link lines take @c LIBS, @c SYSLIBS and @c FRAMEWORKS from each package in the
+exported link graph.
 MSVC OpenSSL still needs @c crypt32 @c ws2_32 @c advapi32 @c user32 on the
 line (@c prebuilt.openssl.SYSLIBS).
 
@@ -444,7 +471,8 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
   Returns @c pkg when the loaded bundle lists it, empty otherwise. On
   success fills still-empty @c pkg.INCLUDES, @c pkg.DEFINES,
   @c pkg.LINKLIBS, @c pkg.LIBDIR, @c pkg.LINKFLAGS and @c pkg.DEPENDS
-  for it and its bundle dependencies. Preserves already selected providers
+  for it and its bundle dependencies, and publishes @c pkg.LINKDEPENDS,
+  including empty lists. Preserves already selected providers
   and explicit hints. Leaves @c pkg.TARGET empty.
 
 - @c Prebuilt-Has ( pkg ) \n
@@ -540,6 +568,13 @@ must be unique across the listed packages, because they end up in the same
 directory. For a smaller set, name the packages directly. To include packages
 that one of them depends on, use @c local packages = [ Prebuilt-Depends openssl ] ;.
 
+Deployment follows the complete @c DEPENDS graph, not @c LINKDEPENDS.
+Shared PNG and FreeType may omit zlib from their exported link interfaces,
+while zlib remains reachable for deployment. Runtime accessors read only
+the named packages' own @c RUNTIME entries and do not expand either graph.
+For mixed source/prebuilt providers, resolve the selected provider graph
+with @c Package-Dependencies before choosing runtime files from the prebuilt providers.
+
 An application that needs modules, such as OpenSSL providers, finds them with
 @c Prebuilt-Lib and @c Prebuilt-Files, and chooses the destination and search
 path itself:
@@ -566,7 +601,8 @@ A generator, including one driven by Conan in CI, writes the same layout:
 - @c meta/format, @c meta/version and @c meta/id, one line each
 - One directory per package: @c $(pkg)/include, @c $(pkg)/lib, @c $(pkg)/bin
 - @c prebuilt.jam: library names to @c prebuilt.<pkg>.LIBS, other
-  packages in this bundle to @c prebuilt.<pkg>.DEPENDS, OS linker names to
+  packages in this bundle to @c prebuilt.<pkg>.DEPENDS, exported link
+  dependencies to @c prebuilt.<pkg>.LINKDEPENDS, OS linker names to
   @c prebuilt.<pkg>.SYSLIBS, macOS frameworks to
   @c prebuilt.<pkg>.FRAMEWORKS, extra include dirs to
   @c prebuilt.<pkg>.INCLUDES
@@ -579,3 +615,11 @@ A generator, including one driven by Conan in CI, writes the same layout:
 - Check: @c zlib/include/zlib.h, @c zlib/lib/zlib.lib or @c libz.a, @c bin/
   when shared, @c meta/format, @c prebuilt.jam, no version directories,
   no absolute machine paths
+
+The Conan deployer derives @c LINKDEPENDS from package types and the
+@c transitive_libs requirement trait. Explicit link-visibility declarations
+take precedence. Otherwise static and header-library providers forward
+their required link dependencies, while shared providers do not forward
+private dependencies. The generator does not infer linkage from @c RUNTIME
+or from @c .lib filenames, which can name either static or import libraries.
+It emits a @c LINKDEPENDS assignment for every exported package, even when empty.

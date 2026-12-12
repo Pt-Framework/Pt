@@ -72,7 +72,7 @@ def _host_items(conanfile):
     return list(host.items())
 
 
-def _direct_host_names(dep):
+def _direct_host_names(dep, link_only=False):
     names = []
     seen = set()
     deps = dep.dependencies
@@ -88,6 +88,14 @@ def _direct_host_names(dep):
             continue
         if filter_direct and not getattr(require, "direct", True):
             continue
+        if link_only:
+            if not require.libs and not (other.package_type == "header-library" and require.headers):
+                continue
+            exports_link = require.transitive_libs
+            if exports_link is None:
+                exports_link = dep.package_type in ("static-library", "header-library")
+            if not exports_link:
+                continue
         name = _prefix_name(other.ref.name)
         if name not in seen:
             seen.add(name)
@@ -112,8 +120,8 @@ def _extra_includes(pkg_name, cpp, package_folder):
     return extras
 
 
-def _jam_assign(name, values):
-    if not values:
+def _jam_assign(name, values, allow_empty=False):
+    if not values and not allow_empty:
         return None
     if isinstance(values, str):
         values = [values]
@@ -140,6 +148,7 @@ def _write_prebuilt_jam(path, prebuilt_id, packages):
         fields = [
             ("LIBS", pkg["libs"]),
             ("DEPENDS", pkg["depends"]),
+            ("LINKDEPENDS", pkg["linkdepends"]),
             ("SYSLIBS", pkg["syslibs"]),
             ("FRAMEWORKS", pkg["frameworks"]),
             ("LINKFLAGS", pkg["linkflags"]),
@@ -151,7 +160,8 @@ def _write_prebuilt_jam(path, prebuilt_id, packages):
         ]
         written = False
         for field, values in fields:
-            line = _jam_assign("prebuilt.{}.{}".format(name, field), values)
+            line = _jam_assign("prebuilt.{}.{}".format(name, field), values,
+                               allow_empty=field == "LINKDEPENDS")
             if line:
                 lines.append(line)
                 written = True
@@ -228,6 +238,8 @@ def deploy(graph, output_folder, **kwargs):
     for pkg in packages:
         depends = [n for n in _direct_host_names(pkg["dep"]) if n in exported and n != pkg["name"]]
         pkg["depends"] = depends
+        pkg["linkdepends"] = [name for name in _direct_host_names(pkg["dep"], link_only=True)
+                              if name in exported and name != pkg["name"]]
         del pkg["dep"]
 
     if not packages:

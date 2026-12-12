@@ -255,12 +255,14 @@ jobs:
             Write-Error "prebuilt.jam prebuilt.ID is not $id"
             exit 1
           }
-          if ($text -notmatch "prebuilt\.PACKAGES\s+=") {
+          $packagesMatch = [regex]::Match($text, '(?m)^prebuilt\.PACKAGES\s*=\s*([^;]*);')
+          if (-not $packagesMatch.Success -or [string]::IsNullOrWhiteSpace($packagesMatch.Groups[1].Value)) {
             Write-Error "prebuilt.jam missing prebuilt.PACKAGES"
             exit 1
           }
+          $packages = @($packagesMatch.Groups[1].Value.Trim() -split '\s+' | Where-Object { $_ })
           foreach ($pkg in @("zlib", "png", "jpeg", "freetype", "openssl")) {
-            if ($text -notmatch "prebuilt\.PACKAGES\s+=\s+[^;]*\b$pkg\b") {
+            if ($packages -notcontains $pkg) {
               Write-Error "prebuilt.PACKAGES missing $pkg"
               exit 1
             }
@@ -268,6 +270,42 @@ jobs:
           if ($text -match "PREBUILT_PACKAGES_JAM_INCLUDED|PREBUILT_PACKAGE_|ZLIB_INCLUDES|FLinkLibs|full_deploy|\.conan2|D:\\a\\|C:/Users/") {
             Write-Error "prebuilt.jam contains forbidden tokens or absolute CI paths"
             exit 1
+          }
+
+          $linkDependencies = @{}
+          foreach ($pkg in $packages) {
+            $escapedPackage = [regex]::Escape($pkg)
+            $linkMatches = [regex]::Matches($text, "(?m)^prebuilt\.$escapedPackage\.LINKDEPENDS\s*=\s*([^;]*);")
+            if ($linkMatches.Count -ne 1) {
+              Write-Error "Expected exactly one prebuilt.$pkg.LINKDEPENDS assignment"
+              exit 1
+            }
+            $dependsMatch = [regex]::Match($text, "(?m)^prebuilt\.$escapedPackage\.DEPENDS\s*=\s*([^;]*);")
+            $depends = @($dependsMatch.Groups[1].Value.Trim() -split '\s+' | Where-Object { $_ })
+            $exported = @($linkMatches[0].Groups[1].Value.Trim() -split '\s+' | Where-Object { $_ })
+            foreach ($dependency in $depends) {
+              if ($packages -notcontains $dependency) {
+                Write-Error "Unknown dependency $dependency in prebuilt.$pkg.DEPENDS"
+                exit 1
+              }
+            }
+            foreach ($dependency in $exported) {
+              if ($packages -notcontains $dependency) {
+                Write-Error "Unknown link dependency $dependency in prebuilt.$pkg.LINKDEPENDS"
+                exit 1
+              }
+              if ($depends -notcontains $dependency) {
+                Write-Error "Link dependency $dependency is not in prebuilt.$pkg.DEPENDS"
+                exit 1
+              }
+            }
+            $linkDependencies[$pkg] = $exported
+          }
+          foreach ($pkg in @("png", "freetype")) {
+            if ($linkDependencies[$pkg].Count -ne 0) {
+              Write-Error "Expected an empty LINKDEPENDS interface for shared $pkg"
+              exit 1
+            }
           }
 
           foreach ($m in [regex]::Matches($text, 'prebuilt\.(\S+)\.RUNTIME\s+=\s+([^;]+);')) {

@@ -5,8 +5,9 @@ JAMBASE_PACKAGE_JAM_INCLUDED = true ;
 #
 # Common variable interface for source and prebuilt packages. A package
 # name pkg exposes its own pkg.INCLUDES, pkg.DEFINES, pkg.LINKLIBS,
-# pkg.LIBDIR, pkg.LINKFLAGS and pkg.TARGET, plus direct pkg.DEPENDS.
-# Package-Dependencies expands package names before list queries. This module
+# pkg.LIBDIR, pkg.LINKFLAGS and pkg.TARGET, plus direct pkg.DEPENDS
+# and exported pkg.LINKDEPENDS. Package-Dependencies expands the full graph;
+# Package-LinkDependencies expands the consumer link graph. This module
 # knows nothing about prebuilt bundles, source package roots, configure
 # options, or resolution order.
 #
@@ -117,11 +118,23 @@ rule Package-Depends ( packages * )
     return [ Package-Property $(packages) : DEPENDS ] ;
 }
 
+# Returns only the named packages' exported direct link dependencies.
+rule Package-LinkDepends ( packages * )
+{
+    return [ Package-Property $(packages) : LINKDEPENDS ] ;
+}
 
 # Replaces the package's direct dependencies with package names, not targets.
 rule Package-SetDepends ( pkg : packages * )
 {
     local name = $(pkg).DEPENDS ;
+    $(name) = $(packages) ;
+}
+
+# Replaces the exported link interface. Empty means no exported dependencies.
+rule Package-SetLinkDepends ( pkg : packages * )
+{
+    local name = $(pkg).LINKDEPENDS ;
     $(name) = $(packages) ;
 }
 
@@ -188,9 +201,8 @@ rule Package-SetTarget ( pkg : values * )
     $(name) = $(values) ;
 }
 
-# Returns all named packages and their transitive DEPENDS once, with consumers
-# before dependencies. Discovery order breaks ties. Unknown names and cycles exit.
-rule Package-Dependencies ( packages * )
+# internal
+rule Package-Dependecies-Impl ( packages * : field )
 {
     local remaining ;
     local pending = $(packages) ;
@@ -205,7 +217,7 @@ rule Package-Dependencies ( packages * )
             local known ;
 
             for local field in INCLUDES DEFINES LINKLIBS LIBDIR LINKFLAGS
-                               TARGET DEPENDS FOUND
+                               TARGET DEPENDS LINKDEPENDS FOUND
             {
                 known += [ Package-Property $(pkg) : $(field) ] ;
             }
@@ -215,8 +227,22 @@ rule Package-Dependencies ( packages * )
                 Exit "Error: unknown package:" $(pkg) ;
             }
 
+            # TODO: this check ia nor neccessary
+            if $(field) = LINKDEPENDS
+            {
+                local depends = [ Package-Depends $(pkg) ] ;
+                for local dependency in [ Package-LinkDepends $(pkg) ]
+                {
+                    if ! $(dependency) in $(depends)
+                    {
+                        Exit "Error: exported link dependency not in DEPENDS:"
+                             $(pkg) : $(dependency) ;
+                    }
+                }
+            }
+
             remaining += $(pkg) ;
-            pending += [ Package-Depends $(pkg) ] ;
+            pending += [ Package-Property $(pkg) : $(field) ] ;
         }
     }
 
@@ -224,7 +250,7 @@ rule Package-Dependencies ( packages * )
 
     while $(remaining)
     {
-        local required = [ Package-Depends $(remaining) ] ;
+        local required = [ Package-Property $(remaining) : $(field) ] ;
         local free ;
         local rest ;
 
@@ -252,6 +278,20 @@ rule Package-Dependencies ( packages * )
     return $(result) ;
 }
 
+# Returns the full graph once, with consumers before dependencies.
+# Discovery order breaks ties. Unknown names and cycles exit.
+rule Package-Dependencies ( packages * )
+{
+    return [ Package-Dependecies-Impl $(packages) : DEPENDS ] ;
+}
+
+# Returns the exported link graph once, with consumers before dependencies.
+# Empty link interfaces do not forward DEPENDS.
+rule Package-LinkDependencies ( packages * )
+{
+    return [ Package-Dependecies-Impl $(packages) : LINKDEPENDS ] ;
+}
+
 # Package-Status <pkg>
 #
 # Prints whether the package was found, then its own usage and dependencies
@@ -272,6 +312,7 @@ rule Package-Status ( pkg : name ? )
     EchoOption $(pkg).LINKFLAGS : "$(desc) link flags" ;
     EchoOption $(pkg).TARGET    : "$(desc) target" ;
     EchoOption $(pkg).DEPENDS   : "$(desc) dependencies" ;
+    EchoOption $(pkg).LINKDEPENDS : "$(desc) link dependencies" ;
 }
 
 # Package-Configure <pkg>
@@ -284,7 +325,9 @@ rule Package-Configure ( pkg )
 {
     $(pkg).FOUND = yes ;
 
-    for local package in [ Package-Dependencies $(pkg) ]
+    local packages = [ Package-Dependencies $(pkg) ] ;
+
+    for local package in $(packages)
     {
         Configure $(package).INCLUDES ;
         Configure $(package).DEFINES ;
@@ -293,6 +336,7 @@ rule Package-Configure ( pkg )
         Configure $(package).LINKFLAGS ;
         Configure $(package).TARGET ;
         Configure $(package).DEPENDS ;
+        Configure $(package).LINKDEPENDS ;
     }
 
     Configure $(pkg).FOUND ;

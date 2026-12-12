@@ -7,7 +7,7 @@ SubDirObjects $(PT_OUTPUT_OBJECT) Pt-Ssl ;
 local deps ;
 if $(PT_SSL_IMPL) = openssl || $(PT_SSL_IMPL) = mbedtls
 {
-    deps = [ Package-Dependencies $(PT_SSL_IMPL) ] ;
+    deps = [ Package-LinkDependencies $(PT_SSL_IMPL) ] ;
 }
 
 if [ Package-Includes $(deps) ]
