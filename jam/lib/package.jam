@@ -227,20 +227,6 @@ rule Package-Dependecies-Impl ( packages * : field )
                 Exit "Error: unknown package:" $(pkg) ;
             }
 
-            # TODO: this check ia nor neccessary
-            if $(field) = LINKDEPENDS
-            {
-                local depends = [ Package-Depends $(pkg) ] ;
-                for local dependency in [ Package-LinkDepends $(pkg) ]
-                {
-                    if ! $(dependency) in $(depends)
-                    {
-                        Exit "Error: exported link dependency not in DEPENDS:"
-                             $(pkg) : $(dependency) ;
-                    }
-                }
-            }
-
             remaining += $(pkg) ;
             pending += [ Package-Property $(pkg) : $(field) ] ;
         }
