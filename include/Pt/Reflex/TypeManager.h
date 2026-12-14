@@ -332,13 +332,29 @@ class PT_REFLEX_API TypeManager
 
         void registerType(Type& type, GenericType& gen, Type& t1);
 
+        /** @brief Detaches @a type without deleting it.
+
+            The caller becomes responsible for a type with refs() == 0.
+        */
         bool unregisterType(Type& type);
+
+        /** @brief Detaches @a type and deletes it if the manager owns it (refs() == 0).
+        */
+        bool removeType(Type& type);
 
         void registerType(GenericType& type);
 
         bool registerFunction(Pt::Reflex::FunctionInfo* fi);
 
+        /** @brief Detaches @a fi without deleting it.
+
+            The caller becomes responsible for a function with refs() == 0.
+        */
         bool unregisterFunction(Pt::Reflex::FunctionInfo* fi);
+
+        /** @brief Detaches @a fi and deletes it if the manager owns it (refs() == 0).
+        */
+        bool removeFunction(Pt::Reflex::FunctionInfo* fi);
 
         Pt::Reflex::FunctionInfo* function(const std::string& name);
 

@@ -216,12 +216,6 @@ bool FunctionTable::remove(Pt::Reflex::FunctionInfo* fi)
         if( *it == fi )
         {
             _entries.erase(it);
-
-            if( fi->refs() == 0 )
-            {
-                delete fi;
-            }
-
             return true;
         }
     }
@@ -341,12 +335,6 @@ bool TypeTable::remove(Pt::Reflex::Type* type)
         if( *it == type )
         {
             _entries.erase(it);
-
-            if( type->refs() == 0 )
-            {
-                delete type;
-            }
-
             return true;
         }
     }
@@ -418,6 +406,18 @@ bool TypeManager::unregisterType(Type& type)
     }
 
     return ok;
+}
+
+
+bool TypeManager::removeType(Type& type)
+{
+    if( ! this->unregisterType(type) )
+        return false;
+
+    if( type.refs() == 0 )
+        delete &type;
+
+    return true;
 }
 
 
@@ -535,6 +535,18 @@ bool TypeManager::unregisterFunction(Pt::Reflex::FunctionInfo* fi)
     }
 
     return ok;
+}
+
+
+bool TypeManager::removeFunction(Pt::Reflex::FunctionInfo* fi)
+{
+    if( ! this->unregisterFunction(fi) )
+        return false;
+
+    if( fi->refs() == 0 )
+        delete fi;
+
+    return true;
 }
 
 
