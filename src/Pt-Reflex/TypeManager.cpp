@@ -219,7 +219,7 @@ bool FunctionTable::remove(Pt::Reflex::FunctionInfo* fi)
 
             if( fi->refs() == 0 )
             {
-                delete &fi;
+                delete fi;
             }
 
             return true;
@@ -344,7 +344,7 @@ bool TypeTable::remove(Pt::Reflex::Type* type)
 
             if( type->refs() == 0 )
             {
-                delete &type;
+                delete type;
             }
 
             return true;
@@ -373,12 +373,6 @@ TypeManager::~TypeManager()
     for( it = _functions.begin(); it != _functions.end(); ++it)
     {
         it->setParent(0);
-    }
-
-    for( it = _functions.begin(); it != _functions.end(); ++it)
-    {
-        if( it->refs() == 0 )
-            delete &(*it);
     }
 
     Pt::Reflex::TypeTable::Iterator tit;
