@@ -7,7 +7,7 @@
             "description": "Select configuration options",
             "options": [
                 { "label": "Debug",   "value": "-sCONFIG=debug --debug" },
-                { "label": "Release", "value": "-sCONFIG=release --debug --optimize" }
+                { "label": "Release", "value": "-sCONFIG=release --optimize --debug-info" }
             ],
             "default": "Debug"
         },

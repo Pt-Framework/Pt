@@ -12,9 +12,10 @@ JAMBASE_PREBUILT_JAM_INCLUDED = true ;
 Load fetch.jam ;
 Load package.jam ;
 
-# Identity: <os>-<arch>-<toolset>[-<abi>]. Windows always has md/mdd.
-# ABI auto-map is WITH_DEBUG && ! WITH_OPTIM -> mdd, else md.
+# Prebuilt-Id <abi>
 #
+# Returns the platfrom tuple with the -<abi> suffix:
+# <os>-<arch>-<toolset>[-<abi>].
 rule Prebuilt-Id ( abi ? )
 {
     local os = $(TARGET_OS:L) ;

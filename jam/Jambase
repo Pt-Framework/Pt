@@ -138,21 +138,32 @@ if $(JAM_SWITCH) || $(JAM_CONFIGURE)
     EchoOption OS : "Build Host OS" : $(OS:L) ;
     EchoOption OSPLAT : "Host Platform" ;
 
-    if --debug in $(ARGV)
+    WITH_DEBUG = [ HasOption --debug ] ;
+    Configure WITH_DEBUG ;
+    EchoOption --debug : "Debug Build" : $(WITH_DEBUG:E="no") ;
+
+    if $(WITH_DEBUG)
     {
-        WITH_DEBUG = yes ;
         CONFIG ?= debug ;
     }
 
-    EchoOption --debug : "Debug Build" : $(WITH_DEBUG:E="no") ;
+    WITH_OPTIM = [ HasOption --optimize ] ;
+    EchoOption --optimize : "Optimized Build" : $(WITH_OPTIM:E="no") ;
 
-    if --optimize in $(ARGV)
+    if $(WITH_OPTIM)
     {
-        WITH_OPTIM = yes ;
         CONFIG ?= release ;
     }
 
-    EchoOption --optimize : "Optimized Build" : $(WITH_OPTIM:E="no") ;
+    if $(WITH_DEBUG)
+    {
+        WITH_DEBUG_INFO = yes ;
+    }
+    else
+    {
+        WITH_DEBUG_INFO = [ HasOption --debug-info ] ;
+        EchoOption --debug-info : "Debug information" : $(WITH_DEBUG_INFO:E="no") ;
+    }
 
     STDC++ ?= [ GetOption --stdc++ ] ;
 

@@ -91,7 +91,7 @@ rule CheckCc
     if $(WITH_DEBUG)
     {
         # -gsource-map or -g
-        CCFLAGS += -DDEBUG -D_DEBUG -g ;
+        CCFLAGS += -DDEBUG -D_DEBUG ;
 
         # works only with static linking: -sASSERTIONS=2 -sSAFE_HEAP=1 -sSTACK_OVERFLOW_CHECK
 
@@ -102,6 +102,12 @@ rule CheckCc
     {
         CCFLAGS += -DNDEBUG ;
         LINKFLAGS ?= -msimd128 -pthread -sSTACK_SIZE=6MB -sINITIAL_MEMORY=96MB -sSHARED_MEMORY=1 -sIMPORTED_MEMORY=1 ;
+    }
+
+    if $(WITH_DEBUG_INFO)
+    {
+        CCFLAGS += -g ;
+        LINKFLAGS += -g ;
     }
 
     if $(WITH_OPTIM)
@@ -147,11 +153,16 @@ rule CheckC++
     if $(WITH_DEBUG)
     {
         # -gsource-map or -g
-        C++FLAGS += -DDEBUG -g ;
+        C++FLAGS += -DDEBUG ;
     }
     else
     {
         C++FLAGS += -DNDEBUG ;
+    }
+
+    if $(WITH_DEBUG_INFO)
+    {
+        C++FLAGS += -g ;
     }
 
     Configure C++FLAGS ;
@@ -265,5 +276,5 @@ rule SharedLibrary-LinkSharedLibraries
 actions Link bind NEEDLIBS SHLIBS RPATHLIBS
 {
   $(TOOLSET_SET_PATH)
-  $(LINK) $(>) $(LINKFLAGS) -L$(SHLIBS:P) -l$(LINKSHLIBS:B) $(WARN) -o $(<) $(UNDEFS) $(LINKLIBS) $(NEEDLIBS)
+    $(LINK) $(>) $(OPTIM) $(LINKFLAGS) -L$(SHLIBS:P) -l$(LINKSHLIBS:B) $(WARN) -o $(<) $(UNDEFS) $(LINKLIBS) $(NEEDLIBS)
 }

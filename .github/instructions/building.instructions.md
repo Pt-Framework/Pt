@@ -27,7 +27,7 @@ description: "Build system & setup"
   `jam.bat configure -sCONFIG=debug --debug`
 
 - Configure release build:
-  `jam.bat configure -sCONFIG=release --debug --optimize`
+  `jam.bat configure -sCONFIG=release --optimize --debug-info`
 
 - Switch to debug configuration:
   `jam.bat switch debug`
@@ -41,8 +41,17 @@ description: "Build system & setup"
 - `-sCONFIG=<Config>` sets configuration name, determines the output subdirectory
   under `build/<Config>/` and `build/<Config>/obj/`
 - Run `jam.bat switch <Config>` before building to confirm the active configuration.
-- `--debug` — enable debug symbols
-- `--optimize` — enable compiler optimizations
+- `--debug` - enable full debug settings, including debug defines, debug symbols,
+  and the debug runtime on Windows (`/MDd`).
+- `--optimize` - select the toolset-default optimization level without changing
+  debug settings or the runtime. Explicit `-sOPTIM=<flags>` overrides the default.
+- `--debug-info` - enable debug symbols only (`/Zi` and `/DEBUG` on MSVC, `-g`
+  on GCC/Clang), without changing defines, runtime, or optimization.
+- `--debug --optimize` is an optimized debug build and still uses debug libraries.
+- `--optimize --debug-info` is a release build with symbols and release libraries.
+- With neither `--debug` nor `--debug-info`, no debug symbols are requested.
+- Verification configurations must use `-sCONFIG=test-*` so normal `debug` and
+  `release` configurations and their output directories are not overwritten.
 
 ## Prebuilt Dependencies
 

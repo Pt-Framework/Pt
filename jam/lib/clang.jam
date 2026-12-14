@@ -93,11 +93,16 @@ rule CheckCc
 
     if $(WITH_DEBUG)
     {
-        CCFLAGS += -DDEBUG -g ;
+        CCFLAGS += -DDEBUG ;
     }
     else
     {
         CCFLAGS += -DNDEBUG ;
+    }
+
+    if $(WITH_DEBUG_INFO)
+    {
+        CCFLAGS += -g ;
     }
 
     if $(WITH_OPTIM)
@@ -154,11 +159,16 @@ rule CheckC++
 
     if $(WITH_DEBUG)
     {
-        C++FLAGS += -DDEBUG -g ;
+        C++FLAGS += -DDEBUG ;
     }
     else
     {
         C++FLAGS += -DNDEBUG ;
+    }
+
+    if $(WITH_DEBUG_INFO)
+    {
+        C++FLAGS += -g ;
     }
 
     Configure C++FLAGS ;

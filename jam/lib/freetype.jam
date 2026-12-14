@@ -19,9 +19,6 @@ rule Freetype-ConfigureLink ( includes * : defines * : linklibs * : libdir * : l
 {
     local result ;
 
-    local is_debug ;
-    if $(WITH_DEBUG) && ! $(WITH_OPTIM) { is_debug = true ; }
-
     if ! $(result) && $(linklibs)
     {
         if [ Freetype-Probe $(includes) : $(defines) : $(linklibs) : $(libdir) : $(linkflags) ]
@@ -30,7 +27,7 @@ rule Freetype-ConfigureLink ( includes * : defines * : linklibs * : libdir * : l
         }
     }
 
-    if ! $(result) && $(is_debug)
+    if ! $(result) && $(WITH_DEBUG)
     {
         local _linklibs = [ FLinkLibs freetyped ] ;
         if [ Freetype-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]

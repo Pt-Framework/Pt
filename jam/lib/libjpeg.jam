@@ -19,9 +19,6 @@ rule Jpeg-ConfigureLink ( includes * : defines * : linklibs * : libdir * : linkf
 {
     local result ;
 
-    local is_debug ;
-    if $(WITH_DEBUG) && ! $(WITH_OPTIM) { is_debug = true ; }
-
     if ! $(result) && $(linklibs)
     {
         if [ Jpeg-Probe $(includes) : $(defines) : $(linklibs) : $(libdir) : $(linkflags) ]
@@ -30,7 +27,7 @@ rule Jpeg-ConfigureLink ( includes * : defines * : linklibs * : libdir * : linkf
         }
     }
 
-    if ! $(result) && $(is_debug)
+    if ! $(result) && $(WITH_DEBUG)
     {
         local _linklibs = [ FLinkLibs jpegd ] ;
         if [ Jpeg-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]

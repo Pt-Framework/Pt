@@ -142,17 +142,18 @@ rule Gcc-CheckCc
         CCFLAGS += -fPIC ;
     }
 
-    if $(WITH_DEBUG) && $(WITH_OPTIM)
+    if $(WITH_DEBUG)
     {
-        CCFLAGS += -DNDEBUG -g ;
-    }
-    else if $(WITH_DEBUG)
-    {
-        CCFLAGS += -DDEBUG -g ;
+        CCFLAGS += -DDEBUG ;
     }
     else
     {
         CCFLAGS += -DNDEBUG ;
+    }
+
+    if $(WITH_DEBUG_INFO)
+    {
+        CCFLAGS += -g ;
     }
 
     if $(WITH_OPTIM)
@@ -206,17 +207,18 @@ rule Gcc-CheckC++
         C++FLAGS += -fPIC ;
     }
 
-    if $(WITH_DEBUG) && $(WITH_OPTIM)
+    if $(WITH_DEBUG)
     {
-        C++FLAGS += -DNDEBUG -g ;
-    }
-    else if $(WITH_DEBUG)
-    {
-        C++FLAGS += -DDEBUG -g ;
+        C++FLAGS += -DDEBUG ;
     }
     else
     {
         C++FLAGS += -DNDEBUG ;
+    }
+
+    if $(WITH_DEBUG_INFO)
+    {
+        C++FLAGS += -g ;
     }
 
     Configure C++FLAGS ;

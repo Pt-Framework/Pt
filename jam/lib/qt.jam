@@ -56,9 +56,6 @@ rule Qt-ConfigureLink ( includes * : c++flags * : linklibs * : libdir * : linkfl
     local used ;
     local candidate ;
 
-    local is_debug ;
-    if $(WITH_DEBUG) && ! $(WITH_OPTIM) { is_debug = true ; }
-
     if ! $(used) && $(linklibs)
     {
         if [ Qt-Probe $(includes) : $(c++flags) : $(linklibs) : $(libdir) : $(linkflags) ]
@@ -67,7 +64,7 @@ rule Qt-ConfigureLink ( includes * : c++flags * : linklibs * : libdir * : linkfl
         }
     }
 
-    if ! $(used) && $(is_debug)
+    if ! $(used) && $(WITH_DEBUG)
     {
         candidate = $(QT_CHECK_LIBS:S=d.lib) ;
         if [ Qt-Probe $(includes) : $(c++flags) : $(candidate) : $(libdir) : $(linkflags) ]

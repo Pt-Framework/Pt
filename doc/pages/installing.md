@@ -58,17 +58,25 @@ During configuration, all build options will be printed out. Most of them
 can be changed and you can repeat the configure step as often as you like, 
 until the configuration matches your needs.
 
-Debugging support and optimizations can be enabled when the build is 
-configured. Use the command line option '--debug' to enable a debugable 
-build and the option '--optimize' to enable optimized builds. Both options 
-can be mixed, to build binaries with optimization and debugging support: 
+Debug settings, optimization, and debug information are selected independently
+during configuration. The option '--debug' enables full debug settings,
+including debug defines, debug information, and the debug runtime on Windows
+(/MDd). The option '--optimize' selects the toolset-default optimization level
+without changing debug settings or the runtime. The option '--debug-info'
+enables debug information only, without changing defines, runtime, or
+optimization.
+
+To configure a release build with optimization and debug information, use:
 
 @code
-./jam.sh configure --debug --optimize
+./jam.sh configure --optimize --debug-info
 @endcode
 
-Normally, release builds only use the option '--optimize', while debug builds
-only use the option '--debug', respectively.
+Debug builds normally use '--debug'. Combining '--debug --optimize' creates an
+optimized debug build that still uses the debug runtime and debug libraries.
+Adding '--debug-info' to '--debug' is allowed but does not add further debug
+information. With none of these options, the build uses non-debug settings,
+without debug information or optimization.
 
 The other build options are set by setting jam variables on the command line
 or setting environment variables with the same names. When jam is invoked, 
