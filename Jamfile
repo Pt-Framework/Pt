@@ -154,6 +154,7 @@ SubDir PT_TOP include Pt Http ;
 PT_INCLUDES_SUBDIR = [ FDirName $(PT_TOP) include Pt Http ] ;
 PT_INSTALL_INCLUDES = [ GLOB $(PT_INCLUDES_SUBDIR) : *.h  ] ;
 PT_INSTALL_INCLUDES += [ GLOB $(PT_INCLUDES_SUBDIR) : *.tpp  ] ;
+PT_INSTALL_INCLUDES += [ GLOB $(PT_INCLUDES_SUBDIR) : *.hpp  ] ;
 InstallFile [ FDirName $(PT_INSTALL_INCLUDEDIR) Pt Http ] : $(PT_INSTALL_INCLUDES:BS) ;
 
 SubDir PT_TOP include Pt Json ;
