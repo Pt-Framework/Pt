@@ -328,19 +328,15 @@ class PT_REFLEX_API TypeManager
 
         GenericType* getGeneric(const std::string& baseName);
 
+        /** @brief Registers @a type.
+        */
         bool registerType(Type& type);
 
-        void registerType(Type& type, GenericType& gen, Type& t1);
-
-        /** @brief Detaches @a type without deleting it.
-
-            The caller becomes responsible for a type with refs() == 0.
+        /** @brief Unregisters @a type.
         */
         bool unregisterType(Type& type);
 
-        /** @brief Detaches @a type and deletes it if the manager owns it (refs() == 0).
-        */
-        bool removeType(Type& type);
+        void registerType(Type& type, GenericType& gen, Type& t1);
 
         void registerType(GenericType& type);
 

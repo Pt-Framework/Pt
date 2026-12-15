@@ -231,15 +231,6 @@ TypeTable::TypeTable()
 
 TypeTable::~TypeTable()
 {
-    for(Iterator it = begin(); it != end(); ++it)
-    {
-        Pt::Reflex::Type& type = *it;
-
-        if( type.refs() == 0 )
-        {
-            delete &type;
-        }
-    }
 }
 
 
@@ -406,18 +397,6 @@ bool TypeManager::unregisterType(Type& type)
     }
 
     return ok;
-}
-
-
-bool TypeManager::removeType(Type& type)
-{
-    if( ! this->unregisterType(type) )
-        return false;
-
-    if( type.refs() == 0 )
-        delete &type;
-
-    return true;
 }
 
 

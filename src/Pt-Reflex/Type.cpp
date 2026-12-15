@@ -211,7 +211,7 @@ bool ConstructorTable::remove(Pt::Reflex::ConstructorInfo* ci)
 
             if( ci->unref() == 0 )
             {
-                delete &ci;
+                delete ci;
             }
 
             return true;
@@ -427,6 +427,9 @@ void MethodTable::insert(Pt::Reflex::MethodInfo* mi)
 
     if( it != _entries.end() )
     {
+        if(*it == mi)
+            return;
+
         if( (*it)->unref() == 0 )
             delete *it;
 
@@ -451,7 +454,7 @@ bool MethodTable::remove(Pt::Reflex::MethodInfo* mi)
 
             if( mi->unref() == 0 )
             {
-                delete &mi;
+                delete mi;
             }
 
             return true;
@@ -469,13 +472,12 @@ PropertyTable::PropertyTable()
 
 PropertyTable::~PropertyTable()
 {
-    Iterator fit;
-    for(fit = begin(); fit != end(); ++fit)
+    for(Iterator pit = begin(); pit != end(); ++pit)
     {
-        Pt::Reflex::PropertyInfo& fi = *fit;
-        if( fi.refs() == 0 )
+        Pt::Reflex::PropertyInfo& pi = *pit;
+        if( pi.unref() == 0 )
         {
-            delete &fi;
+            delete &pi;
         }
     }
 }
@@ -568,7 +570,7 @@ bool PropertyTable::remove(Pt::Reflex::PropertyInfo* fi)
 
             if( fi->unref() == 0 )
             {
-                delete &fi;
+                delete fi;
             }
 
             return true;
@@ -581,7 +583,6 @@ bool PropertyTable::remove(Pt::Reflex::PropertyInfo* fi)
 
 Type::Type(const std::string& name)
 : _tm(0)
-, _refs(1)
 , _name(name)
 , _id(0)
 , _base(0)
@@ -593,7 +594,6 @@ Type::Type(const std::string& name)
 
 Type::Type(const std::type_info& ti, const std::string& name)
 : _tm(0)
-, _refs(1)
 , _name(name)
 , _id(&ti)
 , _base(0)

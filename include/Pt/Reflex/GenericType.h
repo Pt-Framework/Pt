@@ -37,6 +37,8 @@ namespace Pt {
 
 namespace Reflex {
 
+/** @internal @brief Draft of a simple generic type.
+*/
 class PT_REFLEX_API GenericType
 {
     typedef std::map<std::string, Type*> TypeMap;

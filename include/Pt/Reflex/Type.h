@@ -607,9 +607,6 @@ class PT_REFLEX_API Type
 
         void registerMethod(MethodInfo* mi);
 
-        unsigned refs() const
-        { return _refs; }
-
         TypeManager* parent()
         { return _tm; }
 
@@ -626,7 +623,6 @@ class PT_REFLEX_API Type
     private:
         AttributeSet _attributes;
         TypeManager* _tm;
-        unsigned _refs;
         std::string _name;
         const std::type_info* _id;
         Type* _base;
