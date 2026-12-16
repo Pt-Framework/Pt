@@ -150,7 +150,7 @@ class YieldAwaiter
 
     A task that awaits the next() of a cancelled generator is not
     resumed. It stays suspended and its owner must cancel it. Use
-    %Pt::thisTask() and %TaskContext::isCancelled() in the body to detect
+    %TaskContext::current() and %TaskContext::isCancelled() in the body to detect
     a cancellation after callbacks. Destructors of locals in the body
     must not touch coroutines of the same chain during teardown.
 

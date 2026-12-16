@@ -489,14 +489,14 @@ class ThisTask
 /** @brief Provides information about the running task to its own coroutine.
 
     Obtain a %TaskContext inside a %Task or %Generator body with
-    co_await of %Pt::thisTask(). After callbacks or signals that may
+    co_await of %TaskContext::current(). After callbacks or signals that may
     have cancelled the task, %TaskContext::isCancelled() tells whether
     to stop working.
 
     @code
     Pt::Task<> work()
     {
-        const Pt::TaskContext ctx = co_await Pt::thisTask();
+        const Pt::TaskContext ctx = co_await Pt::TaskContext::current();
         notifyListeners();
 
         if( ctx.isCancelled() )
@@ -515,6 +515,15 @@ class ThisTask
 class TaskContext
 {
     public:
+        /** @brief Returns a tag to obtain the %TaskContext of the running task.
+
+            Use it in a %Task or %Generator body as
+            <tt>co_await Pt::TaskContext::current()</tt>. It completes
+            immediately and is not a cancellation point.
+        */
+        static ThisTask current()
+        { return ThisTask(); }
+
         /** @brief Returns true if the task or a task awaiting it was cancelled.
 
             A cancelled coroutine keeps running until its next co_await,
@@ -556,17 +565,6 @@ class ThisTaskAwaiter
     private:
         const PromiseBase* _promise;
 };
-
-
-/** @brief Returns a tag to obtain the %TaskContext of the running task.
-
-    Use it in a %Task or %Generator body as <tt>co_await Pt::thisTask()</tt>.
-    It completes immediately and is not a cancellation point.
-
-    @ingroup Pt-Coroutines
-*/
-inline ThisTask thisTask()
-{ return ThisTask(); }
 
 
 /** @internal
@@ -786,7 +784,7 @@ class FinalAwaiter
     Such a cancellation is deferred. The owner lets go of the frame at
     once, but the code runs up to the next co_await, co_yield or
     co_return. There the cancelled frame and the tasks it awaits are
-    destroyed. A new awaitable is then not started. Use %Pt::thisTask()
+    destroyed. A new awaitable is then not started. Use %TaskContext::current()
     and %TaskContext::isCancelled() to detect a cancellation after
     callbacks. The result and any exception of a cancelled coroutine
     are discarded.

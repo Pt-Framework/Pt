@@ -49,7 +49,7 @@
     that point keeps running, and the awaitable of that co_await is not
     started. After callbacks, a coroutine can check whether it was
     cancelled with %TaskContext::isCancelled() of the context returned
-    by co_await %Pt::thisTask(). %Task::isRunning() is true while the
+    by co_await %TaskContext::current(). %Task::isRunning() is true while the
     coroutine or one it awaits executes.
 
     An awaitable derived from %Awaiter must only start its operation in

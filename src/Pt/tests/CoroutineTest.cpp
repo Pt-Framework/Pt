@@ -401,13 +401,13 @@ Pt::Task<> contextTask(Pt::Signal<>& signal, bool& before, bool& after, bool& re
 {
     DestroyCount local(count);
 
-    const Pt::TaskContext ctx = co_await Pt::thisTask();
+    const Pt::TaskContext ctx = co_await Pt::TaskContext::current();
     before = ctx.isCancelled();
 
     signal.send();
     after = ctx.isCancelled();
 
-    const Pt::TaskContext ctx2 = co_await Pt::thisTask();
+    const Pt::TaskContext ctx2 = co_await Pt::TaskContext::current();
     reached = true;
     again = ctx2.isCancelled();
 }
@@ -417,7 +417,7 @@ Pt::Task<> contextInner(Pt::Signal<>& signal, bool& seen, bool& reached)
 {
     signal.send();
 
-    const Pt::TaskContext ctx = co_await Pt::thisTask();
+    const Pt::TaskContext ctx = co_await Pt::TaskContext::current();
     reached = true;
     seen = ctx.isCancelled();
 }
@@ -431,7 +431,7 @@ Pt::Task<> contextOuter(Pt::Signal<>& signal, bool& seen, bool& reached)
 
 Pt::Generator<int> contextGenerator(bool& seen)
 {
-    const Pt::TaskContext ctx = co_await Pt::thisTask();
+    const Pt::TaskContext ctx = co_await Pt::TaskContext::current();
     seen = ctx.isCancelled();
     co_yield 1;
 }
