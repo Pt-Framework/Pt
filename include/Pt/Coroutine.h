@@ -37,6 +37,7 @@
 
 #include <coroutine>
 #include <exception>
+#include <new>
 #include <stdexcept>
 #include <utility>
 
@@ -481,6 +482,65 @@ class PromiseBase
 
 
 /** @internal
+
+    Destroys the cancelled frames of a chain after the frame that found the
+    cancellation has returned from await_suspend().
+
+    Some compilers keep the handle returned by await_suspend() in the frame,
+    so a frame must not be destroyed before it returns. The unwinder starts by
+    symmetric transfer and destroys itself when it ends.
+*/
+class TaskUnwinder
+{
+    public:
+        struct promise_type
+        {
+            TaskUnwinder get_return_object()
+            { return TaskUnwinder(std::coroutine_handle<promise_type>::from_promise(*this)); }
+
+            std::suspend_always initial_suspend() noexcept
+            { return {}; }
+
+            std::suspend_never final_suspend() noexcept
+            { return {}; }
+
+            void return_void() noexcept
+            {}
+
+            void unhandled_exception() noexcept
+            { std::terminate(); }
+        };
+
+        // Returns the handle that unwinds the chain of @a promise when it is resumed.
+        static std::coroutine_handle<> start(PromiseBase& promise)
+        {
+            try
+            {
+                return run(&promise)._handle;
+            }
+            catch(const std::bad_alloc&)
+            {
+                promise.unwind();
+                return std::noop_coroutine();
+            }
+        }
+
+    private:
+        explicit TaskUnwinder(std::coroutine_handle<promise_type> handle)
+        : _handle(handle)
+        {}
+
+        static TaskUnwinder run(PromiseBase* chain)
+        {
+            chain->unwind();
+            co_return;
+        }
+
+        std::coroutine_handle<promise_type> _handle;
+};
+
+
+/** @internal
 */
 class ThisTask
 {};
@@ -646,16 +706,20 @@ template<typename A>
 class AwaiterProxy
 {
     private:
-        // The result of await_suspend() for a cancelled chain keeps the coroutine suspended.
-        static void suspended(void*)
-        {}
+        // Keeps the coroutine suspended and destroys the cancelled frames. A returned
+        // handle may live in the frame, so then the frames are destroyed later.
+        static void suspended(PromiseBase& promise, void*)
+        { promise.unwind(); }
 
-        static bool suspended(bool*)
-        { return true; }
+        static bool suspended(PromiseBase& promise, bool*)
+        {
+            promise.unwind();
+            return true;
+        }
 
         template<typename H>
-        static std::coroutine_handle<> suspended(H*)
-        { return std::noop_coroutine(); }
+        static std::coroutine_handle<> suspended(PromiseBase& promise, H*)
+        { return TaskUnwinder::start(promise); }
 
         // The type await_suspend() of the awaitable returns for the coroutine type P.
         template<typename P>
@@ -664,7 +728,8 @@ class AwaiterProxy
 
         // The type the proxy returns, which maps every handle to std::coroutine_handle<>.
         template<typename P>
-        using SuspendResult = decltype(suspended(static_cast<AwaitableResult<P>*>(nullptr)));
+        using SuspendResult = decltype(suspended(std::declval<PromiseBase&>(),
+                                                 static_cast<AwaitableResult<P>*>(nullptr)));
 
     public:
         A&& _awaitable;
@@ -682,10 +747,7 @@ class AwaiterProxy
             PromiseBase* promise = _promise;
 
             if( promise->isCancelled() )
-            {
-                promise->unwind();
-                return suspended(static_cast<R*>(nullptr));
-            }
+                return suspended(*promise, static_cast<R*>(nullptr));
 
             promise->setSuspended();
 
@@ -722,10 +784,7 @@ class FinalAwaiter
             PromiseBase& promise = h.promise();
 
             if( promise.isCancelled() )
-            {
-                promise.unwind();
-                return std::noop_coroutine();
-            }
+                return TaskUnwinder::start(promise);
 
             std::coroutine_handle<> continuation = promise.continuation();
             promise.detach();

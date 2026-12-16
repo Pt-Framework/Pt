@@ -102,10 +102,7 @@ class YieldAwaiter
             PromiseBase& promise = h.promise();
 
             if( promise.isCancelled() )
-            {
-                promise.unwind();
-                return std::noop_coroutine();
-            }
+                return TaskUnwinder::start(promise);
 
             std::coroutine_handle<> continuation = promise.continuation();
             promise.detach();

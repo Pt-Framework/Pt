@@ -233,6 +233,12 @@ rule CheckCc
         }
     }
 
+    if --with-asan in $(ARGV)
+    {
+        CCFLAGS += /fsanitize=address ;
+        LINKFLAGS += /INCREMENTAL:NO ;
+    }
+
     if $(WITH_OPTIM)
     {
         OPTIM ?= /Ox /Ot /Oy ;
@@ -292,6 +298,11 @@ rule CheckC++
     if $(WITH_DEBUG_INFO)
     {
         C++FLAGS += /Zi ;
+    }
+
+    if --with-asan in $(ARGV)
+    {
+        C++FLAGS += /fsanitize=address ;
     }
 
     Configure C++FLAGS ;
