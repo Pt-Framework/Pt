@@ -296,7 +296,7 @@ if $(WITH_PREBUILT)
     }
 
     PT_PREBUILT_ROOT ?= [ FDirName $(PT_TOP) prebuilt $(PREBUILT_ID) ] ;
-    EchoOption PREBUILT_ID : "Using prebuilt" ;
+    EchoOption PREBUILT_ID : "Using prebuilt" : $(PREBUILT_ID) "("$(PREBUILT_RELEASE)")" ;
 
     if $(PREBUILT_UPDATE) || ! [ Prebuilt-Exists $(PT_PREBUILT_ROOT) :
                                                  $(PREBUILT_RELEASE) ]
