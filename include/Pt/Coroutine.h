@@ -38,6 +38,7 @@
 #include <coroutine>
 #include <exception>
 #include <stdexcept>
+#include <utility>
 
 namespace Pt {
 
@@ -82,6 +83,17 @@ class AwaiterBase
     to subscribe to completion and start the work. Implement
     %Awaiter::onCancel() to abort that work. Call %Awaiter::setReady()
     when the operation finishes; that resumes the waiting coroutine.
+
+    %Awaiter::onBegin() only starts the operation. It must neither call
+    %Awaiter::setReady() synchronously nor emit signals that reach user
+    code, because the coroutine is not yet suspended. It may throw. The
+    exception then appears in the coroutine body at the co_await, where
+    it can be caught. If it is thrown, %Awaiter::onCancel() is not
+    called, so %Awaiter::onBegin() must leave nothing running behind.
+
+    When the waiting task is cancelled while its coroutine is running,
+    the awaitable of the next co_await is constructed but never started
+    and then destroyed. Its destructor must cope with that.
 
     Implement await_resume() in the subclass to deliver the result, or
     derive from %BasicAwaiter when the awaitable only needs to produce
@@ -135,8 +147,8 @@ class Awaiter : public AwaiterBase
         template<typename P>
         bool await_suspend(std::coroutine_handle<P> h)
         {
-            _handle = h;
             onBegin();
+            _handle = h;
             return true;
         }
 
@@ -157,9 +169,11 @@ class Awaiter : public AwaiterBase
         /** @brief Resumes the waiting coroutine.
 
             Call this when the asynchronous operation has completed.
-            Typically connect a completion signal to this method.
+            Typically connect a completion signal to this method. It
+            never throws, exceptions of the coroutine body are stored
+            in the task.
         */
-        void setReady()
+        void setReady() noexcept
         {
             if( _handle )
             {
@@ -174,6 +188,10 @@ class Awaiter : public AwaiterBase
 
             Subscribe to completion and begin the work. The coroutine
             remains suspended until %Awaiter::setReady() is called.
+
+            Do not call %Awaiter::setReady() from here and do not
+            emit signals that reach user code. Exceptions are allowed
+            and appear in the coroutine body at the co_await.
         */
         virtual void onBegin() = 0;
 
@@ -249,36 +267,306 @@ class BasicAwaiter<void> : public Awaiter
 
 
 /** @internal
+
+    Shared state of the coroutine frame of a %Task or %Generator.
+
+    A frame is awaited by at most one parent. The frames linked by their
+    parents form an await chain from the innermost frame to the root, which
+    %Task::run() started. The chain is running while it executes on the
+    stack and suspended while its innermost frame waits on an awaiter.
+    Cancelling a running chain only marks the frame. The marked frames
+    are destroyed by unwind() at the next suspension point.
 */
 class PromiseBase
 {
     public:
-        void setFinished()
-        {
-            _pending = nullptr;
-        }
+        /** @brief Sets the handle of the frame this promise belongs to.
+        */
+        void setHandle(std::coroutine_handle<> handle)
+        { _handle = handle; }
 
+        /** @brief Sets the awaiter this frame is suspended on.
+
+            Set it before the suspension, use null if nothing is awaited.
+        */
+        void setAwaiting(AwaiterBase* awaiter)
+        { _awaiter = awaiter; }
+
+        /** @brief Returns true if the frame awaits an awaiter.
+        */
+        bool isAwaiting() const
+        { return _awaiter != nullptr; }
+
+        /** @brief Cancels the awaiter this frame awaits and clears it.
+        */
         void cancel()
         {
-            AwaiterBase* pending = _pending;
-            _pending = nullptr;
-            if(pending)
+            AwaiterBase* awaiter = _awaiter;
+            _awaiter = nullptr;
+
+            if(awaiter)
+                awaiter->cancel();
+        }
+
+        /** @brief Starts the frame as the root of a chain, which has no parent.
+        */
+        void setRoot()
+        {
+            _started = true;
+            _parent = this;
+            setRunning(true);
+        }
+
+        /** @brief Returns true if the frame is the root of a chain.
+        */
+        bool isRoot() const
+        { return _parent == this; }
+
+        /** @brief Starts the frame as awaited by @a parent.
+        */
+        void setParent(PromiseBase& parent)
+        {
+            _started = true;
+            _parent = &parent;
+            setRunning(true);
+        }
+
+        /** @brief Returns the frame that awaits this one.
+
+            Returns null for the root and for a frame that is not attached.
+        */
+        PromiseBase* parent() const
+        { return isRoot() ? nullptr : _parent; }
+
+        /** @brief Returns true if the frame is part of a chain.
+
+            The frame is attached as the root or as an awaited frame.
+        */
+        bool isAttached() const
+        { return _parent != nullptr; }
+
+        /** @brief Leaves the chain at a yield or at the end.
+
+            Stops the chain and releases the parent, which no longer
+            awaits an awaiter.
+        */
+        void detach()
+        {
+            PromiseBase* p = parent();
+            setRunning(false);
+
+            if(p)
+                p->_awaiter = nullptr;
+
+            _parent = nullptr;
+        }
+
+        /** @brief Returns the handle of the parent, which resumes when this frame yields or ends.
+
+            Returns an empty handle if there is no parent. Read it
+            before detach().
+        */
+        std::coroutine_handle<> continuation() const
+        {
+            const PromiseBase* p = parent();
+            return p ? p->_handle : std::coroutine_handle<>();
+        }
+
+        /** @brief Stops the chain because the awaiter takes over.
+        */
+        void setSuspended()
+        { setRunning(false); }
+
+        /** @brief Runs the chain again because the awaiter is done.
+        */
+        void setResumed()
+        {
+            setRunning(true);
+            _awaiter = nullptr;
+        }
+
+        /** @brief Returns true if the frame was started.
+        */
+        bool isStarted() const
+        { return _started; }
+
+        /** @brief Returns true if the frame or a frame it awaits is executing.
+        */
+        bool isRunning() const
+        { return _running; }
+
+        /** @brief Marks the frame as cancelled while its chain runs.
+        */
+        void setCancelled()
+        { _cancelled = true; }
+
+        /** @brief Returns true if this frame or a frame that awaits it is cancelled.
+        */
+        bool isCancelled() const
+        {
+            for( const PromiseBase* p = this; p; p = p->parent() )
             {
-                pending->cancel();
+                if(p->_cancelled)
+                    return true;
+            }
+
+            return false;
+        }
+
+        /** @brief Destroys the cancelled frames and the frames they await.
+
+            Call it from the innermost frame at a suspension point and only if
+            isCancelled() is true. The frames are unwound from the innermost
+            to the outermost cancelled one. Frames above it keep waiting. No
+            frame may be accessed afterwards.
+        */
+        void unwind()
+        {
+            PromiseBase* top = nullptr;
+
+            // Stop the chain and find the frame on top of the cancelled frames.
+            for(PromiseBase* p = this; p; p = p->parent())
+            {
+                p->_running = false;
+
+                if(p->_cancelled)
+                    top = p->parent();
+            }
+
+            _awaiter = nullptr;
+
+            // Destroy the cancelled frames and the frames they await.
+            PromiseBase* p = this;
+            while(p != top)
+            {
+                PromiseBase* next = p->parent();
+
+                if(p->_cancelled)
+                {
+                    std::coroutine_handle<> handle = p->_handle;
+                    p->cancel();
+                    handle.destroy();
+                }
+
+                p = next;
             }
         }
 
-        AwaiterBase*            _pending      = nullptr;
-        std::coroutine_handle<> _continuation = nullptr;
-        PromiseBase*            _outer        = nullptr;
-
     protected:
         PromiseBase() = default;
+
         ~PromiseBase() = default;
 
         PromiseBase(const PromiseBase&) = delete;
+
         PromiseBase& operator=(const PromiseBase&) = delete;
+
+    private:
+        /** @brief Marks this frame and all frames that await it as running or suspended.
+        */
+        void setRunning(bool on)
+        {
+            for( PromiseBase* p = this; p; p = p->parent() )
+                p->_running = on;
+        }
+
+    private:
+        AwaiterBase*            _awaiter   = nullptr;
+        std::coroutine_handle<> _handle    = nullptr;
+        PromiseBase*            _parent    = nullptr;
+        bool                    _started   = false;
+        bool                    _running   = false;
+        bool                    _cancelled = false;
 };
+
+
+/** @internal
+*/
+class ThisTask
+{};
+
+
+/** @brief Provides information about the running task to its own coroutine.
+
+    Obtain a %TaskContext inside a %Task or %Generator body with
+    co_await of %Pt::thisTask(). After callbacks or signals that may
+    have cancelled the task, %TaskContext::isCancelled() tells whether
+    to stop working.
+
+    @code
+    Pt::Task<> work()
+    {
+        const Pt::TaskContext ctx = co_await Pt::thisTask();
+        notifyListeners();
+
+        if( ctx.isCancelled() )
+            co_return;
+
+        // ...
+    }
+    @endcode
+
+    A %TaskContext is a copyable value. It is valid only as long as the
+    coroutine frame it was obtained from is alive, so do not keep it
+    after the coroutine has finished or when the task may be destroyed.
+
+    @ingroup Pt-Coroutines
+*/
+class TaskContext
+{
+    public:
+        /** @brief Returns true if the task or a task awaiting it was cancelled.
+
+            A cancelled coroutine keeps running until its next co_await,
+            co_yield or co_return, where it is destroyed. Its result and
+            any exception are discarded.
+        */
+        bool isCancelled() const
+        { return _promise->isCancelled(); }
+
+    private:
+        friend class ThisTaskAwaiter;
+
+        explicit TaskContext(const PromiseBase* promise)
+        : _promise(promise)
+        {}
+
+        const PromiseBase* _promise;
+};
+
+
+/** @internal
+*/
+class ThisTaskAwaiter
+{
+    public:
+        explicit ThisTaskAwaiter(const PromiseBase& promise) noexcept
+        : _promise(&promise)
+        {}
+
+        bool await_ready() const noexcept
+        { return true; }
+
+        void await_suspend(std::coroutine_handle<>) const noexcept
+        {}
+
+        TaskContext await_resume() const noexcept
+        { return TaskContext(_promise); }
+
+    private:
+        const PromiseBase* _promise;
+};
+
+
+/** @brief Returns a tag to obtain the %TaskContext of the running task.
+
+    Use it in a %Task or %Generator body as <tt>co_await Pt::thisTask()</tt>.
+    It completes immediately and is not a cancellation point.
+
+    @ingroup Pt-Coroutines
+*/
+inline ThisTask thisTask()
+{ return ThisTask(); }
 
 
 /** @internal
@@ -297,9 +585,11 @@ class PromiseResult
 
     protected:
         PromiseResult() = default;
+
         ~PromiseResult() = default;
 
         PromiseResult(const PromiseResult&) = delete;
+
         PromiseResult& operator=(const PromiseResult&) = delete;
 };
 
@@ -320,9 +610,11 @@ class PromiseResult<T&>
 
     protected:
         PromiseResult() = default;
+
         ~PromiseResult() = default;
 
         PromiseResult(const PromiseResult&) = delete;
+
         PromiseResult& operator=(const PromiseResult&) = delete;
 };
 
@@ -341,9 +633,11 @@ class PromiseResult<void>
 
     protected:
         PromiseResult() = default;
+
         ~PromiseResult() = default;
 
         PromiseResult(const PromiseResult&) = delete;
+
         PromiseResult& operator=(const PromiseResult&) = delete;
 };
 
@@ -353,20 +647,64 @@ class PromiseResult<void>
 template<typename A>
 class AwaiterProxy
 {
+    private:
+        // The result of await_suspend() for a cancelled chain keeps the coroutine suspended.
+        static void suspended(void*)
+        {}
+
+        static bool suspended(bool*)
+        { return true; }
+
+        template<typename H>
+        static std::coroutine_handle<> suspended(H*)
+        { return std::noop_coroutine(); }
+
+        // The type await_suspend() of the awaitable returns for the coroutine type P.
+        template<typename P>
+        using AwaitableResult =
+            decltype(std::declval<A&>().await_suspend(std::declval<std::coroutine_handle<P>>()));
+
+        // The type the proxy returns, which maps every handle to std::coroutine_handle<>.
+        template<typename P>
+        using SuspendResult = decltype(suspended(static_cast<AwaitableResult<P>*>(nullptr)));
+
     public:
         A&& _awaitable;
         PromiseBase* _promise;
 
         bool await_ready()
-        { return _awaitable.await_ready(); }
+        { return ! _promise->isCancelled() && _awaitable.await_ready(); }
 
         template<typename P>
-        auto await_suspend(std::coroutine_handle<P> h) -> decltype(_awaitable.await_suspend(h))
-        { return _awaitable.await_suspend(h); }
+        auto await_suspend(std::coroutine_handle<P> h) -> SuspendResult<P>
+        {
+            using R = AwaitableResult<P>;
+
+            // The proxy lives in the frame, which may be gone after unwind().
+            PromiseBase* promise = _promise;
+
+            if( promise->isCancelled() )
+            {
+                promise->unwind();
+                return suspended(static_cast<R*>(nullptr));
+            }
+
+            promise->setSuspended();
+
+            try
+            {
+                return _awaitable.await_suspend(h);
+            }
+            catch(...)
+            {
+                promise->setResumed();
+                throw;
+            }
+        }
 
         auto await_resume() -> decltype(_awaitable.await_resume())
         {
-            _promise->setFinished();
+            _promise->setResumed();
             return _awaitable.await_resume();
         }
 };
@@ -383,15 +721,19 @@ class FinalAwaiter
         template<typename P>
         std::coroutine_handle<> await_suspend(std::coroutine_handle<P> h) noexcept
         {
-            PromiseBase* outer = h.promise()._outer;
+            PromiseBase& promise = h.promise();
 
-            if( outer && outer != &h.promise() )
-                outer->setFinished();
+            if( promise.isCancelled() )
+            {
+                promise.unwind();
+                return std::noop_coroutine();
+            }
 
-            h.promise()._outer = nullptr;
+            std::coroutine_handle<> continuation = promise.continuation();
+            promise.detach();
 
-            if( h.promise()._continuation )
-                return h.promise()._continuation;
+            if(continuation)
+                return continuation;
 
             return std::noop_coroutine();
         }
@@ -427,7 +769,31 @@ class FinalAwaiter
     @endcode
 
     %Task::run() and awaiting a task that is already pending throw
-    %std::logic_error.
+    %std::logic_error. So does awaiting an empty task, and reading the
+    result of an empty or unfinished task.
+
+    @par Cancellation
+    %Task::cancel(), move assignment and the destructor cancel the
+    task. A task that is suspended is cancelled at once: its pending
+    awaitable is aborted, the frame is destroyed, and so are all tasks
+    it awaits. Tasks that await the cancelled task are not resumed.
+    They stay suspended and their owner must cancel them.
+
+    A task may also be cancelled while it runs on the stack, for
+    example by a slot that the coroutine itself triggers, by an awaited
+    task, or by assigning a new task to the object that owns it. The
+    chain that runs is the coroutine and every coroutine it awaits.
+    Such a cancellation is deferred. The owner lets go of the frame at
+    once, but the code runs up to the next co_await, co_yield or
+    co_return. There the cancelled frame and the tasks it awaits are
+    destroyed. A new awaitable is then not started. Use %Pt::thisTask()
+    and %TaskContext::isCancelled() to detect a cancellation after
+    callbacks. The result and any exception of a cancelled coroutine
+    are discarded.
+
+    Destructors of locals in a coroutine frame must not touch coroutines
+    of the same chain while the frame is torn down. Cancel only from the
+    thread that executes the coroutine.
 
     @ingroup Pt-Coroutines
 */
@@ -446,13 +812,20 @@ class Task : public AwaiterBase
                 template<typename A>
                 AwaiterProxy<A> await_transform(A&& a)
                 {
-                    _pending = &a;
+                    setAwaiting(&a);
                     return AwaiterProxy<A>{ std::forward<A>(a), this };
+                }
+
+                ThisTaskAwaiter await_transform(ThisTask)
+                {
+                    return ThisTaskAwaiter(*this);
                 }
 
                 Task get_return_object()
                 {
-                    return Task(std::coroutine_handle<promise_type>::from_promise(*this));
+                    handle_type handle = handle_type::from_promise(*this);
+                    setHandle(handle);
+                    return Task(handle);
                 }
 
                 std::suspend_always initial_suspend() noexcept
@@ -519,28 +892,43 @@ class Task : public AwaiterBase
         {
             if( _handle && ! _handle.done() )
             {
-                if (_handle.promise()._outer)
+                PromiseBase& promise = _handle.promise();
+
+                if(promise.isAttached())
                     throw std::logic_error("task pending");
 
-                _handle.promise()._outer = &_handle.promise();
+                promise.setRoot();
                 _handle.resume();
             }
         }
 
-        /** @brief Cancels the running coroutine.
+        /** @brief Cancels the coroutine.
 
-            Aborts the pending awaitable, if any, and destroys the
-            coroutine frame. The task is empty afterwards.
+            A suspended task aborts its pending awaitable, destroys the
+            coroutine frame and cancels the tasks it awaits. If the
+            coroutine is running on the stack, the cancellation takes
+            effect at its next co_await, co_yield or co_return. In both
+            cases the task is empty afterwards.
+
+            Tasks that await this task stay suspended. Their owner must
+            cancel them.
         */
         void cancel() override
         {
-            if( _handle )
+            if( ! _handle )
+                return;
+
+            handle_type handle = _handle;
+            _handle = nullptr;
+
+            if(handle.promise().isRunning())
             {
-                _handle.promise().cancel();
-                handle_type handle = _handle;
-                _handle = nullptr;
-                handle.destroy();
+                handle.promise().setCancelled();
+                return;
             }
+
+            handle.promise().cancel();
+            handle.destroy();
         }
 
         /** @brief Returns true if the coroutine has finished.
@@ -553,13 +941,33 @@ class Task : public AwaiterBase
         explicit operator bool() const
         { return _handle != nullptr; }
 
+        /** @brief Returns true if the task has a frame and was started.
+        */
+        bool isStarted() const
+        { return _handle && _handle.promise().isStarted(); }
+
+        /** @brief Returns true if the task was started and has not finished.
+        */
+        bool isPending() const
+        { return isStarted() && ! _handle.done(); }
+
+        /** @brief Returns true if the coroutine or a coroutine it awaits is executing.
+        */
+        bool isRunning() const
+        { return _handle && _handle.promise().isRunning(); }
+
         /** @brief Returns the coroutine result.
 
             Use this after %Task::done() is true. If the coroutine body
             exited with an exception, that exception is rethrown.
+
+            @throw %std::logic_error if the task is empty or not finished.
         */
         T result()
         {
+            if( ! done() )
+                throw std::logic_error("task not done");
+
             if( _handle.promise()._exception )
                 std::rethrow_exception(_handle.promise()._exception);
 
@@ -573,31 +981,32 @@ class Task : public AwaiterBase
 
         /** @brief Suspends the outer coroutine and starts the inner coroutine.
 
-            @throw %std::logic_error if the task is already pending.
+            @throw %std::logic_error if the task is empty or already pending.
         */
         template<typename P>
         std::coroutine_handle<> await_suspend(std::coroutine_handle<P> outer)
         {
-            if(_handle.promise()._outer)
-            {
-                throw std::logic_error("task pending");
-            }
+            if( ! _handle )
+                throw std::logic_error("task empty");
 
-            _handle.promise()._continuation = outer;
-            _handle.promise()._outer = &outer.promise();
+            PromiseBase& promise = _handle.promise();
+
+            if(promise.isAttached())
+                throw std::logic_error("task pending");
+
+            promise.setParent(outer.promise());
             return _handle;
         }
 
         /** @brief Returns the result of the inner task.
 
             Rethrows if the inner coroutine body exited with an exception.
+
+            @throw %std::logic_error if the task is empty or not finished.
         */
         T await_resume()
         {
-            if( _handle.promise()._exception )
-                std::rethrow_exception(_handle.promise()._exception);
-
-            return _handle.promise().getResult();
+            return result();
         }
 
     private:

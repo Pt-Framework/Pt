@@ -33,6 +33,10 @@
 
 #include <Pt/Coroutine.h>
 #include <Pt/Generator.h>
+#include <Pt/Signal.h>
+
+#include <stdexcept>
+#include <utility>
 
 namespace Pt {
 
@@ -59,6 +63,456 @@ class PendingAwaiter : public Pt::Awaiter
 };
 
 
+namespace {
+
+// Counts destructions of a frame local.
+class DestroyCount
+{
+    public:
+        explicit DestroyCount(int& count)
+        : _count(count)
+        {}
+
+        DestroyCount(const DestroyCount&) = delete;
+        DestroyCount& operator=(const DestroyCount&) = delete;
+
+        ~DestroyCount()
+        { ++_count; }
+
+    private:
+        int& _count;
+};
+
+
+class ManualAwaiter;
+
+// Shared state of an awaiter that a test completes by hand.
+struct ManualState
+{
+    bool started = false;
+    bool cancelled = false;
+    bool resumed = false;
+    ManualAwaiter* awaiter = nullptr;
+
+    void complete();
+};
+
+
+class ManualAwaiter : public Pt::Awaiter
+{
+    public:
+        explicit ManualAwaiter(ManualState& state)
+        : _state(state)
+        {}
+
+        ~ManualAwaiter()
+        {
+            if(_state.awaiter == this)
+                _state.awaiter = nullptr;
+        }
+
+        void await_resume()
+        { _state.resumed = true; }
+
+        void ready()
+        { this->setReady(); }
+
+    private:
+        void onBegin() override
+        {
+            _state.started = true;
+            _state.awaiter = this;
+        }
+
+        void onCancel() override
+        {
+            _state.cancelled = true;
+            _state.awaiter = nullptr;
+        }
+
+        ManualState& _state;
+};
+
+
+inline void ManualState::complete()
+{
+    if(awaiter)
+        awaiter->ready();
+}
+
+
+// Awaitable with a void await_suspend() and a configurable await_ready().
+class SyncAwaiter : public Pt::AwaiterBase
+{
+    public:
+        SyncAwaiter(bool& suspended, bool& resumed, bool ready)
+        : _suspended(suspended)
+        , _resumed(resumed)
+        , _ready(ready)
+        {}
+
+        bool await_ready() const
+        { return _ready; }
+
+        template<typename P>
+        void await_suspend(std::coroutine_handle<P>)
+        { _suspended = true; }
+
+        void await_resume()
+        { _resumed = true; }
+
+        void cancel() override
+        {}
+
+    private:
+        bool& _suspended;
+        bool& _resumed;
+        bool _ready;
+};
+
+
+class ThrowingAwaiter : public Pt::Awaiter
+{
+    public:
+        void await_resume()
+        {}
+
+    private:
+        void onBegin() override
+        { throw std::runtime_error("begin failed"); }
+
+        void onCancel() override
+        {}
+};
+
+
+// Cancels a task or generator from a slot.
+class Canceller : public Pt::Connectable
+{
+    public:
+        explicit Canceller(Pt::AwaiterBase& target)
+        : _target(&target)
+        {}
+
+        void cancel()
+        { _target->cancel(); }
+
+    private:
+        Pt::AwaiterBase* _target;
+};
+
+
+Pt::Task<> pendingCounted(ManualState& state, int& count)
+{
+    DestroyCount local(count);
+    co_await ManualAwaiter(state);
+}
+
+
+Pt::Task<> nestedCounted(ManualState& state, int& outerCount, int& innerCount)
+{
+    DestroyCount local(outerCount);
+    co_await pendingCounted(state, innerCount);
+}
+
+
+Pt::Task<> cancelSelf(Pt::Task<>& self, int& count, int& countSeen, bool& after)
+{
+    DestroyCount local(count);
+    self.cancel();
+    countSeen = count;
+    after = true;
+    co_return;
+}
+
+
+Pt::Task<> replacement(int& runs)
+{
+    ++runs;
+    co_return;
+}
+
+
+Pt::Task<> assignSelf(Pt::Task<>& self, int& count, int& runs, ManualState& state)
+{
+    DestroyCount local(count);
+    self = replacement(runs);
+    co_await ManualAwaiter(state);
+}
+
+
+// Triggers the signal, then reaches a suspension point.
+Pt::Task<> signalThenWait(Pt::Signal<>& signal, int& count, ManualState& state)
+{
+    DestroyCount local(count);
+    signal.send();
+    co_await ManualAwaiter(state);
+}
+
+
+Pt::Task<> signalThenSync(Pt::Signal<>& signal, int& count, bool& suspended,
+                          bool& resumed, bool ready)
+{
+    DestroyCount local(count);
+    signal.send();
+    co_await SyncAwaiter(suspended, resumed, ready);
+}
+
+
+Pt::Task<> startedTask(bool& started)
+{
+    started = true;
+    co_return;
+}
+
+
+Pt::Task<> signalThenAwaitTask(Pt::Signal<>& signal, int& count, bool& started)
+{
+    DestroyCount local(count);
+    signal.send();
+    co_await startedTask(started);
+}
+
+
+Pt::Task<> innerSignals(Pt::Signal<>& signal, int& count, const int& outerCount,
+                        int& outerCountSeen, bool& after, ManualState& state)
+{
+    DestroyCount local(count);
+    signal.send();
+    outerCountSeen = outerCount;
+    after = true;
+    co_await ManualAwaiter(state);
+}
+
+
+Pt::Task<> outerOfSignals(Pt::Signal<>& signal, int& outerCount, int& innerCount,
+                          int& outerCountSeen, bool& after, ManualState& state)
+{
+    DestroyCount local(outerCount);
+    co_await innerSignals(signal, innerCount, outerCount, outerCountSeen, after, state);
+}
+
+
+Pt::Task<> waitFor(Pt::Task<>& inner, int& count, bool& resumed)
+{
+    DestroyCount local(count);
+    co_await inner;
+    resumed = true;
+}
+
+
+Pt::Generator<int> signalYield(Pt::Signal<>& signal, int& count)
+{
+    DestroyCount local(count);
+    signal.send();
+    co_yield 1;
+    co_yield 2;
+}
+
+
+Pt::Generator<int> signalReturn(Pt::Signal<>& signal, int& count)
+{
+    DestroyCount local(count);
+    signal.send();
+    co_return;
+}
+
+
+Pt::Generator<int> signalThenWaitGenerator(Pt::Signal<>& signal, int& count, ManualState& state)
+{
+    DestroyCount local(count);
+    signal.send();
+    co_await ManualAwaiter(state);
+    co_yield 1;
+}
+
+
+Pt::Generator<int> waitingGenerator(ManualState& state, int& count)
+{
+    DestroyCount local(count);
+    co_await ManualAwaiter(state);
+    co_yield 1;
+}
+
+
+Pt::Task<> ownedGeneratorWaiter(Pt::Signal<>& signal, int& taskCount, int& genCount,
+                                ManualState& state)
+{
+    DestroyCount local(taskCount);
+    Pt::Generator<int> gen = signalThenWaitGenerator(signal, genCount, state);
+    co_await gen.next();
+}
+
+
+Pt::Task<> foreignGeneratorWaiter(Pt::Generator<int>& gen, int& count)
+{
+    DestroyCount local(count);
+    co_await gen.next();
+}
+
+
+Pt::Task<> consumeCount(Pt::Generator<int>& gen, int& values)
+{
+    while( co_await gen.next() )
+        ++values;
+}
+
+
+Pt::Task<bool> nextOnce(Pt::Generator<int>& gen)
+{
+    co_return co_await gen.next();
+}
+
+
+Pt::Task<> catchBegin(bool& caught, int& count, ManualState& state)
+{
+    DestroyCount local(count);
+
+    try
+    {
+        co_await ThrowingAwaiter();
+    }
+    catch(const std::runtime_error&)
+    {
+        caught = true;
+    }
+
+    co_await ManualAwaiter(state);
+}
+
+
+Pt::Task<> awaitEmpty(bool& caught)
+{
+    Pt::Task<> empty;
+
+    try
+    {
+        co_await empty;
+    }
+    catch(const std::logic_error&)
+    {
+        caught = true;
+    }
+}
+
+
+Pt::Task<> contextTask(Pt::Signal<>& signal, bool& before, bool& after, bool& reached,
+                       bool& again, int& count)
+{
+    DestroyCount local(count);
+
+    const Pt::TaskContext ctx = co_await Pt::thisTask();
+    before = ctx.isCancelled();
+
+    signal.send();
+    after = ctx.isCancelled();
+
+    const Pt::TaskContext ctx2 = co_await Pt::thisTask();
+    reached = true;
+    again = ctx2.isCancelled();
+}
+
+
+Pt::Task<> contextInner(Pt::Signal<>& signal, bool& seen, bool& reached)
+{
+    signal.send();
+
+    const Pt::TaskContext ctx = co_await Pt::thisTask();
+    reached = true;
+    seen = ctx.isCancelled();
+}
+
+
+Pt::Task<> contextOuter(Pt::Signal<>& signal, bool& seen, bool& reached)
+{
+    co_await contextInner(signal, seen, reached);
+}
+
+
+Pt::Generator<int> contextGenerator(bool& seen)
+{
+    const Pt::TaskContext ctx = co_await Pt::thisTask();
+    seen = ctx.isCancelled();
+    co_yield 1;
+}
+
+
+struct TaskStates
+{
+    bool started = false;
+    bool pending = false;
+    bool running = false;
+    bool done = false;
+};
+
+
+Pt::Task<> stateTask(Pt::Task<>& self, TaskStates& states, ManualState& state)
+{
+    states.started = self.isStarted();
+    states.pending = self.isPending();
+    states.running = self.isRunning();
+    states.done = self.done();
+    co_await ManualAwaiter(state);
+}
+
+
+Pt::Task<> stateInner(Pt::Task<>& outer, bool& outerRunning)
+{
+    outerRunning = outer.isRunning();
+    co_return;
+}
+
+
+Pt::Task<> stateOuter(Pt::Task<>& self, bool& outerRunning)
+{
+    co_await stateInner(self, outerRunning);
+}
+
+
+Pt::Generator<int> stateGenerator(Pt::Generator<int>*& self, TaskStates& states,
+                                  ManualState& state)
+{
+    states.started = self->isStarted();
+    states.pending = self->isPending();
+    states.running = self->isRunning();
+    states.done = self->done();
+    co_await ManualAwaiter(state);
+    co_yield 1;
+}
+
+
+Pt::Generator<int> yieldSeven()
+{
+    co_yield 7;
+}
+
+
+Pt::Task<int> valueTask()
+{
+    co_return 1;
+}
+
+
+bool hasState(const Pt::Task<>& task, bool started, bool pending, bool running, bool done)
+{
+    return task.isStarted() == started
+        && task.isPending() == pending
+        && task.isRunning() == running
+        && task.done() == done;
+}
+
+
+bool hasState(const Pt::Generator<int>& gen, bool started, bool pending, bool running, bool done)
+{
+    return gen.isStarted() == started
+        && gen.isPending() == pending
+        && gen.isRunning() == running
+        && gen.done() == done;
+}
+
+} // namespace
+
+
 class CoroutineTest : public Pt::Unit::TestSuite
 {
     public:
@@ -74,6 +528,30 @@ class CoroutineTest : public Pt::Unit::TestSuite
             registerMethod("TaskDestructorCancels",               *this, &CoroutineTest::TaskDestructorCancels);
             registerMethod("NestedTaskDestructorCancels",         *this, &CoroutineTest::NestedTaskDestructorCancels);
             registerMethod("GeneratorCancel",                     *this, &CoroutineTest::GeneratorCancel);
+            registerMethod("CancelPending",                       *this, &CoroutineTest::CancelPending);
+            registerMethod("CancelNested",                        *this, &CoroutineTest::CancelNested);
+            registerMethod("CancelSelf",                          *this, &CoroutineTest::CancelSelf);
+            registerMethod("AssignSelf",                          *this, &CoroutineTest::AssignSelf);
+            registerMethod("CancelBeforeAwaiter",                 *this, &CoroutineTest::CancelBeforeAwaiter);
+            registerMethod("CancelBeforeVoidAwaitable",           *this, &CoroutineTest::CancelBeforeVoidAwaitable);
+            registerMethod("CancelBeforeTask",                    *this, &CoroutineTest::CancelBeforeTask);
+            registerMethod("CancelBeforeReadyAwaitable",          *this, &CoroutineTest::CancelBeforeReadyAwaitable);
+            registerMethod("CancelOuterFromInner",                *this, &CoroutineTest::CancelOuterFromInner);
+            registerMethod("CancelMiddle",                        *this, &CoroutineTest::CancelMiddle);
+            registerMethod("CancelOuterOfForeignTask",            *this, &CoroutineTest::CancelOuterOfForeignTask);
+            registerMethod("CancelTwoFramesOfChain",              *this, &CoroutineTest::CancelTwoFramesOfChain);
+            registerMethod("GeneratorCancelAtYield",              *this, &CoroutineTest::GeneratorCancelAtYield);
+            registerMethod("GeneratorCancelAtReturn",             *this, &CoroutineTest::GeneratorCancelAtReturn);
+            registerMethod("GeneratorCancelsOwnerTask",           *this, &CoroutineTest::GeneratorCancelsOwnerTask);
+            registerMethod("GeneratorCancelsForeignConsumer",     *this, &CoroutineTest::GeneratorCancelsForeignConsumer);
+            registerMethod("GeneratorConsumerCancel",             *this, &CoroutineTest::GeneratorConsumerCancel);
+            registerMethod("AwaiterBeginThrows",                  *this, &CoroutineTest::AwaiterBeginThrows);
+            registerMethod("ThisTask",                            *this, &CoroutineTest::ThisTask);
+            registerMethod("TaskStateQueries",                    *this, &CoroutineTest::TaskStateQueries);
+            registerMethod("GeneratorStateQueries",               *this, &CoroutineTest::GeneratorStateQueries);
+            registerMethod("GeneratorMoveConstruct",              *this, &CoroutineTest::GeneratorMoveConstruct);
+            registerMethod("GeneratorMoveAssign",                 *this, &CoroutineTest::GeneratorMoveAssign);
+            registerMethod("ResultThrows",                        *this, &CoroutineTest::ResultThrows);
         }
 
     protected:
@@ -181,6 +659,615 @@ class CoroutineTest : public Pt::Unit::TestSuite
 
             task.cancel();
             PT_UNIT_ASSERT( ! task );
+        }
+
+        void CancelPending()
+        {
+            ManualState state;
+            int count = 0;
+
+            Pt::Task<> task = pendingCounted(state, count);
+            task.run();
+            PT_UNIT_ASSERT( state.started );
+
+            task.cancel();
+            PT_UNIT_ASSERT( state.cancelled );
+            PT_UNIT_ASSERT_EQUAL( count, 1 );
+            PT_UNIT_ASSERT( ! task );
+        }
+
+        void CancelNested()
+        {
+            ManualState state;
+            int outerCount = 0;
+            int innerCount = 0;
+
+            Pt::Task<> task = nestedCounted(state, outerCount, innerCount);
+            task.run();
+            PT_UNIT_ASSERT( state.started );
+
+            task.cancel();
+            PT_UNIT_ASSERT( state.cancelled );
+            PT_UNIT_ASSERT_EQUAL( outerCount, 1 );
+            PT_UNIT_ASSERT_EQUAL( innerCount, 1 );
+            PT_UNIT_ASSERT( ! task );
+        }
+
+        void CancelSelf()
+        {
+            int count = 0;
+            int countSeen = -1;
+            bool after = false;
+
+            Pt::Task<> task;
+            task = cancelSelf(task, count, countSeen, after);
+            task.run();
+
+            // the body runs on and its locals live until it ends
+            PT_UNIT_ASSERT( after );
+            PT_UNIT_ASSERT_EQUAL( countSeen, 0 );
+            PT_UNIT_ASSERT_EQUAL( count, 1 );
+            PT_UNIT_ASSERT( ! task );
+        }
+
+        void AssignSelf()
+        {
+            ManualState state;
+            int count = 0;
+            int runs = 0;
+
+            Pt::Task<> task;
+            task = assignSelf(task, count, runs, state);
+            task.run();
+
+            // the old frame is gone, the new task has not run yet
+            PT_UNIT_ASSERT_EQUAL( count, 1 );
+            PT_UNIT_ASSERT( ! state.started );
+            PT_UNIT_ASSERT( task );
+            PT_UNIT_ASSERT( ! task.isStarted() );
+            PT_UNIT_ASSERT_EQUAL( runs, 0 );
+
+            task.run();
+            PT_UNIT_ASSERT( task.done() );
+            PT_UNIT_ASSERT_EQUAL( runs, 1 );
+            PT_UNIT_ASSERT_EQUAL( count, 1 );
+        }
+
+        void CancelBeforeAwaiter()
+        {
+            Pt::Signal<> signal;
+            ManualState state;
+            int count = 0;
+
+            Pt::Task<> task = signalThenWait(signal, count, state);
+            Canceller canceller(task);
+            signal += Pt::slot(canceller, &Canceller::cancel);
+
+            task.run();
+            PT_UNIT_ASSERT( ! state.started );
+            PT_UNIT_ASSERT_EQUAL( count, 1 );
+            PT_UNIT_ASSERT( ! task );
+        }
+
+        void CancelBeforeVoidAwaitable()
+        {
+            Pt::Signal<> signal;
+            bool suspended = false;
+            bool resumed = false;
+            int count = 0;
+
+            Pt::Task<> task = signalThenSync(signal, count, suspended, resumed, false);
+            Canceller canceller(task);
+            signal += Pt::slot(canceller, &Canceller::cancel);
+
+            task.run();
+            PT_UNIT_ASSERT( ! suspended );
+            PT_UNIT_ASSERT( ! resumed );
+            PT_UNIT_ASSERT_EQUAL( count, 1 );
+            PT_UNIT_ASSERT( ! task );
+        }
+
+        void CancelBeforeTask()
+        {
+            Pt::Signal<> signal;
+            bool started = false;
+            int count = 0;
+
+            Pt::Task<> task = signalThenAwaitTask(signal, count, started);
+            Canceller canceller(task);
+            signal += Pt::slot(canceller, &Canceller::cancel);
+
+            task.run();
+            PT_UNIT_ASSERT( ! started );
+            PT_UNIT_ASSERT_EQUAL( count, 1 );
+            PT_UNIT_ASSERT( ! task );
+        }
+
+        void CancelBeforeReadyAwaitable()
+        {
+            Pt::Signal<> signal;
+            bool suspended = false;
+            bool resumed = false;
+            int count = 0;
+
+            Pt::Task<> task = signalThenSync(signal, count, suspended, resumed, true);
+            Canceller canceller(task);
+            signal += Pt::slot(canceller, &Canceller::cancel);
+
+            // a cancelled task does not continue even if the awaitable is ready
+            task.run();
+            PT_UNIT_ASSERT( ! suspended );
+            PT_UNIT_ASSERT( ! resumed );
+            PT_UNIT_ASSERT_EQUAL( count, 1 );
+            PT_UNIT_ASSERT( ! task );
+        }
+
+        void CancelOuterFromInner()
+        {
+            Pt::Signal<> signal;
+            ManualState state;
+            int outerCount = 0;
+            int innerCount = 0;
+            int outerCountSeen = -1;
+            bool after = false;
+
+            Pt::Task<> task = outerOfSignals(signal, outerCount, innerCount,
+                                             outerCountSeen, after, state);
+            Canceller canceller(task);
+            signal += Pt::slot(canceller, &Canceller::cancel);
+
+            task.run();
+
+            // the inner task runs on and the outer locals live until then
+            PT_UNIT_ASSERT( after );
+            PT_UNIT_ASSERT_EQUAL( outerCountSeen, 0 );
+            PT_UNIT_ASSERT( ! state.started );
+            PT_UNIT_ASSERT_EQUAL( outerCount, 1 );
+            PT_UNIT_ASSERT_EQUAL( innerCount, 1 );
+            PT_UNIT_ASSERT( ! task );
+        }
+
+        void CancelMiddle()
+        {
+            Pt::Signal<> signal;
+            ManualState state;
+            int middleCount = 0;
+            int outerCount = 0;
+            bool resumed = false;
+
+            Pt::Task<> middle = signalThenWait(signal, middleCount, state);
+            Canceller canceller(middle);
+            signal += Pt::slot(canceller, &Canceller::cancel);
+
+            Pt::Task<> outer = waitFor(middle, outerCount, resumed);
+            outer.run();
+
+            PT_UNIT_ASSERT_EQUAL( middleCount, 1 );
+            PT_UNIT_ASSERT( ! middle );
+
+            // the awaiting task is not resumed, its owner has to cancel it
+            PT_UNIT_ASSERT( outer );
+            PT_UNIT_ASSERT( outer.isPending() );
+            PT_UNIT_ASSERT( ! outer.isRunning() );
+            PT_UNIT_ASSERT_EQUAL( outerCount, 0 );
+            PT_UNIT_ASSERT( ! resumed );
+
+            outer.cancel();
+            PT_UNIT_ASSERT_EQUAL( outerCount, 1 );
+            PT_UNIT_ASSERT( ! outer );
+            PT_UNIT_ASSERT( ! resumed );
+        }
+
+        void CancelOuterOfForeignTask()
+        {
+            Pt::Signal<> signal;
+            ManualState state;
+            int innerCount = 0;
+            int outerCount = 0;
+            bool resumed = false;
+
+            Pt::Task<> inner = signalThenWait(signal, innerCount, state);
+            Pt::Task<> outer = waitFor(inner, outerCount, resumed);
+            Canceller canceller(outer);
+            signal += Pt::slot(canceller, &Canceller::cancel);
+
+            outer.run();
+
+            // the awaited task is held elsewhere and is cancelled with its waiter
+            PT_UNIT_ASSERT( ! state.started );
+            PT_UNIT_ASSERT_EQUAL( innerCount, 1 );
+            PT_UNIT_ASSERT_EQUAL( outerCount, 1 );
+            PT_UNIT_ASSERT( ! inner );
+            PT_UNIT_ASSERT( ! outer );
+            PT_UNIT_ASSERT( ! resumed );
+        }
+
+        void CancelTwoFramesOfChain()
+        {
+            Pt::Signal<> signal;
+            ManualState state;
+            int innerCount = 0;
+            int outerCount = 0;
+            bool resumed = false;
+
+            Pt::Task<> inner = signalThenWait(signal, innerCount, state);
+            Pt::Task<> outer = waitFor(inner, outerCount, resumed);
+            Canceller cancelInner(inner);
+            Canceller cancelOuter(outer);
+            signal += Pt::slot(cancelInner, &Canceller::cancel);
+            signal += Pt::slot(cancelOuter, &Canceller::cancel);
+
+            outer.run();
+
+            PT_UNIT_ASSERT( ! state.started );
+            PT_UNIT_ASSERT_EQUAL( innerCount, 1 );
+            PT_UNIT_ASSERT_EQUAL( outerCount, 1 );
+            PT_UNIT_ASSERT( ! inner );
+            PT_UNIT_ASSERT( ! outer );
+        }
+
+        void GeneratorCancelAtYield()
+        {
+            Pt::Signal<> signal;
+            int count = 0;
+            int values = 0;
+
+            Pt::Generator<int> gen = signalYield(signal, count);
+            Canceller canceller(gen);
+            signal += Pt::slot(canceller, &Canceller::cancel);
+
+            Pt::Task<> task = consumeCount(gen, values);
+            task.run();
+
+            PT_UNIT_ASSERT_EQUAL( count, 1 );
+            PT_UNIT_ASSERT( ! gen );
+            PT_UNIT_ASSERT_EQUAL( values, 0 );
+
+            // the consumer is not resumed, its owner has to cancel it
+            PT_UNIT_ASSERT( task.isPending() );
+            task.cancel();
+            PT_UNIT_ASSERT( ! task );
+        }
+
+        void GeneratorCancelAtReturn()
+        {
+            Pt::Signal<> signal;
+            int count = 0;
+            int values = 0;
+
+            Pt::Generator<int> gen = signalReturn(signal, count);
+            Canceller canceller(gen);
+            signal += Pt::slot(canceller, &Canceller::cancel);
+
+            Pt::Task<> task = consumeCount(gen, values);
+            task.run();
+
+            PT_UNIT_ASSERT_EQUAL( count, 1 );
+            PT_UNIT_ASSERT( ! gen );
+            PT_UNIT_ASSERT_EQUAL( values, 0 );
+            PT_UNIT_ASSERT( task.isPending() );
+
+            task.cancel();
+            PT_UNIT_ASSERT( ! task );
+        }
+
+        void GeneratorCancelsOwnerTask()
+        {
+            Pt::Signal<> signal;
+            ManualState state;
+            int taskCount = 0;
+            int genCount = 0;
+
+            Pt::Task<> task = ownedGeneratorWaiter(signal, taskCount, genCount, state);
+            Canceller canceller(task);
+            signal += Pt::slot(canceller, &Canceller::cancel);
+
+            task.run();
+
+            PT_UNIT_ASSERT( ! state.started );
+            PT_UNIT_ASSERT_EQUAL( genCount, 1 );
+            PT_UNIT_ASSERT_EQUAL( taskCount, 1 );
+            PT_UNIT_ASSERT( ! task );
+        }
+
+        void GeneratorCancelsForeignConsumer()
+        {
+            Pt::Signal<> signal;
+            ManualState state;
+            int taskCount = 0;
+            int genCount = 0;
+
+            Pt::Generator<int> gen = signalThenWaitGenerator(signal, genCount, state);
+            Pt::Task<> task = foreignGeneratorWaiter(gen, taskCount);
+            Canceller canceller(task);
+            signal += Pt::slot(canceller, &Canceller::cancel);
+
+            task.run();
+
+            PT_UNIT_ASSERT( ! state.started );
+            PT_UNIT_ASSERT_EQUAL( genCount, 1 );
+            PT_UNIT_ASSERT_EQUAL( taskCount, 1 );
+            PT_UNIT_ASSERT( ! task );
+
+            // the generator was cancelled with its consumer
+            PT_UNIT_ASSERT( ! gen );
+
+            Pt::Task<bool> next = nextOnce(gen);
+            next.run();
+            PT_UNIT_ASSERT( next.done() );
+            PT_UNIT_ASSERT( ! next.result() );
+        }
+
+        void GeneratorConsumerCancel()
+        {
+            ManualState state;
+            int taskCount = 0;
+            int genCount = 0;
+
+            Pt::Generator<int> gen = waitingGenerator(state, genCount);
+            Pt::Task<> task = foreignGeneratorWaiter(gen, taskCount);
+            task.run();
+            PT_UNIT_ASSERT( state.started );
+
+            task.cancel();
+            PT_UNIT_ASSERT( state.cancelled );
+            PT_UNIT_ASSERT_EQUAL( genCount, 1 );
+            PT_UNIT_ASSERT_EQUAL( taskCount, 1 );
+            PT_UNIT_ASSERT( ! gen );
+            PT_UNIT_ASSERT( ! task );
+        }
+
+        void AwaiterBeginThrows()
+        {
+            ManualState state;
+            bool caught = false;
+            int count = 0;
+
+            Pt::Task<> task = catchBegin(caught, count, state);
+            task.run();
+
+            // the exception surfaces at the co_await and the task goes on
+            PT_UNIT_ASSERT( caught );
+            PT_UNIT_ASSERT( state.started );
+            PT_UNIT_ASSERT( task.isPending() );
+            PT_UNIT_ASSERT( ! task.isRunning() );
+
+            task.cancel();
+            PT_UNIT_ASSERT( state.cancelled );
+            PT_UNIT_ASSERT_EQUAL( count, 1 );
+            PT_UNIT_ASSERT( ! task );
+        }
+
+        void ThisTask()
+        {
+            {
+                Pt::Signal<> signal;
+                bool before = true;
+                bool after = false;
+                bool reached = false;
+                bool again = false;
+                int count = 0;
+
+                Pt::Task<> task = contextTask(signal, before, after, reached, again, count);
+                Canceller canceller(task);
+                signal += Pt::slot(canceller, &Canceller::cancel);
+                task.run();
+
+                // asking for the context is not a cancellation point
+                PT_UNIT_ASSERT( ! before );
+                PT_UNIT_ASSERT( after );
+                PT_UNIT_ASSERT( reached );
+                PT_UNIT_ASSERT( again );
+                PT_UNIT_ASSERT_EQUAL( count, 1 );
+                PT_UNIT_ASSERT( ! task );
+            }
+
+            {
+                Pt::Signal<> signal;
+                bool seen = false;
+                bool reached = false;
+
+                Pt::Task<> task = contextOuter(signal, seen, reached);
+                Canceller canceller(task);
+                signal += Pt::slot(canceller, &Canceller::cancel);
+                task.run();
+
+                // the inner task sees the cancellation of the outer task
+                PT_UNIT_ASSERT( reached );
+                PT_UNIT_ASSERT( seen );
+                PT_UNIT_ASSERT( ! task );
+            }
+
+            {
+                bool seen = true;
+                int values = 0;
+
+                Pt::Generator<int> gen = contextGenerator(seen);
+                Pt::Task<> task = consumeCount(gen, values);
+                task.run();
+
+                PT_UNIT_ASSERT( ! seen );
+                PT_UNIT_ASSERT_EQUAL( values, 1 );
+            }
+        }
+
+        void TaskStateQueries()
+        {
+            Pt::Task<> empty;
+            PT_UNIT_ASSERT( ! empty );
+            PT_UNIT_ASSERT( hasState(empty, false, false, false, false) );
+
+            ManualState state;
+            TaskStates states;
+
+            Pt::Task<> task;
+            task = stateTask(task, states, state);
+            PT_UNIT_ASSERT( task );
+            PT_UNIT_ASSERT( hasState(task, false, false, false, false) );
+
+            task.run();
+            PT_UNIT_ASSERT( states.started );
+            PT_UNIT_ASSERT( states.pending );
+            PT_UNIT_ASSERT( states.running );
+            PT_UNIT_ASSERT( ! states.done );
+            PT_UNIT_ASSERT( hasState(task, true, true, false, false) );
+
+            state.complete();
+            PT_UNIT_ASSERT( hasState(task, true, false, false, true) );
+
+            // the whole chain is running while an awaited task executes
+            bool outerRunning = false;
+            Pt::Task<> outer;
+            outer = stateOuter(outer, outerRunning);
+            outer.run();
+            PT_UNIT_ASSERT( outerRunning );
+            PT_UNIT_ASSERT( hasState(outer, true, false, false, true) );
+
+            ManualState otherState;
+            int count = 0;
+            Pt::Task<> cancelled = pendingCounted(otherState, count);
+            cancelled.run();
+            cancelled.cancel();
+            PT_UNIT_ASSERT( hasState(cancelled, false, false, false, false) );
+        }
+
+        void GeneratorStateQueries()
+        {
+            ManualState state;
+            TaskStates states;
+            Pt::Generator<int>* self = nullptr;
+
+            Pt::Generator<int> gen = stateGenerator(self, states, state);
+            self = &gen;
+            PT_UNIT_ASSERT( hasState(gen, false, false, false, false) );
+
+            Pt::Task<bool> first = nextOnce(gen);
+            first.run();
+            PT_UNIT_ASSERT( states.started );
+            PT_UNIT_ASSERT( states.pending );
+            PT_UNIT_ASSERT( states.running );
+            PT_UNIT_ASSERT( ! states.done );
+            PT_UNIT_ASSERT( hasState(gen, true, true, false, false) );
+
+            state.complete();
+            PT_UNIT_ASSERT( first.done() );
+            PT_UNIT_ASSERT( first.result() );
+            PT_UNIT_ASSERT( hasState(gen, true, false, false, false) );
+
+            Pt::Task<bool> second = nextOnce(gen);
+            second.run();
+            PT_UNIT_ASSERT( second.done() );
+            PT_UNIT_ASSERT( ! second.result() );
+            PT_UNIT_ASSERT( hasState(gen, true, false, false, true) );
+
+            Pt::Generator<int> moved(std::move(gen));
+            PT_UNIT_ASSERT( hasState(gen, false, false, false, false) );
+            PT_UNIT_ASSERT( hasState(moved, true, false, false, true) );
+        }
+
+        void GeneratorMoveConstruct()
+        {
+            ManualState state;
+            int count = 0;
+
+            Pt::Generator<int> a = waitingGenerator(state, count);
+            Pt::Task<bool> task = nextOnce(a);
+            task.run();
+            PT_UNIT_ASSERT( a.isPending() );
+
+            // the pending next() follows the generator
+            Pt::Generator<int> b(std::move(a));
+            PT_UNIT_ASSERT( ! a );
+            PT_UNIT_ASSERT( ! a.isPending() );
+            PT_UNIT_ASSERT( b.isPending() );
+
+            state.complete();
+            PT_UNIT_ASSERT( task.done() );
+            PT_UNIT_ASSERT( task.result() );
+            PT_UNIT_ASSERT( ! b.isPending() );
+            PT_UNIT_ASSERT_EQUAL( b.value(), 1 );
+
+            int values = 0;
+            Pt::Generator<int> c = yieldSeven();
+            Pt::Generator<int> d(std::move(c));
+            Pt::Task<> consumer = consumeCount(d, values);
+            consumer.run();
+            PT_UNIT_ASSERT( consumer.done() );
+            PT_UNIT_ASSERT_EQUAL( values, 1 );
+        }
+
+        void GeneratorMoveAssign()
+        {
+            ManualState oldState;
+            ManualState newState;
+            int oldCount = 0;
+            int newCount = 0;
+
+            Pt::Generator<int> target = waitingGenerator(oldState, oldCount);
+            Pt::Task<bool> oldTask = nextOnce(target);
+            oldTask.run();
+            PT_UNIT_ASSERT( target.isPending() );
+
+            Pt::Generator<int> source = waitingGenerator(newState, newCount);
+            Pt::Task<bool> newTask = nextOnce(source);
+            newTask.run();
+
+            // the old frame is cancelled, the pending next() of the source follows
+            target = std::move(source);
+            PT_UNIT_ASSERT( oldState.cancelled );
+            PT_UNIT_ASSERT_EQUAL( oldCount, 1 );
+            PT_UNIT_ASSERT( ! source );
+            PT_UNIT_ASSERT( ! source.isPending() );
+            PT_UNIT_ASSERT( target.isPending() );
+            PT_UNIT_ASSERT( ! oldTask.done() );
+
+            newState.complete();
+            PT_UNIT_ASSERT( newTask.done() );
+            PT_UNIT_ASSERT( newTask.result() );
+            PT_UNIT_ASSERT( ! target.isPending() );
+            PT_UNIT_ASSERT_EQUAL( target.value(), 1 );
+
+            oldTask.cancel();
+            PT_UNIT_ASSERT( ! oldTask );
+        }
+
+        void ResultThrows()
+        {
+            Pt::Task<int> empty;
+            PT_UNIT_ASSERT_THROW( empty.result(), std::logic_error );
+
+            Pt::Task<int> created = valueTask();
+            PT_UNIT_ASSERT_THROW( created.result(), std::logic_error );
+            created.run();
+            PT_UNIT_ASSERT_EQUAL( created.result(), 1 );
+
+            ManualState state;
+            int count = 0;
+            Pt::Task<> pending = pendingCounted(state, count);
+            pending.run();
+            PT_UNIT_ASSERT_THROW( pending.result(), std::logic_error );
+
+            bool caught = false;
+            Pt::Task<> awaitsEmpty = awaitEmpty(caught);
+            awaitsEmpty.run();
+            PT_UNIT_ASSERT( caught );
+            PT_UNIT_ASSERT( awaitsEmpty.done() );
+
+            Pt::Generator<int> gen = yieldSeven();
+            PT_UNIT_ASSERT_THROW( gen.value(), std::logic_error );
+
+            Pt::Task<bool> first = nextOnce(gen);
+            first.run();
+            PT_UNIT_ASSERT( first.result() );
+            PT_UNIT_ASSERT_EQUAL( gen.value(), 7 );
+
+            Pt::Task<bool> second = nextOnce(gen);
+            second.run();
+            PT_UNIT_ASSERT( ! second.result() );
+            PT_UNIT_ASSERT_THROW( gen.value(), std::logic_error );
+
+            Pt::Generator<int> moved(std::move(gen));
+            PT_UNIT_ASSERT_THROW( gen.value(), std::logic_error );
         }
 
     private:

@@ -32,13 +32,32 @@
     pairing is to start the task with %Task::run() and then run the
     loop so completions can resume the coroutine.
 
-    Destroying a task or calling %Task::cancel() aborts the pending
-    awaitable and destroys the coroutine frame. Nested tasks cancel
-    the inner pending operation the same way. A generator cancels in
-    the same manner.
-
     Exceptions that leave a coroutine body are stored. They are
     rethrown by %Task::result() and by co_await of that task.
+
+    @par Cancellation
+    Destroying a task or calling %Task::cancel() aborts the pending
+    awaitable and destroys the coroutine frame. Tasks that the task
+    awaits are cancelled the same way. A generator cancels in the same
+    manner. Tasks that await a cancelled task are not resumed. They
+    stay suspended until their owner cancels them.
+
+    A cancellation can also happen while the coroutine itself is on the
+    stack, for example when a slot triggered by the coroutine cancels
+    its task or assigns a new task to the owning object. It then takes
+    effect at the next co_await, co_yield or co_return. The code up to
+    that point keeps running, and the awaitable of that co_await is not
+    started. After callbacks, a coroutine can check whether it was
+    cancelled with %TaskContext::isCancelled() of the context returned
+    by co_await %Pt::thisTask(). %Task::isRunning() is true while the
+    coroutine or one it awaits executes.
+
+    An awaitable derived from %Awaiter must only start its operation in
+    %Awaiter::onBegin(). It must neither complete synchronously nor emit
+    signals that reach user code from there. An exception from
+    %Awaiter::onBegin() appears in the coroutine body at the co_await.
+    Cancel only from the thread that executes the coroutine, and do not
+    touch coroutines of the same chain from destructors of frame locals.
 
     The following example starts a task that waits for a timer and
     then exits the loop:

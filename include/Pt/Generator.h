@@ -99,15 +99,19 @@ class YieldAwaiter
         template<typename P>
         std::coroutine_handle<> await_suspend(std::coroutine_handle<P> h) noexcept
         {
-            PromiseBase* outer = h.promise()._outer;
+            PromiseBase& promise = h.promise();
 
-            if( outer && outer != &h.promise() )
-                outer->setFinished();
+            if( promise.isCancelled() )
+            {
+                promise.unwind();
+                return std::noop_coroutine();
+            }
 
-            h.promise()._outer = nullptr;
+            std::coroutine_handle<> continuation = promise.continuation();
+            promise.detach();
 
-            if( h.promise()._continuation )
-                return h.promise()._continuation;
+            if(continuation)
+                return continuation;
 
             return std::noop_coroutine();
         }
@@ -134,6 +138,21 @@ class YieldAwaiter
 
     Exceptions that leave the coroutine body are rethrown from the
     %Generator::next() await.
+
+    @par Cancellation
+    %Generator::cancel(), move assignment and the destructor cancel the
+    generator like a %Task. A suspended generator aborts its pending
+    awaitable and destroys its frame at once. A generator that runs on
+    the stack, because its body or the consumer awaiting it triggers the
+    cancellation, is cancelled at its next co_await, co_yield or
+    co_return. Cancelling a task that awaits %Generator::next() cancels
+    the generator as well. A later next() then completes with false.
+
+    A task that awaits the next() of a cancelled generator is not
+    resumed. It stays suspended and its owner must cancel it. Use
+    %Pt::thisTask() and %TaskContext::isCancelled() in the body to detect
+    a cancellation after callbacks. Destructors of locals in the body
+    must not touch coroutines of the same chain during teardown.
 
     The following task sums the values of a generator:
 
@@ -169,10 +188,14 @@ class Generator : public AwaiterBase
         {
             public:
                 std::exception_ptr _exception;
+                bool _hasValue = false;
 
                 Generator get_return_object()
                 {
-                    return Generator(std::coroutine_handle<Promise>::from_promise(*this));
+                    std::coroutine_handle<Promise> handle =
+                        std::coroutine_handle<Promise>::from_promise(*this);
+                    setHandle(handle);
+                    return Generator(handle);
                 }
 
                 std::suspend_always initial_suspend() noexcept
@@ -190,13 +213,19 @@ class Generator : public AwaiterBase
                 template<typename A>
                 AwaiterProxy<A> await_transform(A&& a)
                 {
-                    _pending = &a;
+                    setAwaiting(&a);
                     return AwaiterProxy<A>{ std::forward<A>(a), this };
+                }
+
+                ThisTaskAwaiter await_transform(ThisTask)
+                {
+                    return ThisTaskAwaiter(*this);
                 }
 
                 YieldAwaiter yield_value(T value) noexcept
                 {
                     this->set(std::forward<T>(value));
+                    _hasValue = true;
                     return {};
                 }
         };
@@ -208,8 +237,8 @@ class Generator : public AwaiterBase
 
             co_await resumes when the generator yields a value or
             finishes. The resume value is true if %Generator::value()
-            is valid. Cancelling the generator cancels a pending
-            next() await.
+            is valid. Cancelling the awaiting task cancels the
+            generator.
 
             @ingroup Pt-Coroutines
         */
@@ -232,12 +261,17 @@ class Generator : public AwaiterBase
                         _generator->detachAwaiter(*this);
                 }
 
-                /** @brief Cancels the generator's pending operation.
+                /** @brief Cancels the generator.
+
+                    The generator no longer has a frame afterwards, so a
+                    later next() completes with false.
                 */
                 void cancel() override
                 {
-                    if( _handle && ! _handle.done() )
-                        _handle.promise().cancel();
+                    Generator* generator = _generator;
+
+                    if(generator)
+                        generator->cancel();
                 }
 
                 /** @brief Returns true if the generator has already finished.
@@ -255,11 +289,13 @@ class Generator : public AwaiterBase
                     _generator->attachAwaiter(*this);
                     _isPending = true;
 
-                    if( _handle.promise()._outer )
+                    promise_type& promise = _handle.promise();
+
+                    if(promise.isAttached())
                         throw std::logic_error("generator pending");
 
-                    _handle.promise()._continuation = outer;
-                    _handle.promise()._outer = &outer.promise();
+                    promise.setParent(outer.promise());
+                    promise._hasValue = false;
                     return _handle;
                 }
 
@@ -306,12 +342,39 @@ class Generator : public AwaiterBase
         : _handle(h)
         {}
 
-        /** @brief Moves the coroutine frame from @a other.
+        /** @brief Moves the coroutine frame and a pending next() from @a other.
         */
         Generator(Generator&& other) noexcept
         : _handle(other._handle)
+        , _awaiter(other._awaiter)
         {
             other._handle = nullptr;
+            other._awaiter = nullptr;
+
+            if(_awaiter)
+                _awaiter->_generator = this;
+        }
+
+        /** @brief Moves the coroutine frame and a pending next() from @a other.
+
+            Cancels this generator before taking ownership of @a other.
+        */
+        Generator& operator=(Generator&& other) noexcept
+        {
+            if(this != &other)
+            {
+                cancel();
+
+                _handle = other._handle;
+                _awaiter = other._awaiter;
+                other._handle = nullptr;
+                other._awaiter = nullptr;
+
+                if(_awaiter)
+                    _awaiter->_generator = this;
+            }
+
+            return *this;
         }
 
         /** @brief Cancels the generator if it still owns a coroutine frame.
@@ -323,8 +386,14 @@ class Generator : public AwaiterBase
 
         /** @brief Cancels the generator.
 
-            Aborts the pending awaitable, if any, detaches an in-flight
-            next() await, and destroys the coroutine frame.
+            Detaches an in-flight next() await. A suspended generator
+            aborts its pending awaitable and destroys the coroutine frame.
+            If the generator is running on the stack, the cancellation
+            takes effect at its next co_await, co_yield or co_return.
+            The generator is empty afterwards.
+
+            A task that awaits the detached next() stays suspended. Its
+            owner must cancel it.
         */
         void cancel() override
         {
@@ -334,13 +403,46 @@ class Generator : public AwaiterBase
                 _awaiter = nullptr;
             }
 
-            if (_handle)
+            if( ! _handle )
+                return;
+
+            handle_type handle = _handle;
+            _handle = nullptr;
+
+            if(handle.promise().isRunning())
             {
-                _handle.promise().cancel();
-                _handle.destroy();
-                _handle = nullptr;
+                handle.promise().setCancelled();
+                return;
             }
+
+            handle.promise().cancel();
+            handle.destroy();
         }
+
+        /** @brief Returns true if the generator has an associated coroutine frame.
+        */
+        explicit operator bool() const
+        { return _handle != nullptr; }
+
+        /** @brief Returns true if the generator has a frame and next() was awaited.
+        */
+        bool isStarted() const
+        { return _handle && _handle.promise().isStarted(); }
+
+        /** @brief Returns true if a next() await is in progress.
+        */
+        bool isPending() const
+        { return _awaiter != nullptr; }
+
+        /** @brief Returns true if the generator or a coroutine it awaits is executing.
+        */
+        bool isRunning() const
+        { return _handle && _handle.promise().isRunning(); }
+
+        /** @brief Returns true if the generator has finished.
+        */
+        bool done() const
+        { return _handle && _handle.done(); }
 
         /** @brief Returns an awaitable that produces the next value.
 
@@ -355,9 +457,15 @@ class Generator : public AwaiterBase
         /** @brief Returns the last yielded value.
 
             Valid after a co_await of %Generator::next() returned true.
+
+            @throw %std::logic_error if the generator is empty or finished,
+                   or has no value.
         */
         T value()
         {
+            if( ! _handle || _handle.done() || ! _handle.promise()._hasValue )
+                throw std::logic_error("generator has no value");
+
             return _handle.promise().get();
         }
 
