@@ -1,6 +1,7 @@
 # Build directories
 build/
 deploy/
+tmp/
 /prebuilt/
 Jamrules*
 jam*.bin
