@@ -21,6 +21,7 @@ namespace Pt {
 namespace Db {
 
 #if __cplusplus >= 202002L
+class TransactionAwaiter;
 class AsyncBegin;
 class AsyncCommit;
 class AsyncRollback;
@@ -43,13 +44,17 @@ class AsyncRollback;
     the transaction; %endStart() is the call that marks it active.
     %beginCommit() / %endCommit() / %commitFinished() commit.
     %beginRollback() / %endRollback() / %rollbackFinished() roll
-    back.
+    back. %cancel() synchronously aborts a pending operation owned by
+    this transaction and suppresses its finished signal. It does not
+    undo SQL effects already applied. Destruction cancels pending work
+    before the normal rollback of an active transaction.
 
     When C++20 is available, %beginAsync(), %commitAsync() and
     %rollbackAsync() wrap those pairs for co_await. Only one
     awaitable may be pending on the connection. Destroying the
     transaction while one is in flight detaches it; a later resume
-    throws %std::logic_error.
+    throws %std::logic_error. Cancel the waiting task rather than calling
+    %cancel() directly; direct cancellation would leave the task suspended.
 
     Override %onGetBeginSql(), %onGetCommitSql() and
     %onGetRollbackSql() to supply backend-specific SQL. A null return
@@ -111,6 +116,8 @@ class Transaction : private NonCopyable
             }
 #endif
 
+            cancel();
+
             if (_active)
             {
                 try
@@ -132,6 +139,17 @@ class Transaction : private NonCopyable
         */
         Connection& getConnection()
         { return _connection; }
+
+        /** @brief Cancels a pending operation owned by this transaction.
+
+            Completes synchronously without a finished signal. Does not
+            roll back applied changes or cancel another owner's operation.
+            Cancel the waiting task instead when using co_await.
+        */
+        void cancel() noexcept
+        {
+            _connection.cancelTransaction(*this);
+        }
 
         /** @brief Begins a deferred transaction.
 
@@ -266,9 +284,7 @@ class Transaction : private NonCopyable
 
 #if __cplusplus >= 202002L
     private:
-        friend class AsyncBegin;
-        friend class AsyncCommit;
-        friend class AsyncRollback;
+        friend class TransactionAwaiter;
 
         void attachAwaiter(ConnectionAwaiter& awaiter)
         {
@@ -286,22 +302,24 @@ class Transaction : private NonCopyable
 
 #if __cplusplus >= 202002L
 
-/** @brief Awaitable for asynchronous begin-transaction.
+/** @brief Base awaiter for an operation owned by a transaction.
 
     @ingroup Pt-Db-Transactions
 */
-class AsyncBegin : public ConnectionAwaiter
+class TransactionAwaiter : public ConnectionAwaiter
 {
     public:
-        explicit AsyncBegin(Transaction& txn)
+        explicit TransactionAwaiter(Transaction& txn)
         : ConnectionAwaiter(txn.getConnection())
         , _txn(&txn)
         {
             txn.attachAwaiter(*this);
         }
 
-        ~AsyncBegin()
+        ~TransactionAwaiter()
         {
+            cancel();
+
             if(_txn)
                 _txn->detachAwaiter(*this);
         }
@@ -316,6 +334,37 @@ class AsyncBegin : public ConnectionAwaiter
 
             ConnectionAwaiter::onDetach();
         }
+
+    protected:
+        Transaction& transaction()
+        {
+            if( ! _txn )
+                throw std::logic_error("invalid transaction");
+
+            return *_txn;
+        }
+
+        void onCancel() noexcept override
+        {
+            if(_txn)
+                _txn->cancel();
+        }
+
+    private:
+        Transaction* _txn;
+};
+
+
+/** @brief Awaitable for asynchronous begin-transaction.
+
+    @ingroup Pt-Db-Transactions
+*/
+class AsyncBegin : public TransactionAwaiter
+{
+    public:
+        explicit AsyncBegin(Transaction& txn)
+        : TransactionAwaiter(txn)
+        {}
 
         void await_resume()
         {
@@ -323,22 +372,12 @@ class AsyncBegin : public ConnectionAwaiter
         }
 
     private:
-        Transaction& transaction()
-        {
-            if( ! _txn )
-                throw std::logic_error("invalid transaction");
-
-            return *_txn;
-        }
-
         void onBegin() override
         {
             Transaction& txn = transaction();
             txn.startFinished() += slot(*this, &AsyncBegin::setReady);
             txn.beginStart();
         }
-
-        Transaction* _txn;
 };
 
 
@@ -346,32 +385,12 @@ class AsyncBegin : public ConnectionAwaiter
 
     @ingroup Pt-Db-Transactions
 */
-class AsyncCommit : public ConnectionAwaiter
+class AsyncCommit : public TransactionAwaiter
 {
     public:
         explicit AsyncCommit(Transaction& txn)
-        : ConnectionAwaiter(txn.getConnection())
-        , _txn(&txn)
-        {
-            txn.attachAwaiter(*this);
-        }
-
-        ~AsyncCommit()
-        {
-            if(_txn)
-                _txn->detachAwaiter(*this);
-        }
-
-        void onDetach() override
-        {
-            if(_txn)
-            {
-                _txn->detachAwaiter(*this);
-                _txn = nullptr;
-            }
-
-            ConnectionAwaiter::onDetach();
-        }
+        : TransactionAwaiter(txn)
+        {}
 
         void await_resume()
         {
@@ -379,22 +398,12 @@ class AsyncCommit : public ConnectionAwaiter
         }
 
     private:
-        Transaction& transaction()
-        {
-            if( ! _txn )
-                throw std::logic_error("invalid transaction");
-
-            return *_txn;
-        }
-
         void onBegin() override
         {
             Transaction& txn = transaction();
             txn.commitFinished() += slot(*this, &AsyncCommit::setReady);
             txn.beginCommit();
         }
-
-        Transaction* _txn;
 };
 
 
@@ -402,32 +411,12 @@ class AsyncCommit : public ConnectionAwaiter
 
     @ingroup Pt-Db-Transactions
 */
-class AsyncRollback : public ConnectionAwaiter
+class AsyncRollback : public TransactionAwaiter
 {
     public:
         explicit AsyncRollback(Transaction& txn)
-        : ConnectionAwaiter(txn.getConnection())
-        , _txn(&txn)
-        {
-            txn.attachAwaiter(*this);
-        }
-
-        ~AsyncRollback()
-        {
-            if(_txn)
-                _txn->detachAwaiter(*this);
-        }
-
-        void onDetach() override
-        {
-            if(_txn)
-            {
-                _txn->detachAwaiter(*this);
-                _txn = nullptr;
-            }
-
-            ConnectionAwaiter::onDetach();
-        }
+        : TransactionAwaiter(txn)
+        {}
 
         void await_resume()
         {
@@ -435,22 +424,12 @@ class AsyncRollback : public ConnectionAwaiter
         }
 
     private:
-        Transaction& transaction()
-        {
-            if( ! _txn )
-                throw std::logic_error("invalid transaction");
-
-            return *_txn;
-        }
-
         void onBegin() override
         {
             Transaction& txn = transaction();
             txn.rollbackFinished() += slot(*this, &AsyncRollback::setReady);
             txn.beginRollback();
         }
-
-        Transaction* _txn;
 };
 
 

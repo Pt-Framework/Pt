@@ -21,9 +21,11 @@
 #include <Pt/Db/Value.h>
 #include <Pt/Db/Transaction.h>
 #include <Pt/System/MainLoop.h>
+#include <Pt/System/Timer.h>
 #include <Pt/Db/Cursor.h>
 #include <Pt/Connectable.h>
 #include <Pt/Slot.h>
+#include <Pt/Lambda.h>
 
 #include <string>
 #include <stdexcept>
@@ -71,6 +73,9 @@ public:
         registerMethod("AsyncTransactionCycle", *this, &AsyncTest::asyncTransactionCycle);
         registerMethod("AsyncRollback",         *this, &AsyncTest::asyncRollback);
         registerMethod("AsyncTransactionClass", *this, &AsyncTest::asyncTransactionClass);
+        registerMethod("CancelTransaction", *this, &AsyncTest::cancelTransaction);
+        registerMethod("DestroyTransaction", *this, &AsyncTest::destroyTransaction);
+        registerMethod("CancelForeignOperation", *this, &AsyncTest::cancelForeignOperation);
     }
 
 protected:
@@ -88,6 +93,10 @@ protected:
     void asyncTransactionCycle();
     void asyncRollback();
     void asyncTransactionClass();
+    void cancelTransaction();
+    void destroyTransaction();
+    void cancelForeignOperation();
+    void checkCancelledTransaction(bool destroy);
 };
 
 Pt::Unit::RegisterTest<AsyncTest> register_AsyncTest;
@@ -740,4 +749,189 @@ void AsyncTest::asyncTransactionClass()
 }
 
 
+namespace {
 
+struct SignalReceiver : public Pt::Connectable
+{
+    Pt::System::MainLoop& loop;
+    bool finished = false;
+
+    explicit SignalReceiver(Pt::System::MainLoop& eventLoop)
+    : loop(eventLoop)
+    {}
+
+    void onFinished()
+    {
+        finished = true;
+        loop.exit();
+    }
+};
+
+
+void waitForFinished(Pt::System::MainLoop& loop, Pt::Signal<>& signal)
+{
+    SignalReceiver receiver(loop);
+    signal += Pt::slot(receiver, &SignalReceiver::onFinished);
+
+    Pt::System::Timer guard;
+    guard.setActive(loop);
+    guard.timeout() += Pt::slot(loop, &Pt::System::MainLoop::exit);
+    guard.start(2000);
+    loop.run();
+
+    PT_UNIT_ASSERT( receiver.finished );
+}
+
+
+void verifyCancelledTransaction(Pt::System::MainLoop& loop, Pt::Db::Connection& conn)
+{
+    PT_UNIT_ASSERT( conn.isIdle() );
+
+    Pt::System::Timer delay;
+    delay.setActive(loop);
+    Pt::Connectable receiver;
+    auto startSelect = [&conn, &delay]()
+    {
+        delay.stop();
+        conn.beginSelect("SELECT 1");
+    };
+    delay.timeout() += Pt::slot(receiver, startSelect);
+    delay.start(10);
+
+    waitForFinished(loop, conn.selectFinished());
+    PT_UNIT_ASSERT_EQUAL( conn.endSelect().size(), 1u );
+    PT_UNIT_ASSERT( conn.isIdle() );
+}
+
+}
+
+
+void AsyncTest::cancelTransaction()
+{
+    checkCancelledTransaction(false);
+}
+
+
+void AsyncTest::destroyTransaction()
+{
+    checkCancelledTransaction(true);
+}
+
+
+void AsyncTest::checkCancelledTransaction(bool destroy)
+{
+    typedef void (Pt::Db::Transaction::*BeginOperation)();
+    const BeginOperation operations[] =
+    {
+        &Pt::Db::Transaction::beginStart,
+        &Pt::Db::Transaction::beginCommit,
+        &Pt::Db::Transaction::beginRollback
+    };
+
+    for(BeginOperation operation : operations)
+    {
+        Pt::System::MainLoop loop;
+        Pt::Db::Connection conn("sqlite");
+        conn.open(":memory:");
+        conn.setActive(loop);
+        SignalReceiver receiver(loop);
+
+        {
+            Pt::Db::Transaction txn(conn, operation != &Pt::Db::Transaction::beginStart);
+            txn.startFinished() += Pt::slot(receiver, &SignalReceiver::onFinished);
+            txn.commitFinished() += Pt::slot(receiver, &SignalReceiver::onFinished);
+            txn.rollbackFinished() += Pt::slot(receiver, &SignalReceiver::onFinished);
+
+            (txn.*operation)();
+            PT_UNIT_ASSERT( ! conn.isIdle() );
+
+            if( ! destroy )
+            {
+                txn.cancel();
+                txn.cancel();
+                verifyCancelledTransaction(loop, conn);
+                PT_UNIT_ASSERT( ! receiver.finished );
+            }
+        }
+
+        if(destroy)
+        {
+            verifyCancelledTransaction(loop, conn);
+            PT_UNIT_ASSERT( ! receiver.finished );
+        }
+    }
+}
+
+
+void AsyncTest::cancelForeignOperation()
+{
+    {
+        Pt::System::MainLoop loop;
+        Pt::Db::Connection conn("sqlite");
+        conn.open(":memory:");
+        conn.setActive(loop);
+
+        conn.beginSelect("SELECT 1");
+        {
+            Pt::Db::Transaction unused(conn, false);
+            unused.cancel();
+        }
+        PT_UNIT_ASSERT( ! conn.isIdle() );
+        waitForFinished(loop, conn.selectFinished());
+        PT_UNIT_ASSERT_EQUAL( conn.endSelect().size(), 1u );
+    }
+
+    {
+        Pt::System::MainLoop loop;
+        Pt::Db::Connection conn("sqlite");
+        conn.open(":memory:");
+        conn.setActive(loop);
+        Pt::Db::Transaction other(conn, false);
+
+        Pt::Db::Statement stmt = conn.prepare("SELECT 1");
+        stmt.beginSelect();
+        other.cancel();
+        PT_UNIT_ASSERT( ! conn.isIdle() );
+        waitForFinished(loop, stmt.selectFinished());
+        PT_UNIT_ASSERT_EQUAL( stmt.endSelect().size(), 1u );
+    }
+
+    {
+        Pt::System::MainLoop loop;
+        Pt::Db::Connection conn("sqlite");
+        conn.open(":memory:");
+        conn.setActive(loop);
+        Pt::Db::Transaction other(conn, false);
+
+        Pt::Db::Statement stmt = conn.prepare("SELECT 1");
+        Pt::Db::Cursor cursor = stmt.getCursor(1);
+        cursor.beginFetch();
+        other.cancel();
+        PT_UNIT_ASSERT( ! conn.isIdle() );
+        waitForFinished(loop, cursor.fetchFinished());
+        PT_UNIT_ASSERT_EQUAL( cursor.endFetch().size(), 1u );
+        cursor.close();
+    }
+
+    {
+        Pt::System::MainLoop loop;
+        Pt::Db::Connection conn("sqlite");
+        conn.open(":memory:");
+        conn.setActive(loop);
+        Pt::Db::Transaction other(conn, false);
+
+        other.cancel();
+        PT_UNIT_ASSERT( conn.isIdle() );
+
+        Pt::Db::Transaction owner(conn, false);
+        owner.beginStart();
+        other.cancel();
+        conn.cancel();
+        PT_UNIT_ASSERT( ! conn.isIdle() );
+        waitForFinished(loop, owner.startFinished());
+        owner.endStart();
+        PT_UNIT_ASSERT( conn.isIdle() );
+        PT_UNIT_ASSERT( conn.hasTransaction() );
+        owner.rollback();
+    }
+}

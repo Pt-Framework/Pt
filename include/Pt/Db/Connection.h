@@ -73,7 +73,8 @@ class ConnectionAwaiter;
     loop does not own the connection. Each async operation is a
     begin/end pair and a finished signal; the slot calls the matching
     end method. %isIdle() is true when none is pending. %cancel()
-    aborts a pending operation. Starting another while one is pending
+    aborts a pending connection operation, not one owned by a statement,
+    cursor or transaction. Starting another while one is pending
     throws %InvalidConnection or %ConnectionError.
 
     When C++20 is available, %openAsync(), %closeAsync(),
@@ -118,7 +119,9 @@ class PT_DB_API Connection
         */
         void setActive(Pt::System::EventLoop& loop);
 
-        /** @brief Cancels any pending async operation.
+        /** @brief Cancels a pending connection operation.
+
+            Operations owned by statements, cursors or transactions are unchanged.
         */
         void cancel();
 
@@ -307,6 +310,8 @@ class PT_DB_API Connection
 
         void endRollbackTransaction();
 
+        void cancelTransaction(Transaction& txn) noexcept;
+
 #if __cplusplus >= 202002L
     public:
         /** @brief Returns an awaitable that opens the database with @a connStr.
@@ -368,6 +373,8 @@ class PT_DB_API Connection
     destroyed. Creating a second awaiter for the connection meanwhile
     throws %std::logic_error. Do not cancel or close the connection directly
     while an awaiter waits, its coroutine would not resume.
+
+    An awaiter that was never started leaves pending operations untouched.
 
     @ingroup Pt-Db-Connections
 */

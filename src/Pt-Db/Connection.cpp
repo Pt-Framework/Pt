@@ -360,6 +360,12 @@ void Connection::endRollbackTransaction()
 }
 
 
+void Connection::cancelTransaction(Transaction& txn) noexcept
+{
+    _connection->cancelTransaction(txn);
+}
+
+
 IConnection* Connection::impl()
 {
     return _connection.get();

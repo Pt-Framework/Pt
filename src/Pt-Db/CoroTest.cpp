@@ -20,10 +20,12 @@
 #include <Pt/Unit/TestSuite.h>
 #include <Pt/Unit/RegisterTest.h>
 #include <Pt/Db/Connection.h>
+#include <Pt/Db/DbError.h>
 #include <Pt/Db/Result.h>
 #include <Pt/Db/Transaction.h>
 #include <Pt/System/MainLoop.h>
 #include <Pt/System/Timer.h>
+#include <Pt/Lambda.h>
 
 
 namespace {
@@ -36,10 +38,88 @@ std::size_t finishSelect(Pt::System::MainLoop& loop, Pt::Db::Connection& conn)
     guard.timeout() += Pt::slot(loop, &Pt::System::MainLoop::exit);
     guard.start(2000);
 
-    conn.selectFinished() += Pt::slot(loop, &Pt::System::MainLoop::exit);
+    Pt::Connectable receiver;
+    bool finished = false;
+    auto onFinished = [&loop, &finished]()
+    {
+        finished = true;
+        loop.exit();
+    };
+    conn.selectFinished() += Pt::slot(receiver, onFinished);
     loop.run();
 
+    PT_UNIT_ASSERT( finished );
     return conn.endSelect().size();
+}
+
+
+enum class TransactionOperation
+{
+    Begin,
+    Commit,
+    Rollback
+};
+
+const TransactionOperation transactionOperations[] =
+{
+    TransactionOperation::Begin,
+    TransactionOperation::Commit,
+    TransactionOperation::Rollback
+};
+
+
+Pt::Task<> awaitTransaction(Pt::Db::Transaction& txn, TransactionOperation operation)
+{
+    switch(operation)
+    {
+        case TransactionOperation::Begin:
+            co_await txn.beginAsync();
+            break;
+        case TransactionOperation::Commit:
+            co_await txn.commitAsync();
+            break;
+        case TransactionOperation::Rollback:
+            co_await txn.rollbackAsync();
+            break;
+    }
+}
+
+
+struct TransactionReceiver : public Pt::Connectable
+{
+    unsigned finished = 0;
+
+    explicit TransactionReceiver(Pt::Db::Transaction& txn)
+    {
+        txn.startFinished() += Pt::slot(*this, &TransactionReceiver::onFinished);
+        txn.commitFinished() += Pt::slot(*this, &TransactionReceiver::onFinished);
+        txn.rollbackFinished() += Pt::slot(*this, &TransactionReceiver::onFinished);
+    }
+
+    void onFinished()
+    {
+        ++finished;
+    }
+};
+
+
+void verifyCancelledTransaction(Pt::System::MainLoop& loop, Pt::Db::Connection& conn)
+{
+    PT_UNIT_ASSERT( conn.isIdle() );
+
+    Pt::System::Timer delay;
+    delay.setActive(loop);
+    Pt::Connectable receiver;
+    auto startSelect = [&conn, &delay]()
+    {
+        delay.stop();
+        conn.beginSelect("SELECT 1");
+    };
+    delay.timeout() += Pt::slot(receiver, startSelect);
+    delay.start(10);
+
+    PT_UNIT_ASSERT_EQUAL( finishSelect(loop, conn), 1u );
+    PT_UNIT_ASSERT( conn.isIdle() );
 }
 
 }
@@ -67,6 +147,13 @@ class CoroTest : public Pt::Unit::TestSuite
             registerMethod("DeferredArguments", *this, &CoroTest::deferredArguments);
             registerMethod("BeginCommit",   *this, &CoroTest::beginCommit);
             registerMethod("BeginRollback", *this, &CoroTest::beginRollback);
+            registerMethod("CancelTransaction", *this, &CoroTest::cancelTransaction);
+            registerMethod("DestroyTransactionTask", *this, &CoroTest::destroyTransactionTask);
+            registerMethod("DestroyTransactionAwaiter", *this,
+                           &CoroTest::destroyTransactionAwaiter);
+            registerMethod("UnusedTransactionAwaiter", *this,
+                           &CoroTest::unusedTransactionAwaiter);
+            registerMethod("FailedTransactionBegin", *this, &CoroTest::failedTransactionBegin);
             registerMethod("DestroyTransaction", *this, &CoroTest::destroyTransaction);
             registerMethod("DestroyStoredAwaiterTransaction", *this,
                            &CoroTest::destroyStoredAwaiterTransaction);
@@ -99,6 +186,11 @@ class CoroTest : public Pt::Unit::TestSuite
         void deferredArguments();
         void beginCommit();
         void beginRollback();
+        void cancelTransaction();
+        void destroyTransactionTask();
+        void destroyTransactionAwaiter();
+        void unusedTransactionAwaiter();
+        void failedTransactionBegin();
         void destroyTransaction();
         void destroyStoredAwaiterTransaction();
         void pendingTxnAwaiter();
@@ -120,7 +212,6 @@ class CoroTest : public Pt::Unit::TestSuite
         Pt::Task<>             nestedTaskAsync();
         Pt::Task<>             beginCommitAsync();
         Pt::Task<>             beginRollbackAsync();
-        Pt::Task<>             awaitBeginAsync(Pt::Db::Transaction& txn);
         Pt::Task<>             awaitBeginStored(Pt::Db::AsyncBegin& awaiter);
 
     private:
@@ -504,27 +595,156 @@ void CoroTest::beginRollback()
 }
 
 
-Pt::Task<> CoroTest::awaitBeginAsync(Pt::Db::Transaction& txn)
+void CoroTest::cancelTransaction()
 {
-    co_await txn.beginAsync();
+    for(TransactionOperation operation : transactionOperations)
+    {
+        Pt::System::MainLoop loop;
+        Pt::Db::Connection conn("sqlite");
+        conn.setActive(loop);
+        conn.open(":memory:");
+        Pt::Db::Transaction txn(conn, operation != TransactionOperation::Begin);
+        TransactionReceiver receiver(txn);
+
+        Pt::Task<> task = awaitTransaction(txn, operation);
+        task.run();
+        PT_UNIT_ASSERT( ! task.done() );
+        PT_UNIT_ASSERT( ! conn.isIdle() );
+
+        task.cancel();
+        PT_UNIT_ASSERT( ! task );
+        verifyCancelledTransaction(loop, conn);
+        PT_UNIT_ASSERT_EQUAL( receiver.finished, 0u );
+    }
+}
+
+
+void CoroTest::destroyTransactionTask()
+{
+    for(TransactionOperation operation : transactionOperations)
+    {
+        Pt::System::MainLoop loop;
+        Pt::Db::Connection conn("sqlite");
+        conn.setActive(loop);
+        conn.open(":memory:");
+        Pt::Db::Transaction txn(conn, operation != TransactionOperation::Begin);
+        TransactionReceiver receiver(txn);
+
+        {
+            Pt::Task<> task = awaitTransaction(txn, operation);
+            task.run();
+            PT_UNIT_ASSERT( ! task.done() );
+            PT_UNIT_ASSERT( ! conn.isIdle() );
+        }
+
+        verifyCancelledTransaction(loop, conn);
+        PT_UNIT_ASSERT_EQUAL( receiver.finished, 0u );
+    }
 }
 
 
 void CoroTest::destroyTransaction()
 {
+    for(TransactionOperation operation : transactionOperations)
+    {
+        Pt::System::MainLoop loop;
+        Pt::Db::Connection conn("sqlite");
+        conn.setActive(loop);
+        conn.open(":memory:");
+
+        Pt::Db::Transaction* txn =
+            new Pt::Db::Transaction(conn, operation != TransactionOperation::Begin);
+        TransactionReceiver receiver(*txn);
+
+        Pt::Task<> task = awaitTransaction(*txn, operation);
+        task.run();
+        delete txn;
+
+        PT_UNIT_ASSERT( task );
+        PT_UNIT_ASSERT( ! task.done() );
+        task.cancel();
+        PT_UNIT_ASSERT( ! task );
+        verifyCancelledTransaction(loop, conn);
+        PT_UNIT_ASSERT_EQUAL( receiver.finished, 0u );
+    }
+}
+
+
+void CoroTest::destroyTransactionAwaiter()
+{
+    for(TransactionOperation operation : transactionOperations)
+    {
+        Pt::System::MainLoop loop;
+        Pt::Db::Connection conn("sqlite");
+        conn.setActive(loop);
+        conn.open(":memory:");
+        Pt::Db::Transaction txn(conn, operation != TransactionOperation::Begin);
+        TransactionReceiver receiver(txn);
+
+        switch(operation)
+        {
+            case TransactionOperation::Begin:
+            {
+                Pt::Db::AsyncBegin awaiter = txn.beginAsync();
+                PT_UNIT_ASSERT( awaiter.await_suspend(std::noop_coroutine()) );
+                break;
+            }
+            case TransactionOperation::Commit:
+            {
+                Pt::Db::AsyncCommit awaiter = txn.commitAsync();
+                PT_UNIT_ASSERT( awaiter.await_suspend(std::noop_coroutine()) );
+                break;
+            }
+            case TransactionOperation::Rollback:
+            {
+                Pt::Db::AsyncRollback awaiter = txn.rollbackAsync();
+                PT_UNIT_ASSERT( awaiter.await_suspend(std::noop_coroutine()) );
+                break;
+            }
+        }
+
+        verifyCancelledTransaction(loop, conn);
+        PT_UNIT_ASSERT_EQUAL( receiver.finished, 0u );
+    }
+}
+
+
+void CoroTest::unusedTransactionAwaiter()
+{
     Pt::Db::Connection conn("sqlite");
     conn.setActive(*_loop);
     conn.open(":memory:");
+    conn.beginSelect("SELECT 1");
+    Pt::Db::Transaction txn(conn, false);
 
-    Pt::Db::Transaction* txn = new Pt::Db::Transaction(conn, false);
+    txn.beginAsync();
+    txn.commitAsync();
+    txn.rollbackAsync();
 
-    Pt::Task<> task = awaitBeginAsync(*txn);
-    task.run();
-    delete txn;
+    PT_UNIT_ASSERT( ! conn.isIdle() );
+    PT_UNIT_ASSERT_EQUAL( finishSelect(*_loop, conn), 1u );
+}
 
-    PT_UNIT_ASSERT( task );
-    task.cancel();
-    PT_UNIT_ASSERT( ! task );
+
+void CoroTest::failedTransactionBegin()
+{
+    for(TransactionOperation operation : transactionOperations)
+    {
+        Pt::System::MainLoop loop;
+        Pt::Db::Connection conn("sqlite");
+        conn.setActive(loop);
+        conn.open(":memory:");
+        conn.beginSelect("SELECT 1");
+        Pt::Db::Transaction txn(conn, false);
+
+        Pt::Task<> task = awaitTransaction(txn, operation);
+        task.run();
+
+        PT_UNIT_ASSERT( task.done() );
+        PT_UNIT_ASSERT_THROW( task.result(), Pt::Db::ConnectionError );
+        PT_UNIT_ASSERT( ! conn.isIdle() );
+        PT_UNIT_ASSERT_EQUAL( finishSelect(loop, conn), 1u );
+    }
 }
 
 

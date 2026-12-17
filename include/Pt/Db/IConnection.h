@@ -163,6 +163,13 @@ class PT_DB_API IConnection : public RefCounted
         */
         void endRollbackTransaction();
 
+        /** @brief Cancels a pending operation belonging to @a txn.
+
+            Completes synchronously and suppresses its finished signal.
+            Other owners' operations and effects already applied are unchanged.
+        */
+        void cancelTransaction(Transaction& txn) noexcept;
+
     public:
         /** @brief Executes @a query and returns the number of rows changed.
         */

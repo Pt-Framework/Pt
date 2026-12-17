@@ -224,6 +224,16 @@ void IConnection::endRollbackTransaction()
 }
 
 
+void IConnection::cancelTransaction(Transaction& txn) noexcept
+{
+    if(_pendingOp != &txn)
+        return;
+
+    _pendingOp = nullptr;
+    onCancelPending();
+}
+
+
 Result IConnection::select(const std::string& query)
 {
     if(_pendingOp)
