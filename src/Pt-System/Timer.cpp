@@ -290,7 +290,9 @@ AsyncWait::~AsyncWait()
 {
     if(_timer)
     {
-        _timer->stop();
+        if( isPending() )
+            _timer->stop();
+
         _timer->detachAwaiter(*this);
         _timer = nullptr;
     }
@@ -321,7 +323,7 @@ void AsyncWait::onReady()
 void AsyncWait::onDetach()
 {
     _timer = nullptr;
-    _handle = nullptr;
+    release();
 }
 
 

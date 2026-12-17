@@ -364,6 +364,11 @@ class PT_DB_API Connection
 
 /** @brief Base awaiter for a pending connection operation.
 
+    An awaiter reserves its connection from construction until it is
+    destroyed. Creating a second awaiter for the connection meanwhile
+    throws %std::logic_error. Do not cancel or close the connection directly
+    while an awaiter waits, its coroutine would not resume.
+
     @ingroup Pt-Db-Connections
 */
 class ConnectionAwaiter : public Pt::Awaiter
@@ -380,7 +385,9 @@ class ConnectionAwaiter : public Pt::Awaiter
         {
             if(_conn)
             {
-                _conn->cancel();
+                if( isPending() )
+                    _conn->cancel();
+
                 _conn->detachAwaiter(*this);
                 _conn = nullptr;
             }
@@ -392,7 +399,7 @@ class ConnectionAwaiter : public Pt::Awaiter
                 _conn->detachAwaiter(*this);
 
             _conn = nullptr;
-            _handle = nullptr;
+            release();
         }
 
     protected:

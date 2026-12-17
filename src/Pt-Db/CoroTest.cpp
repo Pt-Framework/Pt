@@ -23,6 +23,26 @@
 #include <Pt/Db/Result.h>
 #include <Pt/Db/Transaction.h>
 #include <Pt/System/MainLoop.h>
+#include <Pt/System/Timer.h>
+
+
+namespace {
+
+// Runs the loop until the pending select finished and returns its row count.
+std::size_t finishSelect(Pt::System::MainLoop& loop, Pt::Db::Connection& conn)
+{
+    Pt::System::Timer guard;
+    guard.setActive(loop);
+    guard.timeout() += Pt::slot(loop, &Pt::System::MainLoop::exit);
+    guard.start(2000);
+
+    conn.selectFinished() += Pt::slot(loop, &Pt::System::MainLoop::exit);
+    loop.run();
+
+    return conn.endSelect().size();
+}
+
+}
 
 
 class CoroTest : public Pt::Unit::TestSuite
@@ -41,6 +61,8 @@ class CoroTest : public Pt::Unit::TestSuite
                            &CoroTest::destroyStoredAwaiterConnection);
             registerMethod("DestroyTask",    *this, &CoroTest::destroyTask);
             registerMethod("PendingAwaiter",  *this, &CoroTest::pendingAwaiter);
+            registerMethod("UnusedAwaiter",   *this, &CoroTest::unusedAwaiter);
+            registerMethod("FailedBegin",     *this, &CoroTest::failedBegin);
             registerMethod("NestedTask",    *this, &CoroTest::nestedTask);
             registerMethod("DeferredArguments", *this, &CoroTest::deferredArguments);
             registerMethod("BeginCommit",   *this, &CoroTest::beginCommit);
@@ -71,6 +93,8 @@ class CoroTest : public Pt::Unit::TestSuite
         void destroyStoredAwaiterConnection();
         void destroyTask();
         void pendingAwaiter();
+        void unusedAwaiter();
+        void failedBegin();
         void nestedTask();
         void deferredArguments();
         void beginCommit();
@@ -85,6 +109,7 @@ class CoroTest : public Pt::Unit::TestSuite
         Pt::Task<>             cancelSelectAsync();
         Pt::Task<>             awaitOpenAsync(Pt::Db::Connection& conn);
         Pt::Task<>             awaitSelectAsync(Pt::Db::AsyncSelect& awaiter);
+        Pt::Task<>             pingAsync(Pt::Db::Connection& conn, bool& caught);
         Pt::Task<>             awaitOpenAndExit(Pt::Db::AsyncOpen& awaiter,
                             Pt::System::EventLoop& loop);
         Pt::Task<>             awaitExecuteAndExit(Pt::Db::AsyncExecute& awaiter,
@@ -262,6 +287,57 @@ void CoroTest::pendingAwaiter()
     Pt::Db::AsyncOpen open = conn.openAsync(":memory:");
 
     PT_UNIT_ASSERT_THROW( conn.pingAsync(), std::logic_error );
+}
+
+
+void CoroTest::unusedAwaiter()
+{
+    Pt::Db::Connection conn("sqlite");
+    conn.open(":memory:");
+    conn.setActive(*_loop);
+
+    conn.beginSelect("SELECT 1");
+
+    {
+        Pt::Db::AsyncPing unused = conn.pingAsync();
+    }
+
+    // an awaiter that was never awaited leaves the pending select alone
+    PT_UNIT_ASSERT( ! conn.isIdle() );
+    PT_UNIT_ASSERT_EQUAL( finishSelect(*_loop, conn), 1u );
+}
+
+
+Pt::Task<> CoroTest::pingAsync(Pt::Db::Connection& conn, bool& caught)
+{
+    try
+    {
+        co_await conn.pingAsync();
+    }
+    catch(const std::exception&)
+    {
+        caught = true;
+    }
+}
+
+
+void CoroTest::failedBegin()
+{
+    Pt::Db::Connection conn("sqlite");
+    conn.open(":memory:");
+    conn.setActive(*_loop);
+
+    conn.beginSelect("SELECT 1");
+
+    bool caught = false;
+    Pt::Task<> task = pingAsync(conn, caught);
+    task.run();
+
+    // the awaiter that failed to start leaves the pending select alone
+    PT_UNIT_ASSERT( caught );
+    PT_UNIT_ASSERT( task.done() );
+    PT_UNIT_ASSERT( ! conn.isIdle() );
+    PT_UNIT_ASSERT_EQUAL( finishSelect(*_loop, conn), 1u );
 }
 
 

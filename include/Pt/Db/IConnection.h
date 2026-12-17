@@ -303,6 +303,11 @@ class PT_DB_API IConnection : public RefCounted
         void cancelPending() noexcept;
 
         /** @brief Cancels a pending connection-level asynchronous operation.
+
+            Has no effect if the pending operation belongs to a statement,
+            a cursor or a transaction. When it returns the connection is
+            idle and no finished signal follows. Effects the operation
+            has already applied are not undone.
         */
         void cancelConnection() noexcept;
 
@@ -312,8 +317,18 @@ class PT_DB_API IConnection : public RefCounted
 
         virtual void onClose() = 0;
 
+        /** @brief Aborts the pending operation of the backend.
+
+            It completes synchronously and never throws. The backend
+            sends no finished signal for the operation afterwards.
+        */
         virtual void onCancelPending() noexcept = 0;
 
+        /** @brief Starts the asynchronous close.
+
+            The method only starts their operation. It must not complete it
+            before they return. If one throws, no operation is pending.
+        */
         virtual void onBeginClose() = 0;
 
         virtual void onEndClose() = 0;

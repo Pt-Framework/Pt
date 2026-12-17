@@ -167,6 +167,13 @@ class PT_SYSTEM_API Timer
             timer fires after the specified duration. The timer is automatically
             stopped when the awaitable completes or is cancelled.
 
+            The awaitable takes over the timer when it is awaited. It
+            replaces the interval and the timeout signal is also sent to
+            other slots. Do not use the timer for something else meanwhile.
+            An awaitable that is not awaited leaves the timer untouched.
+            Only one awaitable may exist for a timer at a time, creating
+            another one throws %std::logic_error.
+
             The %Timer must be registered with an event loop via setActive()
             before awaiting.
 

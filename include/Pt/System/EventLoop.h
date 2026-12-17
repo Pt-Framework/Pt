@@ -279,7 +279,7 @@ class PT_SYSTEM_API AsyncYield : public Pt::Awaiter
 
         void onCancel() override
         {
-            _handle = nullptr;
+            release();
         }
 
         void onAttach(Pt::System::EventLoop&) override

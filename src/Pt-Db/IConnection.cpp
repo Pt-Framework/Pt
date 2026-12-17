@@ -91,9 +91,9 @@ void IConnection::beginClose()
         _pendingOp = nullptr;
         onCancelPending();
     }
+    onBeginClose();
     _pendingOp = this;
     _isOpen = false;
-    onBeginClose();
 }
 
 
@@ -128,8 +128,8 @@ void IConnection::beginOpen(const std::string& connStr)
         throw ConnectionError("Operation pending");
     if(_isOpen)
         throw ConnectionError("Already open");
-    _pendingOp = this;
     onBeginOpen(connStr);
+    _pendingOp = this;
 }
 
 
@@ -145,8 +145,8 @@ void IConnection::beginSelect(const std::string& sql)
 {
     if(_pendingOp)
         throw ConnectionError("Operation pending");
-    _pendingOp = this;
     onBeginSelect(sql);
+    _pendingOp = this;
 }
 
 
@@ -161,8 +161,8 @@ void IConnection::beginPrepare(const std::string& query)
 {
     if(_pendingOp)
         throw ConnectionError("Operation pending");
-    _pendingOp = this;
     onBeginPrepare(query);
+    _pendingOp = this;
 }
 
 
@@ -177,8 +177,8 @@ void IConnection::beginStartTransaction(Transaction& txn, const char* sql)
 {
     if(_pendingOp)
         throw ConnectionError("Operation pending");
-    _pendingOp = &txn;
     onBeginStartTransaction(txn, sql);
+    _pendingOp = &txn;
 }
 
 
@@ -194,8 +194,8 @@ void IConnection::beginCommitTransaction(Transaction& txn, const char* sql)
 {
     if(_pendingOp)
         throw ConnectionError("Operation pending");
-    _pendingOp = &txn;
     onBeginCommitTransaction(txn, sql);
+    _pendingOp = &txn;
 }
 
 
@@ -211,8 +211,8 @@ void IConnection::beginRollbackTransaction(Transaction& txn, const char* sql)
 {
     if(_pendingOp)
         throw ConnectionError("Operation pending");
-    _pendingOp = &txn;
     onBeginRollbackTransaction(txn, sql);
+    _pendingOp = &txn;
 }
 
 
@@ -252,8 +252,8 @@ void IConnection::beginPing()
 {
     if(_pendingOp != nullptr)
         throw InvalidConnection("Operation pending");
-    _pendingOp = this;
     onBeginPing();
+    _pendingOp = this;
 }
 
 
@@ -356,8 +356,8 @@ void IConnection::beginExecute(const std::string& sql)
     if(_pendingOp)
         throw ConnectionError("Operation pending");
 
-    _pendingOp = this;
     onBeginExec(sql);
+    _pendingOp = this;
 }
 
 
@@ -382,8 +382,8 @@ void IConnection::beginExecute(IStatement& stmt)
     if(_pendingOp)
         throw InvalidConnection("Operation pending");
 
-    _pendingOp = &stmt;
     stmt.onBeginExec();
+    _pendingOp = &stmt;
 }
 
 
@@ -401,8 +401,8 @@ void IConnection::beginSelect(IStatement& stmt)
 {
     if(_pendingOp)
         throw InvalidConnection("Operation pending");
-    _pendingOp = &stmt;
     stmt.onBeginSelect();
+    _pendingOp = &stmt;
 }
 
 
@@ -417,8 +417,8 @@ void IConnection::beginBatchFetch(ICursor& cursor, size_type batchSize)
 {
     if(_pendingOp)
         throw InvalidConnection("Operation pending");
-    _pendingOp = &cursor;
     cursor.onBeginBatchFetch(batchSize);
+    _pendingOp = &cursor;
 }
 
 
@@ -491,17 +491,17 @@ void IStmtCacheConnection::beginPrepareCached(const std::string& query)
         // Cache hit: store the raw pointer and signal via post() on next EventLoop tick
         _cachedHitStmt = it->second.get();
         _prepareCachedHit = true;
-        _pendingOp = this;
         onNotifyPreparedCached();
+        _pendingOp = this;
         return;
     }
 
     // Cache miss: delegate to dedicated async prepare-cached path
     _cachedHitStmt = nullptr;
     _prepareCachedHit = false;
-    _pendingOp = this;
     onBeginPrepareCachedMiss(query);
     _pendingPrepareCachedQuery = query;
+    _pendingOp = this;
 }
 
 

@@ -55,6 +55,7 @@ class TimerTest : public Pt::Unit::TestSuite
             this->registerMethod("DestroyWaitingTimer", *this, &TimerTest::DestroyWaitingTimer);
             this->registerMethod("DestroyTask", *this, &TimerTest::DestroyTask);
             this->registerMethod("PendingAwaiter", *this, &TimerTest::PendingAwaiter);
+            this->registerMethod("UnusedAwaiter", *this, &TimerTest::UnusedAwaiter);
 #endif
         }
 
@@ -174,6 +175,7 @@ class TimerTest : public Pt::Unit::TestSuite
         void DestroyWaitingTimer();
         void DestroyTask();
         void PendingAwaiter();
+        void UnusedAwaiter();
         Pt::Task<> coWaitAsync();
         Pt::Task<> awaitTimerAsync(Pt::System::AsyncWait& awaiter);
 #endif
@@ -269,6 +271,18 @@ void TimerTest::PendingAwaiter()
     Pt::System::AsyncWait wait = _timer->waitAsync(100);
 
     PT_UNIT_ASSERT_THROW( _timer->waitAsync(100), std::logic_error );
+}
+
+
+void TimerTest::UnusedAwaiter()
+{
+    {
+        Pt::System::AsyncWait unused = _timer->waitAsync(500);
+    }
+
+    // an awaiter that was never awaited leaves the running timer alone
+    PT_UNIT_ASSERT( _timer->isStarted() );
+    PT_UNIT_ASSERT( _timer->interval() == 100 );
 }
 
 #endif // __cplusplus >= 202002L

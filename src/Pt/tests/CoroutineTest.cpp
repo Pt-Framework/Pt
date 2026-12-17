@@ -493,6 +493,12 @@ Pt::Task<int> valueTask()
 }
 
 
+Pt::Task<> awaitStored(ManualAwaiter& awaiter)
+{
+    co_await awaiter;
+}
+
+
 bool hasState(const Pt::Task<>& task, bool started, bool pending, bool running, bool done)
 {
     return task.isStarted() == started
@@ -546,6 +552,7 @@ class CoroutineTest : public Pt::Unit::TestSuite
             registerMethod("GeneratorCancelsForeignConsumer",     *this, &CoroutineTest::GeneratorCancelsForeignConsumer);
             registerMethod("GeneratorConsumerCancel",             *this, &CoroutineTest::GeneratorConsumerCancel);
             registerMethod("AwaiterBeginThrows",                  *this, &CoroutineTest::AwaiterBeginThrows);
+            registerMethod("AwaiterCancelNotPending",             *this, &CoroutineTest::AwaiterCancelNotPending);
             registerMethod("ThisTask",                            *this, &CoroutineTest::ThisTask);
             registerMethod("TaskStateQueries",                    *this, &CoroutineTest::TaskStateQueries);
             registerMethod("GeneratorStateQueries",               *this, &CoroutineTest::GeneratorStateQueries);
@@ -1036,6 +1043,27 @@ class CoroutineTest : public Pt::Unit::TestSuite
             PT_UNIT_ASSERT( state.cancelled );
             PT_UNIT_ASSERT_EQUAL( count, 1 );
             PT_UNIT_ASSERT( ! task );
+        }
+
+        void AwaiterCancelNotPending()
+        {
+            ManualState state;
+            ManualAwaiter awaiter(state);
+
+            // never started, so there is nothing to abort
+            awaiter.cancel();
+            PT_UNIT_ASSERT( ! state.cancelled );
+
+            Pt::Task<> task = awaitStored(awaiter);
+            task.run();
+            PT_UNIT_ASSERT( state.started );
+
+            state.complete();
+            PT_UNIT_ASSERT( task.done() );
+
+            // completed, so there is nothing to abort
+            awaiter.cancel();
+            PT_UNIT_ASSERT( ! state.cancelled );
         }
 
         void ThisTask()

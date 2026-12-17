@@ -229,7 +229,6 @@ class PT_LUA_API AsyncAdvance : public Pt::Awaiter
     Script& script();
 
     Script* _script;
-    bool _isPending;
 };
 
 #endif // __cplusplus >= 202002L

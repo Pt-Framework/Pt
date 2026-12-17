@@ -94,7 +94,10 @@ class AwaiterBase
 
     When the waiting task is cancelled while its coroutine is running,
     the awaitable of the next co_await is constructed but never started
-    and then destroyed. Its destructor must cope with that.
+    and then destroyed. Its destructor must cope with that. It must not
+    touch the resource unless %Awaiter::isPending() is true, because
+    the resource may be in use by someone else. %Awaiter::onCancel() is
+    called only while the operation is pending.
 
     Implement await_resume() in the subclass to deliver the result, or
     derive from %BasicAwaiter when the awaitable only needs to produce
@@ -154,11 +157,17 @@ class Awaiter : public AwaiterBase
         }
 
         /** @brief Cancels the in-flight operation.
+
+            Has no effect if the operation was not started or is no
+            longer pending.
         */
         void cancel() override
         {
-            _handle = nullptr;
-            onCancel();
+            if( isPending() )
+            {
+                release();
+                onCancel();
+            }
         }
 
     protected:
@@ -166,6 +175,19 @@ class Awaiter : public AwaiterBase
         */
         Awaiter()
         {}
+
+        /** @brief Returns true while the started operation is neither completed nor cancelled.
+        */
+        bool isPending() const
+        { return _handle != nullptr; }
+
+        /** @brief Drops the waiting coroutine without resuming it.
+
+            Use it when the resource of the operation is gone. The
+            operation is no longer pending afterwards.
+        */
+        void release() noexcept
+        { _handle = nullptr; }
 
         /** @brief Resumes the waiting coroutine.
 
@@ -199,11 +221,15 @@ class Awaiter : public AwaiterBase
         /** @brief Aborts the in-flight operation.
 
             Called from %Awaiter::cancel() when the waiting task or
-            generator is cancelled.
+            generator is cancelled while the operation is pending.
+
+            It must complete synchronously and must not throw. After it
+            returns %Awaiter::setReady() must not be called anymore,
+            because the coroutine frame is destroyed.
         */
         virtual void onCancel() = 0;
 
-    protected:
+    private:
         std::coroutine_handle<> _handle;
 };
 
