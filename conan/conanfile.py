@@ -1,9 +1,11 @@
 import os
-import sys
+from subprocess import list2cmdline
 
 from conan import ConanFile
+from conan.errors import ConanInvalidConfiguration
 from conan.tools.files import copy
 from conan.tools.env import VirtualBuildEnv
+from conan.tools.microsoft import VCVars
 
 
 class PtConan(ConanFile):
@@ -11,25 +13,28 @@ class PtConan(ConanFile):
     description = "Platinum C++ framework"
     license = "Proprietary"
     url = "https://github.com/Pt-Framework/Pt"
+    package_type = "shared-library"
 
     settings = "os", "compiler", "build_type", "arch"
 
-    exports = "JamDepsGenerator.py"
+    _libraries = (
+        "Pt-Forms", "Pt-Gfx", "Pt-Soap", "Pt-XmlRpc", "Pt-JsonRpc", "Pt-Mcp",
+        "Pt-Http", "Pt-Ssl", "Pt-Remoting", "Pt-Cosmo", "Pt-Db", "Pt-Lua",
+        "Pt-Reflex", "Pt-Xml", "Pt-Json", "Pt-Net", "Pt-System", "Pt-Unit", "Pt",
+    )
 
-    options = {
-        "shared":       [True, False],
-        "with_ssl":     [True, False],
-        "with_gfx":     [True, False],
-        "with_forms":   [True, False],
-        "with_blend2d": [True, False],
-    }
-    default_options = {
-        "shared":       False,
-        "with_ssl":     False,
-        "with_gfx":     False,
-        "with_forms":   False,
-        "with_blend2d": False,
-    }
+    def validate(self):
+        if self.settings.os != "Windows":
+            raise ConanInvalidConfiguration("Pt currently supports Windows builds only")
+        if self.settings.compiler != "msvc":
+            raise ConanInvalidConfiguration("Pt requires the MSVC compiler")
+        if self.settings.arch not in ("x86", "x86_64"):
+            raise ConanInvalidConfiguration("Pt currently supports x86 and x86_64 builds only")
+        if self.settings.compiler.runtime != "dynamic":
+            raise ConanInvalidConfiguration("Pt requires the dynamic MSVC runtime (/MD or /MDd)")
+        runtime_type = "Debug" if self.settings.build_type == "Debug" else "Release"
+        if self.settings.compiler.runtime_type != runtime_type:
+            raise ConanInvalidConfiguration("MSVC runtime_type must match the build_type")
 
     def layout(self):
         self.folders.root = ".."
@@ -42,111 +47,113 @@ class PtConan(ConanFile):
                        ".conan2", ".vs"])
 
     def requirements(self):
-        if self.options.with_gfx or self.options.with_forms:
-            self.requires("libpng/[>=1.6 <2]")
-            self.requires("zlib/[>=1.2.11 <2]")
-            self.requires("libjpeg/[>=9e]")
-            self.requires("freetype/[>=2.10 <3]")
-        if self.options.with_ssl:
-            self.requires("openssl/[>=3.0 <4]")
+        self.requires("libpng/[>=1.6 <2]")
+        self.requires("zlib/[>=1.2.11 <2]")
+        self.requires("libjpeg/[>=9e]")
+        self.requires("freetype/[>=2.10 <3]")
+        self.requires("openssl/[>=3.0 <4]")
 
     def generate(self):
         VirtualBuildEnv(self).generate()
+        VCVars(self).generate()
 
-        sys.path.insert(0, self.recipe_folder)
-        from JamDepsGenerator import JamDepsGenerator
-        JamDepsGenerator(self).generate()
+    def _dependency_args(self):
+        package_names = {"libpng": "png", "libjpeg": "jpeg"}
+        dependencies = {
+            dependency.ref.name: dependency
+            for dependency in self.dependencies.host.values()
+        }
+        arguments = []
+
+        for name, dependency in dependencies.items():
+            package = package_names.get(name, name)
+            info = dependency.cpp_info.aggregated_components()
+            includes = [path.replace("\\", "/") for path in info.includedirs]
+            libdirs = [path.replace("\\", "/") for path in info.libdirs]
+            defines = ["/D{}".format(define) for define in info.defines]
+            linkflags = list(info.sharedlinkflags)
+
+            defines += ["/I{}".format(path) for path in includes if " " in path]
+            linkflags += ["/LIBPATH:{}".format(path) for path in libdirs if " " in path]
+            defines += info.cxxflags
+            libraries = [
+                library if library.lower().endswith(".lib") else library + ".lib"
+                for library in info.libs + info.system_libs
+            ]
+            libraries += [path.replace("\\", "/") for path in info.objects]
+
+            depends = []
+            linkdepends = []
+            for requirement, child in dependency.dependencies.direct_host.items():
+                child_name = child.ref.name
+                if child_name not in dependencies:
+                    continue
+                child_package = package_names.get(child_name, child_name)
+                depends.append(child_package)
+                if (str(dependency.package_type) != "shared-library"
+                        or requirement.transitive_headers or requirement.transitive_libs):
+                    linkdepends.append(child_package)
+
+            fields = {
+                "INCLUDES": " ".join(path for path in includes if " " not in path),
+                "LIBDIR": " ".join(path for path in libdirs if " " not in path),
+                "DEFINES": list2cmdline(defines),
+                "LINKLIBS": list2cmdline(libraries),
+                "LINKFLAGS": list2cmdline(linkflags),
+                "DEPENDS": " ".join(depends),
+                "LINKDEPENDS": " ".join(linkdepends),
+            }
+            for field, value in fields.items():
+                if value:
+                    if field in ("DEFINES", "LINKLIBS", "LINKFLAGS"):
+                        value = '"{}"'.format(value)
+                    arguments.append("-s{}.{}={}".format(package, field, value))
+
+        return arguments
 
     def build(self):
         is_debug = str(self.settings.build_type) == "Debug"
-        config   = "debug" if is_debug else "release"
+        config = str(self.settings.build_type).lower()
 
         configure_args = [
             "configure",
             "-sCONFIG={}".format(config),
-            "--with-conan",
-            "-sCONAN_DEPS={}".format(
-                os.path.join(self.generators_folder, "conan-deps.jam")
-                    .replace("\\", "/")),
+            "-sTARGET_OSPLAT={}".format(self.settings.arch),
+            "--with-openssl",
+            "--with-direct2d",
         ]
+        configure_args += self._dependency_args()
 
         if is_debug:
             configure_args.append("--debug")
         else:
             configure_args.append("--optimize")
+            if self.settings.build_type == "RelWithDebInfo":
+                configure_args.append("--debug-info")
 
-        if self.options.with_ssl:
-            configure_args.append("--with-ssl")
-        if self.options.with_blend2d:
-            configure_args.append("--with-blend2d")
-
-        jam = "jam.bat" if self.settings.os == "Windows" else "./jam.sh"
-
-        self.run("{} {}".format(jam, " ".join(configure_args)),
+        self.run("jam.bat {}".format(list2cmdline(configure_args)),
                  cwd=self.source_folder)
-        self.run("{} -j8".format(jam),
+        self.run("jam.bat switch {}".format(config),
+                 cwd=self.source_folder)
+        self.run("jam.bat -q -j8",
                  cwd=self.source_folder)
 
     def package(self):
-        is_debug = str(self.settings.build_type) == "Debug"
-        config   = "debug" if is_debug else "release"
+        config = str(self.settings.build_type).lower()
         build_dir = os.path.join(self.source_folder, "build", config)
 
-        copy(self, "*.h",
+        copy(self, "*",
              src=os.path.join(self.source_folder, "include"),
-             dst=os.path.join(self.package_folder, "include"))
+             dst=os.path.join(self.package_folder, "include"),
+             excludes=["Pt/Cma/*"])
 
-        copy(self, "*.lib",
-             src=build_dir,
-             dst=os.path.join(self.package_folder, "lib"),
-             keep_path=False)
-        copy(self, "*.a",
-             src=build_dir,
-             dst=os.path.join(self.package_folder, "lib"),
-             keep_path=False)
-
-        copy(self, "*.dll",
-             src=build_dir,
-             dst=os.path.join(self.package_folder, "bin"),
-             keep_path=False)
-        copy(self, "*.so*",
-             src=build_dir,
-             dst=os.path.join(self.package_folder, "lib"),
-             keep_path=False)
-        copy(self, "*.dylib",
-             src=build_dir,
-             dst=os.path.join(self.package_folder, "lib"),
-             keep_path=False)
+        for library in self._libraries:
+            copy(self, library + ".lib", src=build_dir,
+                 dst=os.path.join(self.package_folder, "lib"), keep_path=False)
+            copy(self, library + ".dll", src=build_dir,
+                 dst=os.path.join(self.package_folder, "bin"), keep_path=False)
 
     def package_info(self):
-        self.cpp_info.libs = [
-            "PtForms",
-            "PtGfx",
-            "PtSoap",
-            "PtXmlRpc",
-            "PtJsonRpc",
-            "PtMcp",
-            "PtHttp",
-            "PtSsl",
-            "PtRemoting",
-            "PtCosmo",
-            "PtDb",
-            "PtLua",
-            "PtReflex",
-            "PtXml",
-            "PtJson",
-            "PtNet",
-            "PtSystem",
-            "PtUnit",
-            "Pt",
-        ]
+        self.cpp_info.libs = list(self._libraries)
         self.cpp_info.includedirs = ["include"]
-
-        if self.settings.os == "Windows":
-            self.cpp_info.system_libs = [
-                "ws2_32", "Iphlpapi", "Psapi",
-            ]
-        elif self.settings.os == "Linux":
-            self.cpp_info.system_libs = ["pthread", "dl", "rt"]
-        elif self.settings.os == "Macos":
-            self.cpp_info.frameworks = ["AppKit", "Foundation", "Security"]
+        self.cpp_info.system_libs = ["ws2_32", "Iphlpapi", "Psapi"]
