@@ -37,74 +37,6 @@ namespace Pt {
 
 namespace Forms {
 
-class PT_FORMS_API TableLayout : public Layout
-{
-    typedef Layout Base;
-
-    public:
-        enum SizeMode
-        {
-            Fill,
-            Preferred,
-            Fixed
-        };
-
-    public:
-        TableLayout();
-
-        virtual ~TableLayout();
-
-        void addItem(Control& control, std::size_t row, std::size_t column);
-
-        void removeItem(Control& control);
-
-        void setColumn(std::size_t col, SizeMode mode, double size = 0);
-
-        void setRow(std::size_t row, SizeMode mode, double size = 0);
-
-    protected:
-        virtual void onRemoveControl(Control& control);
-
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
-
-        virtual void onLayout(const Gfx::RectF& rect);
-
-    private:
-        class SizeInfo
-        {
-            public:
-                SizeInfo()
-                : _mode(Preferred)
-                , _size(0)
-                { }
-
-                SizeInfo(SizeMode m, double size)
-                : _mode(m)
-                , _size(size)
-                { }
-
-                SizeMode mode() const
-                { return _mode; }
-
-                double size() const
-                { return _size; }
-
-                void setSize(double s)
-                { _size = s; }
-
-            private:
-                SizeMode _mode;
-                double   _size;
-        };
-
-        std::vector<SizeInfo> _columnSizes;
-        std::vector<SizeInfo> _rowSizes;
-
-        typedef std::vector<Control*> Row;
-        std::vector<Row> _rows;
-};
-
-
 /** @brief Arranges children in row and column tracks.
 
     %addItem() places a child in a cell. %setColumn() and %setRow() set each
@@ -125,11 +57,11 @@ class PT_FORMS_API TableLayout : public Layout
     @endcode
 
     @code
-    Pt::Forms::TableLayout2 table;
-    table.setColumn(0, Pt::Forms::TableLayout2::Preferred);
-    table.setColumn(1, Pt::Forms::TableLayout2::Fill);
-    table.setRow(0, Pt::Forms::TableLayout2::Preferred);
-    table.setRow(1, Pt::Forms::TableLayout2::Fill);
+    Pt::Forms::TableLayout table;
+    table.setColumn(0, Pt::Forms::TableLayout::Preferred);
+    table.setColumn(1, Pt::Forms::TableLayout::Fill);
+    table.setRow(0, Pt::Forms::TableLayout::Preferred);
+    table.setRow(1, Pt::Forms::TableLayout::Fill);
     table.addItem(name, 0, 0);
     table.addItem(edit, 0, 1);
     table.addItem(notes, 1, 0);
@@ -138,7 +70,7 @@ class PT_FORMS_API TableLayout : public Layout
 
     @ingroup Pt-Forms-Layouts
 */
-class PT_FORMS_API TableLayout2 : public Layout
+class PT_FORMS_API TableLayout : public Layout
 {
     typedef Layout Base;
 
@@ -163,11 +95,11 @@ class PT_FORMS_API TableLayout2 : public Layout
     public:
         /** @brief Creates an empty table layout.
         */
-        TableLayout2();
+        TableLayout();
 
         /** @brief Destroys the layout. Attached controls are not destroyed.
         */
-        virtual ~TableLayout2();
+        virtual ~TableLayout();
 
         /** @brief Attaches @a control at @a row and @a column.
 

@@ -91,7 +91,7 @@ class StubControl : public Control
 };
 
 
-class TestTable : public TableLayout2
+class TestTable : public TableLayout
 {
     public:
         void layoutRect(const Gfx::RectF& rect)
@@ -157,8 +157,8 @@ class TableLayoutTest : public Unit::TestSuite
             StubControl preferred( Gfx::SizeF(20, 40) );
             StubControl fill( Gfx::SizeF(20, 10) );
 
-            table.setRow(0, TableLayout2::Preferred);
-            table.setRow(1, TableLayout2::Fill);
+            table.setRow(0, TableLayout::Preferred);
+            table.setRow(1, TableLayout::Fill);
             table.addItem(preferred, 0, 0);
             table.addItem(fill, 1, 0);
 
@@ -180,9 +180,9 @@ class TableLayoutTest : public Unit::TestSuite
 
             flow.addItem(inner);
 
-            table.setRow(0, TableLayout2::Preferred);
-            table.setRow(1, TableLayout2::Fill);
-            table.setColumn(0, TableLayout2::Fill);
+            table.setRow(0, TableLayout::Preferred);
+            table.setRow(1, TableLayout::Fill);
+            table.setColumn(0, TableLayout::Fill);
             table.addItem(preferred, 0, 0);
             table.addItem(flow, 1, 0);
 
@@ -200,9 +200,9 @@ class TableLayoutTest : public Unit::TestSuite
             TestTable table;
             StubControl wrap(Gfx::SizeF(10, 10), 700);
 
-            table.setColumn(0, TableLayout2::Fixed, 30);
-            table.setColumn(1, TableLayout2::Fill);
-            table.setRow(0, TableLayout2::Preferred);
+            table.setColumn(0, TableLayout::Fixed, 30);
+            table.setColumn(1, TableLayout::Fill);
+            table.setRow(0, TableLayout::Preferred);
             table.addItem(wrap, 0, 1);
 
             SizePolicy policy(SizePolicy::Preferred, SizePolicy::Preferred);
@@ -239,8 +239,8 @@ class TableLayoutTest : public Unit::TestSuite
             StubControl top( Gfx::SizeF(10, 10) );
             StubControl bottom( Gfx::SizeF(10, 10) );
 
-            table.setRow(0, TableLayout2::Fill);
-            table.setRow(1, TableLayout2::Fill);
+            table.setRow(0, TableLayout::Fill);
+            table.setRow(1, TableLayout::Fill);
             table.addItem(top, 0, 0);
             table.addItem(bottom, 1, 0);
 
@@ -261,8 +261,8 @@ class TableLayoutTest : public Unit::TestSuite
             StubControl preferred( Gfx::SizeF(50, 80) );
             StubControl fill( Gfx::SizeF(50, 10) );
 
-            table.setRow(0, TableLayout2::Preferred);
-            table.setRow(1, TableLayout2::Fill);
+            table.setRow(0, TableLayout::Preferred);
+            table.setRow(1, TableLayout::Fill);
             table.addItem(preferred, 0, 0);
             table.addItem(fill, 1, 0);
 

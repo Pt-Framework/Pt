@@ -111,6 +111,7 @@ void TableLayout::setColumn(std::size_t col, SizeMode mode, double size)
         _columnSizes.resize(cols);
 
     _columnSizes.at(col) = SizeInfo(mode, size);
+    relayout();
 }
 
 
@@ -121,288 +122,11 @@ void TableLayout::setRow(std::size_t row, SizeMode mode, double size)
         _rowSizes.resize(rows);
 
     _rowSizes.at(row) = SizeInfo(mode, size);
-}
-
-
-Gfx::SizeF TableLayout::onMeasure(const SizePolicy& policy)
-{
-    double itemsWidth = policy.width() - padding().leftRight();
-    double itemsHeight = policy.height() - padding().topBottom();
-
-    Gfx::SizeF contentSize;
-
-    for(std::size_t row = 0; row < _rows.size(); ++row)
-    {
-        SizeInfo& rowPolicy = _rowSizes.at(row);
-        std::size_t columns = _rows.at(row).size();
-
-        double rowWidth = 0;
-        double rowHeight = 0;
-
-        for(std::size_t col = 0; col != columns; ++col)
-        {
-            SizeInfo& columnPolicy = _columnSizes.at(col);
-
-            Control* item = _rows.at(row).at(col);
-            if( ! item )
-                continue;
-
-            if( ! item->isVisible() )
-                continue;
-
-            SizePolicy itemPolicy(SizePolicy::Preferred, SizePolicy::Preferred);
-            itemPolicy.setWidth( itemsWidth - item->margin().leftRight() );
-            itemPolicy.setHeight( itemsHeight - item->margin().topBottom() );
-
-            if(columnPolicy.mode() == TableLayout::Fixed)
-            {
-                itemPolicy.setHorizontal(SizePolicy::Fixed);
-                itemPolicy.setWidth( columnPolicy.size() );
-            }
-
-            if(rowPolicy.mode() == TableLayout::Fixed)
-            {
-                itemPolicy.setVertical(SizePolicy::Fixed);
-                itemPolicy.setHeight( rowPolicy.size() );
-            }
-
-            item->measure(itemPolicy);
-            Gfx::SizeF prefSize = item->preferredSize();
-
-            double itemWidth = prefSize.width() + item->margin().leftRight();
-            double itemHeight = prefSize.height() + item->margin().topBottom();
-
-            rowWidth += itemWidth;
-            rowHeight = std::max<double>(rowHeight, itemHeight);
-        }
-
-        contentSize.addWidth( std::max<double>(contentSize.width(), rowWidth) );
-        contentSize.addHeight(rowHeight);
-    }
-
-    contentSize.addWidth( padding().leftRight() );
-    contentSize.addHeight( padding().topBottom() );
-    return contentSize;
-}
-
-
-void TableLayout::onLayout(const Gfx::RectF& rect)
-{
-    Base::onLayout(rect);
-
-    //
-    // calculate row sizes
-    //
-
-    double rowAvail = rect.height() - padding().topBottom();
-    std::size_t rowFills = 0;
-
-    for(std::size_t row = 0; row < _rows.size(); ++row)
-    {
-        SizeInfo& rowPolicy = _rowSizes.at(row);
-        std::size_t columns = _rows.at(row).size();
-
-        if(rowPolicy.mode() == TableLayout::Preferred)
-        {
-            rowPolicy.setSize(0);
-
-            for(std::size_t col = 0; col != columns; ++col)
-            {
-                Control* item = _rows.at(row).at(col);
-                if( ! item )
-                    continue;
-
-                double height = item->preferredSize().height() +
-                                item->margin().topBottom();
-
-                height = std::max<double>(rowPolicy.size(), height);
-
-                rowPolicy.setSize( std::floor(height + 0.5) );
-            }
-        }
-
-        if(rowPolicy.mode() == TableLayout::Fill)
-            ++rowFills;
-
-        rowAvail -= rowPolicy.size();
-        rowAvail = rowAvail;
-    }
-
-    //
-    // calculate column sizes
-    //
-
-    double columnAvail = rect.width() - padding().leftRight();
-    std::size_t columnFills = 0;
-    std::size_t columns = _rows.empty() ? 0 : _rows.front().size();
-
-    for(std::size_t col = 0; col != columns; ++col)
-    {
-        SizeInfo& columnPolicy = _columnSizes.at(col);
-
-        if(columnPolicy.mode() == TableLayout::Preferred)
-        {
-            columnPolicy.setSize(0);
-
-            for(std::size_t row = 0; row < _rows.size(); ++row)
-            {
-                Control* item = _rows.at(row).at(col);
-                if( ! item )
-                    continue;
-
-                const Gfx::Scaling& scaling = item->scaling();
-                double preferredWidth = scaling.align( item->preferredSize().width() );
-                double width = preferredWidth + item->margin().leftRight();
-                width = std::max<double>(columnPolicy.size(), width);
-
-                columnPolicy.setSize(width);
-            }
-        }
-
-        if(columnPolicy.mode() == TableLayout::Fill)
-            ++columnFills;
-
-        columnAvail -= columnPolicy.size();
-        columnAvail = columnAvail;
-    }
-
-    //
-    // cell layouting
-    //
-
-    double rowFillSize = rowFills > 0 ? rowAvail / rowFills : 0;
-    double columnFillSize = columnFills > 0 ? columnAvail / columnFills : 0;
-    double y = padding().top();
-
-    for(std::size_t row = 0; row < _rows.size(); ++row)
-    {
-        SizeInfo& rowPolicy = _rowSizes.at(row);
-        double rowSize = rowPolicy.mode() == TableLayout::Fill ? rowFillSize
-                                                               : rowPolicy.size();
-
-        double x = padding().left();
-        std::size_t columns = _rows.at(row).size();
-
-        for(std::size_t col = 0; col < columns; ++col)
-        {
-            SizeInfo& columnPolicy = _columnSizes.at(col);
-            double columnSize = columnPolicy.mode() == TableLayout::Fill ? columnFillSize
-                                                                         : columnPolicy.size();
-
-            Control* item = _rows.at(row).at(col);
-
-            if( item && item->isVisible() )
-            {
-                Gfx::PointF pos( x + item->margin().left(),
-                                 y + item->margin().top() );
-
-                Gfx::SizeF size( columnSize - item->margin().leftRight(),
-                                 rowSize - item->margin().topBottom() );
-
-                item->move(pos);
-                item->resize(size);
-            }
-
-            x += columnSize;
-        }
-
-        y += rowSize;
-    }
-}
-
-
-TableLayout2::TableLayout2()
-{
-}
-
-
-TableLayout2::~TableLayout2()
-{
-}
-
-
-void TableLayout2::addItem(Control& control, std::size_t row, std::size_t col)
-{
-    if(control.parent() == this)
-        return;
-
-    std::size_t rows = row + 1;
-    std::size_t cols = col + 1;
-
-    if( rows > _rowSizes.size() )
-        _rowSizes.resize(rows);
-
-    if( cols > _columnSizes.size() )
-        _columnSizes.resize(cols);
-
-    std::size_t currentCols = _rows.empty() ? 0 : _rows.back().size();
-
-    if(cols < currentCols)
-        cols = currentCols;
-
-    if( rows > _rows.size() )
-        _rows.resize(rows);
-
-    std::vector<Row>::iterator it;
-    for(it = _rows.begin(); it != _rows.end(); ++it)
-    {
-        if( cols > it->size() )
-            it->resize(cols);
-    }
-
-    add(control);
-    _rows.at(row).at(col) = &control;
-}
-
-
-void TableLayout2::removeItem(Control& control)
-{
-    remove(control);
-}
-
-
-void TableLayout2::onRemoveControl(Control& control)
-{
-    std::vector<Row>::iterator rit;
-    for(rit = _rows.begin(); rit != _rows.end(); ++rit)
-    {
-        Row::iterator it;
-        for(it = rit->begin(); it != rit->end(); ++it)
-        {
-            Control* item = (*it);
-            if(item == &control)
-            {
-                *it = 0;
-                break;
-            }
-        }
-    }
-}
-
-
-void TableLayout2::setColumn(std::size_t col, SizeMode mode, double size)
-{
-    std::size_t cols = col + 1;
-    if( cols > _columnSizes.size() )
-        _columnSizes.resize(cols);
-
-    _columnSizes.at(col) = SizeInfo(mode, size);
     relayout();
 }
 
 
-void TableLayout2::setRow(std::size_t row, SizeMode mode, double size)
-{
-    std::size_t rows = row + 1;
-    if( rows > _rowSizes.size() )
-        _rowSizes.resize(rows);
-
-    _rowSizes.at(row) = SizeInfo(mode, size);
-    relayout();
-}
-
-
-Control* TableLayout2::cell(std::size_t row, std::size_t column) const
+Control* TableLayout::cell(std::size_t row, std::size_t column) const
 {
     if(row >= _rows.size())
         return 0;
@@ -414,7 +138,7 @@ Control* TableLayout2::cell(std::size_t row, std::size_t column) const
 }
 
 
-TableLayout2::SizeMode TableLayout2::columnMode(std::size_t column) const
+TableLayout::SizeMode TableLayout::columnMode(std::size_t column) const
 {
     if(column >= _columnSizes.size())
         return Preferred;
@@ -423,7 +147,7 @@ TableLayout2::SizeMode TableLayout2::columnMode(std::size_t column) const
 }
 
 
-TableLayout2::SizeMode TableLayout2::rowMode(std::size_t row) const
+TableLayout::SizeMode TableLayout::rowMode(std::size_t row) const
 {
     if(row >= _rowSizes.size())
         return Preferred;
@@ -432,7 +156,7 @@ TableLayout2::SizeMode TableLayout2::rowMode(std::size_t row) const
 }
 
 
-void TableLayout2::measureItem(Control& item,
+void TableLayout::measureItem(Control& item,
                                SizeMode colMode,
                                SizeMode rowMode,
                                double width,
@@ -454,7 +178,7 @@ void TableLayout2::measureItem(Control& item,
 }
 
 
-void TableLayout2::computeTracks(std::vector<double>& tracks,
+void TableLayout::computeTracks(std::vector<double>& tracks,
                                  const std::vector<SizeInfo>& infos,
                                  std::size_t count,
                                  double content,
@@ -547,7 +271,7 @@ void TableLayout2::computeTracks(std::vector<double>& tracks,
 }
 
 
-Gfx::SizeF TableLayout2::onMeasure(const SizePolicy& policy)
+Gfx::SizeF TableLayout::onMeasure(const SizePolicy& policy)
 {
     const double contentWidth =
         std::max(0.0, policy.width() - padding().leftRight());
@@ -658,7 +382,7 @@ Gfx::SizeF TableLayout2::onMeasure(const SizePolicy& policy)
 }
 
 
-void TableLayout2::onLayout(const Gfx::RectF& rect)
+void TableLayout::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 

@@ -71,7 +71,7 @@ collections, menus, icons and textual content, and styles and renderers.
 @copydetails Pt::Forms::StackLayout
 
 @subsection Pt-Forms-Page-TableLayout Table Layout
-@copydetails Pt::Forms::TableLayout2
+@copydetails Pt::Forms::TableLayout
 
 @subsection Pt-Forms-Page-ScrollLayout Scroll Layout
 @copydetails Pt::Forms::ScrollLayout

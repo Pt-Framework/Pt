@@ -37,7 +37,7 @@
     +---+---+---+
     | D | E |   |
 
-    TableLayout2                 StackLayout
+    TableLayout                  StackLayout
     +--------+--------+          +------------------+
     | 0,0    | 0,1    |          | current          |
     +--------+--------+          | (others hidden)  |
