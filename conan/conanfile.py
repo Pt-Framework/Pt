@@ -2,7 +2,7 @@ import os
 from subprocess import list2cmdline
 
 from conan import ConanFile
-from conan.errors import ConanInvalidConfiguration
+from conan.errors import ConanException, ConanInvalidConfiguration
 from conan.tools.files import copy
 from conan.tools.env import VirtualBuildEnv
 from conan.tools.microsoft import VCVars
@@ -17,6 +17,10 @@ class PtConan(ConanFile):
 
     settings = "os", "compiler", "build_type", "arch"
 
+    default_options = {
+        "*:shared": True,
+    }
+
     _libraries = (
         "Pt-Forms", "Pt-Gfx", "Pt-Soap", "Pt-XmlRpc", "Pt-JsonRpc", "Pt-Mcp",
         "Pt-Http", "Pt-Ssl", "Pt-Remoting", "Pt-Cosmo", "Pt-Db", "Pt-Lua",
@@ -30,6 +34,10 @@ class PtConan(ConanFile):
             raise ConanInvalidConfiguration("Pt requires the MSVC compiler")
         if self.settings.arch not in ("x86", "x86_64"):
             raise ConanInvalidConfiguration("Pt currently supports x86 and x86_64 builds only")
+        if self.settings.build_type not in ("Debug", "Release"):
+            raise ConanInvalidConfiguration("Pt supports the build types Debug and Release only")
+        if not self.settings.get_safe("compiler.cppstd"):
+            raise ConanInvalidConfiguration("Pt requires compiler.cppstd to be set")
         if self.settings.compiler.runtime != "dynamic":
             raise ConanInvalidConfiguration("Pt requires the dynamic MSVC runtime (/MD or /MDd)")
         runtime_type = "Debug" if self.settings.build_type == "Debug" else "Release"
@@ -42,9 +50,12 @@ class PtConan(ConanFile):
 
     def export_sources(self):
         src = os.path.normpath(os.path.join(self.recipe_folder, ".."))
+        # Patterns without a leading wildcard only match at the repository root.
         copy(self, "*", src=src, dst=self.export_sources_folder,
-             excludes=[".git", "build", "tmp", "deps", "prebuilt",
-                       ".conan2", ".vs"])
+             excludes=[".git", ".github", ".vs", ".vscode", ".local", ".grok",
+                       ".conan2", "build", "tmp", "deps", "prebuilt",
+                       "deploy", "export", "conan", "doc",
+                       "Jamrules*", "vc140.*"])
 
     def requirements(self):
         self.requires("libpng/[>=1.6 <2]")
@@ -121,15 +132,14 @@ class PtConan(ConanFile):
             "-sTARGET_OSPLAT={}".format(self.settings.arch),
             "--with-openssl",
             "--with-direct2d",
+            "--stdc++={}".format(self.settings.compiler.cppstd),
         ]
         configure_args += self._dependency_args()
 
         if is_debug:
             configure_args.append("--debug")
         else:
-            configure_args.append("--optimize")
-            if self.settings.build_type == "RelWithDebInfo":
-                configure_args.append("--debug-info")
+            configure_args += ["--optimize", "--debug-info"]
 
         self.run("jam.bat {}".format(list2cmdline(configure_args)),
                  cwd=self.source_folder)
@@ -142,6 +152,13 @@ class PtConan(ConanFile):
         config = str(self.settings.build_type).lower()
         build_dir = os.path.join(self.source_folder, "build", config)
 
+        missing = [library + extension
+                   for library in self._libraries
+                   for extension in (".lib", ".dll", ".pdb")
+                   if not os.path.isfile(os.path.join(build_dir, library + extension))]
+        if missing:
+            raise ConanException("Missing build outputs in {}: {}".format(build_dir, ", ".join(missing)))
+
         copy(self, "*",
              src=os.path.join(self.source_folder, "include"),
              dst=os.path.join(self.package_folder, "include"),
@@ -151,6 +168,8 @@ class PtConan(ConanFile):
             copy(self, library + ".lib", src=build_dir,
                  dst=os.path.join(self.package_folder, "lib"), keep_path=False)
             copy(self, library + ".dll", src=build_dir,
+                 dst=os.path.join(self.package_folder, "bin"), keep_path=False)
+            copy(self, library + ".pdb", src=build_dir,
                  dst=os.path.join(self.package_folder, "bin"), keep_path=False)
 
     def package_info(self):
