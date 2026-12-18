@@ -66,8 +66,10 @@ behavior rather than introducing a separate extension search mechanism.
 The Jam getting-started and usage documentation describes `init`,
 `JAM_ROOT`, the three installation sources, the snapshot pin, the
 snapshot layout, and the project module search order. It documents
-`JAM_DIST_ROOT` and replacing the entry scripts to take a newer
-snapshot when distribution initialization is implemented.
+`JAM_DIST_ROOT`, the project-local `.jam-dist-root` and
+`.jam-dist-headers` files, and replacing the entry scripts to take a
+newer snapshot. [Getting Jam](/doc/pages/jam-getting.md) owns the download
+configuration reference; the usage guide links to it.
 
 Projects start Jam through their entry scripts, which select the
 installed `Jambase`. Pt versions `jam/` in this repository.

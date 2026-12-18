@@ -12,8 +12,9 @@ so other projects can take only the entry scripts and install the
 snapshot by download.
 
 The entry scripts are small POSIX shell and Windows batch programs.
-Download uses `curl` or `wget`. Extraction uses `tar`. There is no
-separate configuration file and no extra bootstrap language.
+Download uses `curl` or `wget`. Extraction uses `tar`. Optional project
+files configure the distribution URL and HTTP headers without an extra
+bootstrap programming language.
 
 ## Installation root
 
@@ -166,7 +167,8 @@ engine version in `patchlevel.h` is not derived from it.
 
 The entry scripts own the `init` command and consume it before invoking
 the Jam executable. `init` exits successfully after initialization and
-does not run a project build. It ignores arguments that follow the
+does not run a project build. It accepts repeated `--header` arguments
+for download headers and ignores other arguments that follow the
 command. The scripts do not create or modify project files.
 
 `init` reads `format` first, then compares the pin to `meta/version`.
@@ -287,9 +289,16 @@ terminated by LF.
 ## Distribution initialization {#distribution-initialization}
 
 `JAM_DIST_ROOT` identifies the HTTP(S) base URL for snapshot assets.
-When it is unset, the entry scripts use their embedded default. Setting
-it selects a mirror that serves the same
-`jam-<version>/jam.tar.gz` layout.
+A non-empty environment value takes precedence over the optional
+project-local `.jam-dist-root` file beside the entry scripts. If neither
+provides a non-empty value, the entry scripts use their embedded default.
+A selected mirror serves the same `jam-<version>/jam.tar.gz` layout.
+
+The optional `.jam-dist-headers` file beside the entry scripts supplies
+HTTP headers for snapshot downloads. It is project configuration, not
+part of the installed snapshot or the Jam runtime. The file formats,
+environment placeholders, and command-line header usage are documented
+in [Getting Jam](/doc/pages/jam-getting.md).
 
 `init` downloads the complete pinned package when the snapshot is absent
 or the pin does not match `meta/version`, stages it in a temporary

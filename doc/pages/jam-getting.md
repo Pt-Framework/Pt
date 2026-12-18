@@ -27,19 +27,10 @@ so the project working directory stays the current directory of the
 invocation. @c Jamconfigure and @c Jamfile are therefore found in the
 project.
 
-When @c JAM_ROOT is unset, it defaults to @c jam below the directory
+When @c JAM_ROOT is not set, it defaults to @c jam below the directory
 that contains the entry script. An external @c JAM_ROOT is any directory
-the user sets. The scripts embed a snapshot pin and a default
-@c JAM_DIST_ROOT of
-@c https://github.com/Pt-Framework/Pt/releases/download. Setting the
-@c JAM_DIST_ROOT environment variable selects a mirror that serves the same
-@c jam-<version>/jam.tar.gz layout.
-
-When @c JAM_DIST_ROOT is unset or empty, the scripts read @c .jam-dist-root
-from the directory that contains the entry script. This file must contain
-only the download base URL, encoded as UTF-8 without a BOM or line ending.
-A non-empty environment variable takes precedence over the file. If the
-file is missing or empty, the scripts use the built-in default URL.
+the user sets. The scripts refer to a specific version. Download settings
+are described in @ref jam-getting-download.
 
 The scripts select a host ID and start the host binary under
 @c JAM_ROOT/bin, in the subdirectory named by that host ID,
@@ -51,8 +42,9 @@ selects @c macos-universal.
 
 The entry scripts own the @c init command and consume it before they
 invoke the Jam executable. @c init exits without running a project
-build. It ignores arguments that follow the command and does not create
-or modify project files.
+build. It accepts repeated @c --header arguments for download headers
+and ignores other arguments that follow the command. It does not create
+or modify project files. See @ref jam-getting-download-headers.
 
 The pin is the snapshot version the scripts require. It matches
 @c meta/version under @c JAM_ROOT. A newer snapshot is taken by replacing
@@ -80,6 +72,67 @@ On Windows a packaged @c windows-x64 binary is checked in under
 @c jam/bin/ from @c jam/src/ with @c cc on first use. A
 published snapshot includes binaries for @c windows-x64, @c linux-x64,
 and @c macos-universal.
+
+@section jam-getting-download Download Configuration
+
+The entry scripts support project-specific download settings through
+two optional files beside @c jam.sh and @c jam.bat, independently of
+the current working directory and @c JAM_ROOT. These settings apply
+only to the Jam snapshot download. They do not configure downloads
+performed by the installed Jam runtime or project build rules.
+
+@subsection jam-getting-download-root Distribution Root
+
+@c JAM_DIST_ROOT is the HTTP(S) base URL for snapshot assets. The
+built-in default is
+@c https://github.com/Pt-Framework/Pt/releases/download. A mirror must
+serve the same @c jam-<version>/jam.tar.gz layout below its base URL.
+
+When @c JAM_DIST_ROOT is unset or empty, the scripts read @c .jam-dist-root
+from the directory that contains the entry script. This file must contain
+only the download base URL, encoded as UTF-8 without a BOM or line ending.
+For example, its contents may be:
+
+@verbatim
+https://downloads.example.org/jam
+@endverbatim
+
+A non-empty @c JAM_DIST_ROOT environment variable takes precedence
+over the file. If the file is missing or empty, the scripts use the
+built-in default URL.
+
+@subsection jam-getting-download-headers Download Headers
+
+@c .jam-dist-headers contains one complete HTTP header per line, without
+a @c header keyword or surrounding quotes. Use a plain text file without
+a BOM. Blank lines and lines beginning with @c # are ignored. Both LF
+and CRLF line endings are supported. For example:
+
+@verbatim
+X-Project: platinum
+X-Api-Key: ${MY_API_KEY}
+Authorization: Bearer ${MY_TOKEN}
+@endverbatim
+
+Each line may contain at most one @c ${NAME} placeholder, at any position
+in the line. The scripts replace it with the value of the named
+environment variable inherited from the invoking process. A missing or
+empty variable produces an empty string. Inserted values are not expanded
+again. Braces are reserved for the placeholder syntax. The same file
+syntax is used on Windows, Linux, and macOS.
+
+The header file is read only when @c init actually downloads an archive.
+Its headers are appended after any headers supplied through repeated
+@c --header arguments, for example:
+
+@code
+./jam.sh init --header "X-Project: platinum"
+@endcode
+
+Keep secrets in environment variables rather than committing literal
+credentials to the project. The downloaders follow redirects, and custom
+headers can also be sent to redirected hosts. Use credentials only with
+distribution endpoints and redirect destinations that you trust.
 
 @section jam-getting-load Loading Modules
 

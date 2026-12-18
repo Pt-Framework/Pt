@@ -172,13 +172,20 @@ jam [ -a ] [ -g ] [ -n ] [ -q ] [ -v ]
     before invoking the Jam executable. <CODE>init</CODE> validates the
     supported snapshot format revision and builds a
     binary for the selected host when that binary is missing, then exits
-    without running a project build. It ignores arguments that follow the
-    command. A normal invocation may also build a
+    without running a project build. Repeated <CODE>--header</CODE>
+    arguments supply download headers; other arguments after
+    <CODE>init</CODE> are ignored. A normal invocation may also build a
     missing host binary from <CODE>src/</CODE> under <CODE>JAM_ROOT</CODE>. A packaged
     <CODE>windows-x64</CODE> binary is checked in under
     <CODE>jam/bin/windows-x64/</CODE>. Other hosts build the binary
     with <CODE>cc</CODE> on first use. The <CODE>-f</CODE> flag and the
     other options in the synopsis above are options of the Jam executable.
+<P>
+    Snapshot downloads support a <CODE>JAM_DIST_ROOT</CODE> environment
+    override and the optional project files <CODE>.jam-dist-root</CODE>
+    and <CODE>.jam-dist-headers</CODE> beside the entry scripts.
+    See <a href="jam-getting.html#jam-getting-download">Download Configuration</a>
+    for URL selection, header syntax, and environment placeholders.
 <P>
 
 <DT> <P> <H3> Loading Jam Modules </H3> <DD>

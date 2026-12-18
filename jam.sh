@@ -206,6 +206,25 @@ download_archive()
     _url=$1
     _dest=$2
     shift 2
+    if [ -f "$ROOT/.jam-dist-headers" ]; then
+        while IFS= read -r _header || [ -n "$_header" ]; do
+            _header=$(printf '%s' "$_header" | tr -d '\r')
+            case "$_header" in
+                ''|\#*) continue ;;
+            esac
+            case "$_header" in
+                *'${'*)
+                    _header_prefix=${_header%%\$\{*}
+                    _header_rest=${_header#*\$\{}
+                    _header_env=${_header_rest%%\}*}
+                    _header_suffix=${_header_rest#*\}}
+                    _header_value=$(printenv "$_header_env" || :)
+                    _header=$_header_prefix$_header_value$_header_suffix
+                    ;;
+            esac
+            set -- "$@" --header "$_header"
+        done < "$ROOT/.jam-dist-headers"
+    fi
     if command -v curl >/dev/null 2>&1; then
         curl -L -f -o "$_dest" "$@" "$_url"
     elif command -v wget >/dev/null 2>&1; then
@@ -332,22 +351,24 @@ build_host_binary()
 initialize()
 {
     _state=
-    set --
+    _remaining=$#
 
-    while [ $# -gt 0 ]; do
+    while [ "$_remaining" -gt 0 ]; do
+        _argument=$1
+        shift
+        _remaining=$((_remaining - 1))
         case "$_state" in
             --header)
-                set -- "$@" --header "$1"
+                set -- "$@" --header "$_argument"
                 _state=
                 ;;
             *)
-                case "$1" in
+                case "$_argument" in
                     --header) _state=--header ;;
                     *) ;;
                 esac
                 ;;
         esac
-        shift
     done
 
     install_snapshot "$@"

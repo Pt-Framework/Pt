@@ -150,7 +150,7 @@ if errorlevel 1 (
 )
 
 echo Downloading "!ARCHIVE_URL!"...
-curl.exe -L -f -o "%ARCHIVE%" !INIT_HEADERS! "!ARCHIVE_URL!"
+call :download_archive
 if errorlevel 1 (
     echo Could not download "!ARCHIVE_URL!".
     rd /s /q "%INCOMING%"
@@ -190,22 +190,22 @@ if errorlevel 1 (
 
 if exist "%JAM_ROOT%\" (
     if exist "%OUTGOING%\" rd /s /q "%OUTGOING%"
-    move "%JAM_ROOT%" "%OUTGOING%"
+    move "%JAM_ROOT%" "%OUTGOING%" >nul
     if errorlevel 1 (
         echo Could not move "%JAM_ROOT%" aside.
         rd /s /q "%INCOMING%"
         exit /b 1
     )
-    move "%STAGED%" "%JAM_ROOT%"
+    move "%STAGED%" "%JAM_ROOT%" >nul
     if errorlevel 1 (
         echo Could not install "%JAM_ROOT%".
-        move "%OUTGOING%" "%JAM_ROOT%"
+        move "%OUTGOING%" "%JAM_ROOT%" >nul
         rd /s /q "%INCOMING%"
         exit /b 1
     )
     rd /s /q "%OUTGOING%"
 ) else (
-    move "%STAGED%" "%JAM_ROOT%"
+    move "%STAGED%" "%JAM_ROOT%" >nul
     if errorlevel 1 (
         echo Could not install "%JAM_ROOT%".
         rd /s /q "%INCOMING%"
@@ -213,6 +213,63 @@ if exist "%JAM_ROOT%\" (
     )
 )
 rd /s /q "%INCOMING%"
+exit /b 0
+
+:download_archive
+setlocal DisableDelayedExpansion
+if exist "%ROOT%.jam-dist-headers" (
+    for /f "usebackq eol=# tokens=1,2,* delims={}" %%P in ("%ROOT%.jam-dist-headers") do (
+        set "HEADER_PREFIX=%%P"
+        set "HEADER_ENV=%%Q"
+        set "HEADER_SUFFIX=%%R"
+        setlocal EnableDelayedExpansion
+        set "HEADER_LINE=!HEADER_PREFIX!"
+        if defined HEADER_ENV (
+            for %%V in ("!HEADER_ENV!") do (
+                set "HEADER_LINE=!HEADER_PREFIX:~0,-1!!%%~V!!HEADER_SUFFIX!"
+            )
+        )
+        call :quote_dist_header
+        for /f "eol=# delims=" %%H in ("!INIT_HEADERS! --header "!HEADER_ARGUMENT!"") do (
+            endlocal
+            set "INIT_HEADERS=%%H"
+        )
+    )
+)
+setlocal EnableDelayedExpansion
+curl.exe --silent --show-error -L -f -o "!ARCHIVE!" !INIT_HEADERS! "!ARCHIVE_URL!"
+if errorlevel 1 (
+    endlocal
+    endlocal
+    exit /b 1
+)
+endlocal
+endlocal
+exit /b 0
+
+:quote_dist_header
+set "HEADER_ARGUMENT="
+set "HEADER_SLASHES="
+
+:quote_dist_header_loop
+if not defined HEADER_LINE goto dist_header_quoted
+set "HEADER_CHAR=!HEADER_LINE:~0,1!"
+set "HEADER_LINE=!HEADER_LINE:~1!"
+if "!HEADER_CHAR!"=="\" (
+    set "HEADER_SLASHES=!HEADER_SLASHES!\"
+    goto quote_dist_header_loop
+)
+set "HEADER_UNQUOTED=!HEADER_CHAR:"=!"
+if not defined HEADER_UNQUOTED (
+    set "HEADER_ARGUMENT=!HEADER_ARGUMENT!!HEADER_SLASHES!!HEADER_SLASHES!\""
+) else (
+    set "HEADER_ARGUMENT=!HEADER_ARGUMENT!!HEADER_SLASHES!!HEADER_CHAR!"
+)
+set "HEADER_SLASHES="
+goto quote_dist_header_loop
+
+:dist_header_quoted
+set "HEADER_ARGUMENT=!HEADER_ARGUMENT!!HEADER_SLASHES!!HEADER_SLASHES!"
 exit /b 0
 
 :classify_snapshot
