@@ -5,3 +5,6 @@ arch=armv8
 compiler=apple-clang
 compiler.cppstd=17
 compiler.libcxx=libc++
+
+[tool_requires]
+*: cmake/[>=3.31]
