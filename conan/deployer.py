@@ -373,7 +373,7 @@ def _cps_documents(packages):
             "name": package["name"], "cps_version": "0.13.0", "version": version,
             "version_schema": "simple" if re.fullmatch(r"[0-9]+(?:\.[0-9]+)*(?:[-+].*)?", version)
                               else "custom",
-            "cps_path": "@prefix@/lib/cps/" + package["name"],
+            "cps_path": "@prefix@/" + package["directory"] + "/cps",
             "components": components, "default_components": [package["aggregate"]],
         }
         if requirements:
@@ -464,8 +464,8 @@ def deploy(graph, output_folder, **kwargs):
     for package in packages:
         _copy_package(package, output)
     for name, document in documents.items():
-        directory = output / "lib" / "cps" / name
-        directory.mkdir(parents=True)
+        directory = output / name / "cps"
+        directory.mkdir(parents=True, exist_ok=True)
         (directory / (name + ".cps")).write_text(
             json.dumps(document, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
     (output / "prebuilt.jam").write_text(jam, encoding="utf-8")

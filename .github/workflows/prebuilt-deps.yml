@@ -109,11 +109,13 @@ jobs:
       - name: Install Conan
         run: python -m pip install "conan>=2,<3"
 
-      - name: Set up MSVC
+      - name: Locate dumpbin
         if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          Split-Path $dumpbin | Add-Content -Path $env:GITHUB_PATH
 
       - name: Install NASM and Perl (Windows)
         if: runner.os == 'Windows'
