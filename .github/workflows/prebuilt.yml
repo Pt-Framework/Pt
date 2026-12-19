@@ -23,6 +23,7 @@ jobs:
         run: |
           month=$(date -u +%Y.%m)
           prefix="prebuilt-${month}."
+          releases=$(gh release list --limit 200 --json tagName --jq '.[].tagName') || exit 1
           highest=-1
           while IFS= read -r tag; do
             case "$tag" in
@@ -36,7 +37,7 @@ jobs:
                 fi
                 ;;
             esac
-          done < <(gh release list --limit 200 --json tagName --jq '.[].tagName')
+          done <<< "$releases"
 
           if [ "$highest" -lt 0 ]; then
             tag="${prefix}0"
@@ -50,6 +51,7 @@ jobs:
           echo "Release tag: $tag"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
 
   build:
     needs: preflight
