@@ -53,11 +53,13 @@ jobs:
           fi
           echo "tag=${prefix}${revision}" >> "$GITHUB_OUTPUT"
           echo "version=${month}.${revision}" >> "$GITHUB_OUTPUT"
+          echo "Release tag: ${prefix}${revision}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
 
   build:
+    name: Build ${{ needs.version.outputs.version }} (${{ matrix.prebuilt_id }})
     needs: version
     strategy:
       fail-fast: true
