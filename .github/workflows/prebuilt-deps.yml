@@ -1,0 +1,209 @@
+name: Prebuilt Deps (New)
+
+on:
+  workflow_dispatch:
+    inputs:
+      replace:
+        description: 'Replace the newest dependency release of this month'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: prebuilt-deps
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - name: Choose CalVer tag
+        id: tag
+        shell: bash
+        run: |
+          month=$(date -u +%Y.%m)
+          prefix="prebuilt-deps-${month}."
+          releases=$(gh release list --limit 200 --json tagName --jq '.[].tagName') || exit 1
+          highest=-1
+          while IFS= read -r tag; do
+            case "$tag" in
+              "$prefix"[0-9]*)
+                revision=${tag#"$prefix"}
+                case "$revision" in
+                  *[!0-9]*) continue ;;
+                esac
+                if [ "$revision" -gt "$highest" ]; then
+                  highest=$revision
+                fi
+                ;;
+            esac
+          done <<< "$releases"
+
+          if [ "$highest" -lt 0 ]; then
+            revision=0
+          elif [ "${{ inputs.replace }}" = "true" ]; then
+            revision=$highest
+          else
+            revision=$((highest + 1))
+          fi
+          echo "tag=${prefix}${revision}" >> "$GITHUB_OUTPUT"
+          echo "version=${month}.${revision}" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-2022
+            profile: conan/prebuilt/profiles/windows-msvc2022-x64
+            prebuilt_id: windows-x64-msvc-md
+            build_type: Release
+            runtime_type: Release
+          - os: windows-2022
+            profile: conan/prebuilt/profiles/windows-msvc2022-x64
+            prebuilt_id: windows-x64-msvc-mdd
+            build_type: Debug
+            runtime_type: Debug
+          - os: macos-26
+            profile: conan/prebuilt/profiles/macos-clang-arm64
+            prebuilt_id: macos-arm64-clang
+            build_type: Release
+            runtime_type: ""
+          - os: macos-26-intel
+            profile: conan/prebuilt/profiles/macos-clang-x64
+            prebuilt_id: macos-x64-clang
+            build_type: Release
+            runtime_type: ""
+
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    env:
+      CONAN_HOME: ${{ github.workspace }}/.conan2-deps
+      PREBUILT_ID: ${{ matrix.prebuilt_id }}
+      PREBUILT_VERSION: ${{ needs.version.outputs.version }}
+      EXPORT_DIR: ${{ github.workspace }}/export-deps
+      PREFIX: ${{ github.workspace }}/deploy-deps/${{ matrix.prebuilt_id }}
+      GENERATORS: ${{ github.workspace }}/conan-deps-gen
+      LOCKFILE: ${{ github.workspace }}/conan/prebuilt/conan.lock
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Conan
+        run: python -m pip install "conan>=2,<3"
+
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install NASM and Perl (Windows)
+        if: runner.os == 'Windows'
+        run: choco install nasm strawberryperl --no-progress -y
+
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install nasm perl
+
+      - name: Cache Conan
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.CONAN_HOME }}
+          key: conan-deps-${{ runner.os }}-${{ matrix.prebuilt_id }}-${{ hashFiles('conan/prebuilt/conan.lock', 'conan/prebuilt/conanfile.py', 'conan/prebuilt/profiles/**', 'conan/deployer.py') }}
+          restore-keys: |
+            conan-deps-${{ runner.os }}-${{ matrix.prebuilt_id }}-
+
+      - name: Detect Conan profile
+        run: conan profile detect --name=ci --force
+
+      - name: Install and deploy dependencies
+        shell: pwsh
+        run: |
+          $profiles = @(
+            "--profile:host=ci", "--profile:host=${{ matrix.profile }}",
+            "--profile:build=ci", "--profile:build=${{ matrix.profile }}"
+          )
+          $settings = @(
+            "-s:h", "build_type=${{ matrix.build_type }}",
+            "-s:b", "build_type=${{ matrix.build_type }}"
+          )
+          $runtime = "${{ matrix.runtime_type }}"
+          if ($runtime -ne "") {
+            $settings += @("-s:h", "compiler.runtime_type=$runtime", "-s:b", "compiler.runtime_type=$runtime")
+          }
+          if (-not (Test-Path "${{ env.LOCKFILE }}")) {
+            $arguments = @("lock", "create", "conan/prebuilt") + $profiles + $settings + @("--lockfile-out=${{ env.LOCKFILE }}")
+            & conan @arguments
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $arguments = @("install", "conan/prebuilt") + $profiles + $settings + @(
+            "--lockfile=${{ env.LOCKFILE }}",
+            "--build=missing",
+            "-c:a", "tools.graph:skip_binaries=False",
+            "--deployer=${{ github.workspace }}/conan/deployer.py",
+            "--deployer-folder=${{ env.PREFIX }}",
+            "--output-folder=${{ env.GENERATORS }}"
+          )
+          & conan @arguments
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package bundle
+        shell: pwsh
+        run: |
+          [IO.File]::WriteAllText((Join-Path "${{ env.PREFIX }}" "meta/version"), "${{ env.PREBUILT_VERSION }}`n")
+          New-Item -ItemType Directory -Force -Path "${{ env.EXPORT_DIR }}" | Out-Null
+          $archive = Join-Path "${{ env.EXPORT_DIR }}" "${{ env.PREBUILT_ID }}.tar.gz"
+          tar -czf $archive -C "${{ env.PREFIX }}" .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
+          [IO.File]::WriteAllText("$archive.sha256", "$hash`n")
+          Copy-Item "${{ env.LOCKFILE }}" (Join-Path "${{ env.EXPORT_DIR }}" "${{ env.PREBUILT_ID }}.conan.lock")
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: prebuilt-deps-${{ matrix.prebuilt_id }}
+          path: ${{ env.EXPORT_DIR }}/*
+
+  release:
+    needs: [version, build]
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: prebuilt-deps-*
+          path: ${{ github.workspace }}/artifacts-deps
+          merge-multiple: true
+
+      - name: Release packages
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: "Platinum Prebuilt Deps (${{ needs.version.outputs.version }})"
+          files: |
+            ${{ github.workspace }}/artifacts-deps/*.tar.gz
+            ${{ github.workspace }}/artifacts-deps/*.tar.gz.sha256
+            ${{ github.workspace }}/artifacts-deps/*.conan.lock
+          prerelease: true
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
