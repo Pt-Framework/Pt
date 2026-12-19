@@ -1,10 +1,10 @@
-name: Prebuilt Deps (New)
+name: Prebuilt Dependencies
 
 on:
   workflow_dispatch:
     inputs:
       replace:
-        description: 'Replace the newest dependency release of this month'
+        description: 'Replace latest release of this month'
         required: false
         default: false
         type: boolean
