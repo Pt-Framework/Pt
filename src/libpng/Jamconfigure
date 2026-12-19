@@ -1,6 +1,6 @@
-# Included by Builtin-Configure after png.TOP is set.
+# Included by Builtin-Configure after libpng.TOP is set.
 
-Package-SetIncludes png : [ Builtin-Top png ] ;
-Package-SetTarget png : png ;
-Package-SetDepends png : zlib ;
-Package-SetLinkDepends png : zlib ;
+Package-SetIncludes libpng : [ Builtin-Top libpng ] ;
+Package-SetTarget libpng : libpng ;
+Package-SetDepends libpng : zlib ;
+Package-SetLinkDepends libpng : zlib ;

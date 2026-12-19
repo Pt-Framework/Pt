@@ -1,5 +1,5 @@
-# Included by Builtin-Configure after jpeg.TOP is set.
+# Included by Builtin-Configure after libjpeg.TOP is set.
 
-Package-SetIncludes jpeg : [ Builtin-Top jpeg ] ;
-Package-SetTarget jpeg : jpeg ;
-Package-SetLinkDepends jpeg : ;
+Package-SetIncludes libjpeg : [ Builtin-Top libjpeg ] ;
+Package-SetTarget libjpeg : libjpeg ;
+Package-SetLinkDepends libjpeg : ;

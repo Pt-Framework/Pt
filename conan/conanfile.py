@@ -69,15 +69,13 @@ class PtConan(ConanFile):
         VCVars(self).generate()
 
     def _dependency_args(self):
-        package_names = {"libpng": "png", "libjpeg": "jpeg"}
         dependencies = {
             dependency.ref.name: dependency
             for dependency in self.dependencies.host.values()
         }
         arguments = []
 
-        for name, dependency in dependencies.items():
-            package = package_names.get(name, name)
+        for package, dependency in dependencies.items():
             info = dependency.cpp_info.aggregated_components()
             includes = [path.replace("\\", "/") for path in info.includedirs]
             libdirs = [path.replace("\\", "/") for path in info.libdirs]
@@ -99,11 +97,10 @@ class PtConan(ConanFile):
                 child_name = child.ref.name
                 if child_name not in dependencies:
                     continue
-                child_package = package_names.get(child_name, child_name)
-                depends.append(child_package)
+                depends.append(child_name)
                 if (str(dependency.package_type) != "shared-library"
                         or requirement.transitive_headers or requirement.transitive_libs):
-                    linkdepends.append(child_package)
+                    linkdepends.append(child_name)
 
             fields = {
                 "INCLUDES": " ".join(path for path in includes if " " not in path),

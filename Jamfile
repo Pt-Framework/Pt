@@ -265,18 +265,18 @@ if [ Package-Target zlib ]
     Builtin-SubInclude zlib ;
 }
 
-if [ Package-Target png ]
+if [ Package-Target libpng ]
 {
-    Builtin-Set png : OUTPUT_TARGET : $(PT_OUTPUT_TARGET) ;
-    Builtin-Set png : OUTPUT_OBJECT : $(PT_OUTPUT_OBJECT) ;
-    Builtin-SubInclude png ;
+    Builtin-Set libpng : OUTPUT_TARGET : $(PT_OUTPUT_TARGET) ;
+    Builtin-Set libpng : OUTPUT_OBJECT : $(PT_OUTPUT_OBJECT) ;
+    Builtin-SubInclude libpng ;
 }
 
-if [ Package-Target jpeg ]
+if [ Package-Target libjpeg ]
 {
-    Builtin-Set jpeg : OUTPUT_TARGET : $(PT_OUTPUT_TARGET) ;
-    Builtin-Set jpeg : OUTPUT_OBJECT : $(PT_OUTPUT_OBJECT) ;
-    Builtin-SubInclude jpeg ;
+    Builtin-Set libjpeg : OUTPUT_TARGET : $(PT_OUTPUT_TARGET) ;
+    Builtin-Set libjpeg : OUTPUT_OBJECT : $(PT_OUTPUT_OBJECT) ;
+    Builtin-SubInclude libjpeg ;
 }
 
 if [ Package-Target freetype ]

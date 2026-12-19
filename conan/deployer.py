@@ -358,12 +358,13 @@ def _cps_documents(packages):
             dependencies = _dependency_usage(package, usage, by_name, requirements,
                                              flat=not package["components"])
             for field, values in dependencies.items():
-                components[name].setdefault(field, []).extend(values)
+                components[name][field] = _unique(components[name].get(field, []) + values)
             if "dyld_requires" in dependencies:
                 for reference in components[name].get("requires", []):
                     artifact = components.get(reference.removeprefix(":"))
                     if artifact and artifact["type"] == "dylib":
-                        artifact["dyld_requires"] = dependencies["dyld_requires"]
+                        artifact["dyld_requires"] = _unique(
+                            artifact.get("dyld_requires", []) + dependencies["dyld_requires"])
         for requirement in requirements.values():
             requirement["components"] = _unique(requirement["components"])
             if not requirement["components"]:

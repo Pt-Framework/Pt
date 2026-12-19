@@ -41,7 +41,7 @@ SubDirHdrs $(PT_TOP)/src/Pt-Gfx/freetype ;
 SubDirC++Flags [ FDefines PT_GFX_API_EXPORT ] ;
 SubDirObjects $(PT_OUTPUT_OBJECT) Pt-Gfx ;
 
-local deps = [ Package-LinkDependencies png jpeg freetype ] ;
+local deps = [ Package-LinkDependencies libpng libjpeg freetype ] ;
 SubDirHdrs [ Package-Includes $(deps) ] ;
 SubDirC++Flags [ Package-Defines $(deps) ] ;
 

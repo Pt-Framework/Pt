@@ -1,17 +1,17 @@
-SubDir png.TOP ;
+SubDir libpng.TOP ;
 
-local deps = [ Package-Dependencies png ] ;
+local deps = [ Package-Dependencies libpng ] ;
 SubDirHdrs [ Package-Includes $(deps) ] ;
 SubDirCcFlags [ Package-Defines $(deps) ] ;
 SubDirCcFlags [ FDefines _CRT_SECURE_NO_WARNINGS ] ;
 SubDirCcFlags [ FDefines PNG_ARM_NEON_OPT=0 ] ;
 
-if [ Builtin-Get png : OUTPUT_OBJECT ]
+if [ Builtin-Get libpng : OUTPUT_OBJECT ]
 {
-    SubDirObjects [ Builtin-Get png : OUTPUT_OBJECT ] png ;
+    SubDirObjects [ Builtin-Get libpng : OUTPUT_OBJECT ] libpng ;
 }
 
-Library png : png.c
+Library libpng : png.c
               pngerror.c
               pngget.c
               pngmem.c
@@ -27,7 +27,7 @@ Library png : png.c
               pngwtran.c
               pngwutil.c ;
 
-if [ Builtin-Get png : OUTPUT_TARGET ]
+if [ Builtin-Get libpng : OUTPUT_TARGET ]
 {
-    MakeLocate png : [ Builtin-Get png : OUTPUT_TARGET ] ;
+    MakeLocate libpng : [ Builtin-Get libpng : OUTPUT_TARGET ] ;
 }

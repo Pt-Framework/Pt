@@ -277,7 +277,7 @@ WITH_PREBUILT = [ HasOption --with-prebuilt ] ;
 PREBUILT_ID ?= [ GetOption --with-prebuilt ] ;
 PREBUILT_UPDATE = [ HasOption --prebuilt-update ] ;
 PREBUILT_RELEASE ?= "2026.12.0" ;
-PREBUILT_NAME = prebuilt-$(PREBUILT_RELEASE) ;
+PREBUILT_NAME = prebuilt-deps-$(PREBUILT_RELEASE) ;
 PREBUILT_DIST_ROOT = "https://github.com/Pt-Framework/Pt/releases/download" ;
 PREBUILT_DIST_ROOT = "$(PREBUILT_DIST_ROOT)/$(PREBUILT_NAME)" ;
 
@@ -349,18 +349,18 @@ if ! $(WITH_BUILTIN_PNG)
 {
     if $(WITH_PREBUILT)
     {
-        Prebuilt-Enable png ;
+        Prebuilt-Enable libpng ;
     }
 
-    WITH_PNG = [ Png-Configure png ] ;
+    WITH_PNG = [ Png-Configure libpng ] ;
 }
 
 if ! $(WITH_PNG)
 {
-    WITH_PNG = [ Builtin-Configure png : $(PT_TOP) src libpng ] ;
+    WITH_PNG = [ Builtin-Configure libpng : $(PT_TOP) src libpng ] ;
 }
 
-Package-Status png ;
+Package-Status libpng ;
 
 #############################################################################
 # JPEG support with libjpeg
@@ -375,18 +375,18 @@ if ! $(WITH_BUILTIN_JPEG)
 {
     if $(WITH_PREBUILT)
     {
-        Prebuilt-Enable jpeg ;
+        Prebuilt-Enable libjpeg ;
     }
 
-    WITH_JPEG = [ Jpeg-Configure jpeg ] ;
+    WITH_JPEG = [ Jpeg-Configure libjpeg ] ;
 }
 
 if ! $(WITH_JPEG)
 {
-    WITH_JPEG = [ Builtin-Configure jpeg : $(PT_TOP) src libjpeg ] ;
+    WITH_JPEG = [ Builtin-Configure libjpeg : $(PT_TOP) src libjpeg ] ;
 }
 
-Package-Status jpeg ;
+Package-Status libjpeg ;
 
 #############################################################################
 # Freetype support
