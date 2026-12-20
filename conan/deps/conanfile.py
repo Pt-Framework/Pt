@@ -1,10 +1,10 @@
 from conan import ConanFile
 
 
-class PtPrebuiltConan(ConanFile):
-    name = "pt-prebuilt"
-    description = "Precompiled third-party libraries for Platinum (CI zip only)"
-    license = "Proprietary"
+class PtDepsConan(ConanFile):
+    name = "pt-deps"
+    description = "Precompiled dependencies for Platinum"
+    license = "LGPL-2.1-or-later WITH mif-exception"
     url = "https://github.com/Pt-Framework/Pt"
 
     settings = "os", "compiler", "build_type", "arch"

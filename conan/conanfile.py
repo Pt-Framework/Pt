@@ -7,11 +7,10 @@ from conan.tools.files import copy
 from conan.tools.env import VirtualBuildEnv
 from conan.tools.microsoft import VCVars
 
-
 class PtConan(ConanFile):
     name = "pt"
-    description = "Platinum C++ framework"
-    license = "Proprietary"
+    description = "Platinum C++ Framework"
+    license = "LGPL-2.1-or-later WITH mif-exception"
     url = "https://github.com/Pt-Framework/Pt"
     package_type = "shared-library"
 
@@ -53,9 +52,10 @@ class PtConan(ConanFile):
         # Patterns without a leading wildcard only match at the repository root.
         copy(self, "*", src=src, dst=self.export_sources_folder,
              excludes=[".git", ".github", ".vs", ".vscode", ".local", ".grok",
-                       ".conan2", "build", "tmp", "deps", "prebuilt",
-                       "deploy", "export", "conan", "doc",
-                       "Jamrules*", "vc140.*"])
+                       ".conan2*", "build", "tmp", "deps", "prebuilt",
+                       "deploy", "deploy-*", "export", "export-*",
+                       "conan", "conan-*", "doc",
+                       "Jamrules*", "vc140.*", "*.conan.lock"])
 
     def requirements(self):
         self.requires("libpng/[>=1.6 <2]")
@@ -156,6 +156,10 @@ class PtConan(ConanFile):
         if missing:
             raise ConanException("Missing build outputs in {}: {}".format(build_dir, ", ".join(missing)))
 
+        copy(self, "LICENSE",
+             src=self.source_folder,
+             dst=os.path.join(self.package_folder, "licenses"))
+
         copy(self, "*",
              src=os.path.join(self.source_folder, "include"),
              dst=os.path.join(self.package_folder, "include"),
@@ -170,6 +174,33 @@ class PtConan(ConanFile):
                  dst=os.path.join(self.package_folder, "bin"), keep_path=False)
 
     def package_info(self):
-        self.cpp_info.libs = list(self._libraries)
-        self.cpp_info.includedirs = ["include"]
-        self.cpp_info.system_libs = ["ws2_32", "Iphlpapi", "Psapi"]
+        components = (
+            ("Pt", [], []),
+            ("Pt-Unit", ["Pt"], []),
+            ("Pt-System", ["Pt"], ["Psapi", "bcrypt"]),
+            ("Pt-Net", ["Pt", "Pt-System"], ["ws2_32", "Iphlpapi"]),
+            ("Pt-Reflex", ["Pt"], []),
+            ("Pt-Json", ["Pt", "Pt-System"], []),
+            ("Pt-Xml", ["Pt", "Pt-System"], []),
+            ("Pt-Lua", ["Pt-Reflex", "Pt-System", "Pt"], []),
+            ("Pt-Cosmo", ["Pt-System", "Pt"], []),
+            ("Pt-Db", ["Pt", "Pt-System"], []),
+            ("Pt-Remoting", ["Pt-System", "Pt"], []),
+            ("Pt-Ssl", ["Pt", "Pt-Net", "Pt-System"], []),
+            ("Pt-Http", ["Pt", "Pt-System", "Pt-Net", "Pt-Ssl"], []),
+            ("Pt-JsonRpc", ["Pt-Json", "Pt-Http", "Pt-Net", "Pt-Remoting", "Pt-System", "Pt"], []),
+            ("Pt-XmlRpc", ["Pt-Xml", "Pt-Http", "Pt-Net", "Pt-Remoting", "Pt-System", "Pt"], []),
+            ("Pt-Soap", ["Pt-Xml", "Pt-Http", "Pt-Net", "Pt-Remoting", "Pt-System", "Pt"], []),
+            ("Pt-Mcp", ["Pt-JsonRpc", "Pt-Json", "Pt-Http", "Pt-Net", "Pt-Remoting", "Pt-System", "Pt"], []),
+            ("Pt-Gfx", ["Pt", "Pt-System"], []),
+            ("Pt-Forms", ["Pt", "Pt-System", "Pt-Gfx"], []),
+        )
+
+        for name, requires, system_libs in components:
+            component = self.cpp_info.components[name]
+            component.libs = [name]
+            component.includedirs = ["include"]
+            if requires:
+                component.requires = requires
+            if system_libs:
+                component.system_libs = system_libs

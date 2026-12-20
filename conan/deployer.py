@@ -9,6 +9,23 @@ import subprocess
 LIBRARY_TYPES = ("shared-library", "static-library", "header-library", "library")
 
 
+def _bundle_names():
+    names = {}
+    raw = os.environ.get("PREBUILT_NAMES", "").strip()
+    if not raw:
+        return names
+    for entry in re.split(r"[\s,;]+", raw):
+        if not entry:
+            continue
+        ref_name, separator, bundle_name = entry.partition("=")
+        if (not separator or not ref_name or not bundle_name
+                or "/" in bundle_name or "\\" in bundle_name
+                or bundle_name in (".", "..")):
+            raise RuntimeError("Invalid PREBUILT_NAMES entry: {}".format(entry))
+        names[ref_name] = bundle_name
+    return names
+
+
 def _unique(values):
     return list(dict.fromkeys(values))
 
@@ -90,13 +107,14 @@ def _exports_link(dep, require, other):
     return bool(transitive)
 
 
-def _collect(graph):
+def _collect(graph, names):
     packages = []
     directories = set()
     for require, dep in graph.root.conanfile.dependencies.host.items():
         if getattr(require, "build", False) or getattr(require, "test", False):
             continue
-        name = str(dep.ref.name)
+        ref_name = str(dep.ref.name)
+        name = names.get(ref_name, ref_name)
         directory = name
         if directory.casefold() in directories or directory in ("meta", "lib"):
             raise RuntimeError("Bundle directory collision: {}".format(directory))
@@ -115,22 +133,23 @@ def _collect(graph):
         settings = {key: _setting(dep, key) for key in
                     ("os", "arch", "build_type", "compiler")}
         packages.append({
-            "name": name, "directory": directory, "root": root, "dep": dep,
-            "version": str(dep.ref.version), "type": package_type,
-            "settings": settings, "usage": _usage(aggregate, root),
-            "components": components, "direct": _direct_host(dep),
+            "ref_name": ref_name, "name": name, "directory": directory,
+            "root": root, "dep": dep, "version": str(dep.ref.version),
+            "type": package_type, "settings": settings,
+            "usage": _usage(aggregate, root), "components": components,
+            "direct": _direct_host(dep),
         })
     if not packages:
         raise RuntimeError("Deployer received no host library packages")
     packages.sort(key=lambda package: package["name"])
-    by_name = {package["name"]: package for package in packages}
+    by_ref = {package["ref_name"]: package for package in packages}
     for package in packages:
         for require, other in package["direct"]:
-            if str(other.ref.name) not in by_name:
+            if str(other.ref.name) not in by_ref:
                 raise RuntimeError("Missing dependency {} of {}".format(other.ref, package["name"]))
-        package["depends"] = _unique([by_name[str(other.ref.name)]["directory"]
+        package["depends"] = _unique([by_ref[str(other.ref.name)]["directory"]
                                       for require, other in package["direct"]])
-        package["linkdepends"] = _unique([by_name[str(other.ref.name)]["directory"]
+        package["linkdepends"] = _unique([by_ref[str(other.ref.name)]["directory"]
                                           for require, other in package["direct"]
                                           if _exports_link(package["dep"], require, other)])
     return packages
@@ -277,33 +296,34 @@ def _free_component(name, used):
     return candidate
 
 
-def _component_reference(package, reference, packages, requirements):
+def _component_reference(package, reference, packages_by_ref, requirements):
     if "::" in reference:
-        name, component = reference.split("::", 1)
-        if name not in packages:
+        ref_name, component = reference.split("::", 1)
+        if ref_name not in packages_by_ref:
             raise RuntimeError("Unknown package component requirement: {}".format(reference))
-        if name not in {str(other.ref.name) for require, other in package["direct"]}:
+        if ref_name not in {str(other.ref.name) for require, other in package["direct"]}:
             raise RuntimeError("Non-direct package component requirement: {}".format(reference))
-        other = packages[name]
-        if not other["components"] and component == name:
+        other = packages_by_ref[ref_name]
+        if not other["components"] and component == ref_name:
             component = other["aggregate"]
         if component not in other["cps_components"]:
             raise RuntimeError("Unknown component requirement: {}".format(reference))
-        requirements.setdefault(name, {"components": []})["components"].append(component)
-        return "{}:{}".format(name, component)
+        requirements.setdefault(other["name"], {"components": []})["components"].append(component)
+        return "{}:{}".format(other["name"], component)
     component = reference.removeprefix(":")
     if component not in package["components"]:
         raise RuntimeError("Unknown local component in {}: {}".format(package["name"], component))
     return ":" + component
 
 
-def _dependency_usage(package, usage, packages, requirements, flat):
+def _dependency_usage(package, usage, packages_by_ref, requirements, flat):
     fields = {"requires": [], "compile_requires": [], "link_requires": [], "dyld_requires": []}
-    fields["requires"] = [_component_reference(package, reference, packages, requirements)
+    fields["requires"] = [_component_reference(package, reference, packages_by_ref, requirements)
                           for reference in usage["requires"]]
     for require, other in package["direct"]:
-        name = str(other.ref.name)
-        dependency = packages[name]
+        ref_name = str(other.ref.name)
+        dependency = packages_by_ref[ref_name]
+        name = dependency["name"]
         target = "{}:{}".format(name, dependency["aggregate"])
         transitive_headers = getattr(require, "transitive_headers", None)
         if transitive_headers is None:
@@ -326,7 +346,7 @@ def _dependency_usage(package, usage, packages, requirements, flat):
 
 
 def _cps_documents(packages):
-    by_name = {package["name"]: package for package in packages}
+    by_ref = {package["ref_name"]: package for package in packages}
     for package in packages:
         used = set(package["components"])
         aggregate = _free_component("package", used)
@@ -351,11 +371,11 @@ def _cps_documents(packages):
     documents = {}
     for package in packages:
         components = package["cps_components"]
-        requirements = {str(other.ref.name): {"components": []}
+        requirements = {by_ref[str(other.ref.name)]["name"]: {"components": []}
                         for require, other in package["direct"]}
         groups = package["components"] or {package["aggregate"]: package["usage"]}
         for name, usage in groups.items():
-            dependencies = _dependency_usage(package, usage, by_name, requirements,
+            dependencies = _dependency_usage(package, usage, by_ref, requirements,
                                              flat=not package["components"])
             for field, values in dependencies.items():
                 components[name][field] = _unique(components[name].get(field, []) + values)
@@ -455,7 +475,8 @@ def deploy(graph, output_folder, **kwargs):
     if output.is_symlink() or (output.exists() and (
             not output.is_dir() or any(output.iterdir()))):
         raise RuntimeError("Deployer requires an empty output directory: {}".format(output))
-    packages = _collect(graph)
+    names = _bundle_names()
+    packages = _collect(graph, names)
     for package in packages:
         if output == package["root"] or package["root"] in output.parents:
             raise RuntimeError("Output directory is inside a source package: {}".format(output))

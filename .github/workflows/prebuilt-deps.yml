@@ -66,22 +66,22 @@ jobs:
       matrix:
         include:
           - os: windows-2022
-            profile: conan/prebuilt/profiles/windows-msvc2022-x64
+            profile: conan/profiles/windows-msvc2022-x64
             prebuilt_id: windows-x64-msvc-md
             build_type: Release
             runtime_type: Release
           - os: windows-2022
-            profile: conan/prebuilt/profiles/windows-msvc2022-x64
+            profile: conan/profiles/windows-msvc2022-x64
             prebuilt_id: windows-x64-msvc-mdd
             build_type: Debug
             runtime_type: Debug
           - os: macos-26
-            profile: conan/prebuilt/profiles/macos-clang-arm64
+            profile: conan/profiles/macos-clang-arm64
             prebuilt_id: macos-arm64-clang
             build_type: Release
             runtime_type: ""
           - os: macos-26-intel
-            profile: conan/prebuilt/profiles/macos-clang-x64
+            profile: conan/profiles/macos-clang-x64
             prebuilt_id: macos-x64-clang
             build_type: Release
             runtime_type: ""
@@ -96,7 +96,7 @@ jobs:
       EXPORT_DIR: ${{ github.workspace }}/export-deps
       PREFIX: ${{ github.workspace }}/deploy-deps/${{ matrix.prebuilt_id }}
       GENERATORS: ${{ github.workspace }}/conan-deps-gen
-      LOCKFILE: ${{ github.workspace }}/conan/prebuilt/conan.lock
+      LOCKFILE: ${{ github.workspace }}/conan/deps/conan.lock
 
     steps:
       - uses: actions/checkout@v6
@@ -129,7 +129,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ${{ env.CONAN_HOME }}
-          key: conan-deps-${{ runner.os }}-${{ matrix.prebuilt_id }}-${{ hashFiles('conan/prebuilt/conan.lock', 'conan/prebuilt/conanfile.py', 'conan/prebuilt/profiles/**', 'conan/deployer.py') }}
+          key: conan-deps-${{ runner.os }}-${{ matrix.prebuilt_id }}-${{ hashFiles('conan/deps/conan.lock', 'conan/deps/conanfile.py', 'conan/profiles/**', 'conan/deployer.py') }}
           restore-keys: |
             conan-deps-${{ runner.os }}-${{ matrix.prebuilt_id }}-
 
@@ -152,11 +152,11 @@ jobs:
             $settings += @("-s:h", "compiler.runtime_type=$runtime", "-s:b", "compiler.runtime_type=$runtime")
           }
           if (-not (Test-Path "${{ env.LOCKFILE }}")) {
-            $arguments = @("lock", "create", "conan/prebuilt") + $profiles + $settings + @("--lockfile-out=${{ env.LOCKFILE }}")
+            $arguments = @("lock", "create", "conan/deps") + $profiles + $settings + @("--lockfile-out=${{ env.LOCKFILE }}")
             & conan @arguments
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          $arguments = @("install", "conan/prebuilt") + $profiles + $settings + @(
+          $arguments = @("install", "conan/deps") + $profiles + $settings + @(
             "--lockfile=${{ env.LOCKFILE }}",
             "--build=missing",
             "-c:a", "tools.graph:skip_binaries=False",
@@ -203,6 +203,8 @@ jobs:
         with:
           tag_name: ${{ needs.version.outputs.tag }}
           name: "Platinum Prebuilt Deps (${{ needs.version.outputs.version }})"
+          body: |
+            Prebuilt dependencies (${{ needs.version.outputs.version }}) for building Platinum (Pt).
           files: |
             ${{ github.workspace }}/artifacts-deps/*.tar.gz
             ${{ github.workspace }}/artifacts-deps/*.tar.gz.sha256

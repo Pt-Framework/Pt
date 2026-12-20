@@ -1,0 +1,220 @@
+name: Prebuilt Pt
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Pt version to package (e.g. 2.0.0-pre7)'
+        required: true
+        default: '2.0.0-pre7'
+        type: string
+      prerelease:
+        description: 'Mark GitHub release as prerelease'
+        required: true
+        default: true
+        type: boolean
+      replace:
+        description: 'Replace existing release'
+        required: false
+        default: false
+        type: boolean
+      description:
+        description: 'Extra description details'
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: prebuilt-pt
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Validate version and release tag
+        id: version
+        run: |
+          set -euo pipefail
+          version="${{ inputs.version }}"
+          if [[ ! "$version" =~ ^[a-z0-9_][a-z0-9_+.-]{1,100}$ ]]; then
+            echo "Invalid Conan version: $version" >&2
+            exit 1
+          fi
+
+          tag="prebuilt-${version}"
+          if [ "${{ inputs.replace }}" != "true" ]; then
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Release $tag already exists. Enable replace to overwrite." >&2
+              exit 1
+            fi
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Release tag: $tag"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+
+  build:
+    name: Build ${{ needs.preflight.outputs.version }} (${{ matrix.prebuilt_id }})
+    needs: preflight
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-2022
+            profile: conan/profiles/windows-msvc2022-x64
+            prebuilt_id: windows-x64-msvc-md
+            build_type: Release
+            runtime_type: Release
+          - os: windows-2022
+            profile: conan/profiles/windows-msvc2022-x64
+            prebuilt_id: windows-x64-msvc-mdd
+            build_type: Debug
+            runtime_type: Debug
+
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    env:
+      CONAN_HOME: ${{ runner.temp }}/.conan2-pt
+      PREBUILT_ID: ${{ matrix.prebuilt_id }}
+      PREBUILT_NAMES: pt=Pt
+      PT_VERSION: ${{ needs.preflight.outputs.version }}
+      EXPORT_DIR: ${{ runner.temp }}/export-pt
+      PREFIX: ${{ runner.temp }}/deploy-pt/${{ matrix.prebuilt_id }}
+      GENERATORS: ${{ runner.temp }}/conan-pt-gen
+      LOCKFILE: ${{ runner.temp }}/pt.conan.lock
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Conan
+        run: python -m pip install "conan>=2,<3"
+
+      - name: Locate dumpbin
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          Split-Path $dumpbin | Add-Content -Path $env:GITHUB_PATH
+
+      - name: Install NASM and Perl (Windows)
+        if: runner.os == 'Windows'
+        run: choco install nasm strawberryperl --no-progress -y
+
+      - name: Cache Conan
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.CONAN_HOME }}
+          key: conan-pt-${{ runner.os }}-${{ matrix.prebuilt_id }}-${{ hashFiles('conan/conanfile.py', 'conan/profiles/**', 'conan/deployer.py') }}
+          restore-keys: |
+            conan-pt-${{ runner.os }}-${{ matrix.prebuilt_id }}-
+
+      - name: Detect Conan profile
+        run: conan profile detect --name=ci --force
+
+      - name: Build and deploy Pt
+        shell: pwsh
+        run: |
+          $profiles = @(
+            "--profile:host=ci", "--profile:host=${{ matrix.profile }}",
+            "--profile:build=ci", "--profile:build=${{ matrix.profile }}"
+          )
+          $settings = @(
+            "-s:h", "build_type=${{ matrix.build_type }}",
+            "-s:b", "build_type=${{ matrix.build_type }}",
+            "-s:h", "compiler.runtime_type=${{ matrix.runtime_type }}",
+            "-s:b", "compiler.runtime_type=${{ matrix.runtime_type }}"
+          )
+
+          $createArgs = @("create", "conan", "--version=${{ env.PT_VERSION }}") + $profiles + $settings + @(
+            "--build=missing",
+            "--lockfile-out=${{ env.LOCKFILE }}"
+          )
+          & conan @createArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $installArgs = @("install", "--requires=pt/${{ env.PT_VERSION }}") + $profiles + $settings + @(
+            "--lockfile=${{ env.LOCKFILE }}",
+            "-c:a", "tools.graph:skip_binaries=False",
+            "--deployer=${{ github.workspace }}/conan/deployer.py",
+            "--deployer-folder=${{ env.PREFIX }}",
+            "--output-folder=${{ env.GENERATORS }}"
+          )
+          & conan @installArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package bundle
+        shell: pwsh
+        run: |
+          [IO.File]::WriteAllText((Join-Path "${{ env.PREFIX }}" "meta/version"), "${{ env.PT_VERSION }}`n")
+          New-Item -ItemType Directory -Force -Path "${{ env.EXPORT_DIR }}" | Out-Null
+          $archive = Join-Path "${{ env.EXPORT_DIR }}" "${{ env.PREBUILT_ID }}.tar.gz"
+          tar -czf $archive -C "${{ env.PREFIX }}" .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
+          [IO.File]::WriteAllText("$archive.sha256", "$hash`n")
+          Copy-Item "${{ env.LOCKFILE }}" (Join-Path "${{ env.EXPORT_DIR }}" "${{ env.PREBUILT_ID }}.conan.lock")
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: prebuilt-pt-${{ matrix.prebuilt_id }}
+          path: ${{ env.EXPORT_DIR }}/*
+
+  release:
+    needs: [preflight, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: prebuilt-pt-*
+          path: ${{ github.workspace }}/artifacts-pt
+          merge-multiple: true
+
+      - name: Write release notes
+        env:
+          RELEASE_DESCRIPTION: ${{ inputs.description }}
+        run: |
+          {
+            printf '%s\n' \
+              'Pre-release of Platinum 2.0, a general-purpose, high-performance C++ framework for building applications for many platforms from a single codebase.' \
+              '' \
+              'APIs, binary interfaces and build options may still change between pre-releases.'
+            if [ -n "$RELEASE_DESCRIPTION" ]; then
+              printf '\n%s\n' "$RELEASE_DESCRIPTION"
+            fi
+          } > "${{ github.workspace }}/release-notes.md"
+
+      - name: Release packages
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.preflight.outputs.tag }}
+          name: "Platinum Prebuilt (${{ needs.preflight.outputs.version }})"
+          body_path: ${{ github.workspace }}/release-notes.md
+          files: |
+            ${{ github.workspace }}/artifacts-pt/*.tar.gz
+            ${{ github.workspace }}/artifacts-pt/*.tar.gz.sha256
+            ${{ github.workspace }}/artifacts-pt/*.conan.lock
+          prerelease: ${{ inputs.prerelease }}
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
