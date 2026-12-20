@@ -1,4 +1,4 @@
-name: Build Jam Release
+name: Jam Release
 
 on:
   workflow_dispatch:
@@ -192,7 +192,7 @@ jobs:
           tag_name: ${{ env.JAM_TAG }}
           name: Jam ${{ env.JAM_VERSION }}
           body: |
-            Jam snapshot ${{ env.JAM_VERSION }} with host binaries for
+            Jam ${{ env.JAM_VERSION }} with host binaries for
             windows-x64, linux-x64, and macos-universal.
           files: |
             dist/jam.sh
