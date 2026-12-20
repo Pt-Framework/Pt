@@ -85,14 +85,14 @@ jobs:
     permissions:
       contents: read
     env:
-      CONAN_HOME: ${{ runner.temp }}/.conan2-pt
+      CONAN_HOME: ${{ github.workspace }}/.conan2-pt
       PREBUILT_ID: ${{ matrix.prebuilt_id }}
       PREBUILT_NAMES: pt=Pt
       PT_VERSION: ${{ needs.preflight.outputs.version }}
-      EXPORT_DIR: ${{ runner.temp }}/export-pt
-      PREFIX: ${{ runner.temp }}/deploy-pt/${{ matrix.prebuilt_id }}
-      GENERATORS: ${{ runner.temp }}/conan-pt-gen
-      LOCKFILE: ${{ runner.temp }}/pt.conan.lock
+      EXPORT_DIR: ${{ github.workspace }}/export-pt
+      PREFIX: ${{ github.workspace }}/deploy-pt/${{ matrix.prebuilt_id }}
+      GENERATORS: ${{ github.workspace }}/conan-pt-gen
+      LOCKFILE: ${{ github.workspace }}/pt.conan.lock
 
     steps:
       - uses: actions/checkout@v6
