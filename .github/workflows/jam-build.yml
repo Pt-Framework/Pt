@@ -1,4 +1,4 @@
-name: Jam Release
+name: Release Jam
 
 on:
   workflow_dispatch:
