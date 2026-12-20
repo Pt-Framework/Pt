@@ -1,4 +1,4 @@
-name: Prebuilt Pt Release
+name: Release Pt (Prebuilt)
 
 on:
   workflow_dispatch:
