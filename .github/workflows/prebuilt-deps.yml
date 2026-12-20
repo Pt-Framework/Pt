@@ -1,4 +1,4 @@
-name: Prebuilt Dependencies Release
+name: Release Dependencies (Prebuilt)
 
 on:
   workflow_dispatch:
