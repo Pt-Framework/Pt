@@ -1,4 +1,4 @@
-name: Prebuilt Dependencies
+name: Prebuilt Dependencies Release
 
 on:
   workflow_dispatch:
@@ -202,7 +202,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.version.outputs.tag }}
-          name: "Platinum Prebuilt Deps (${{ needs.version.outputs.version }})"
+          name: "Platinum Prebuilt Dependencies ${{ needs.version.outputs.version }}"
           body: |
             Prebuilt dependencies (${{ needs.version.outputs.version }}) for building Platinum (Pt).
           files: |
