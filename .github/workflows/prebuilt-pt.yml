@@ -1,4 +1,4 @@
-name: Prebuilt Pt
+name: Prebuilt Pt Release
 
 on:
   workflow_dispatch:
@@ -208,7 +208,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.preflight.outputs.tag }}
-          name: "Platinum Prebuilt (${{ needs.preflight.outputs.version }})"
+          name: "Platinum C++ Framework ${{ needs.preflight.outputs.version }}"
           body_path: ${{ github.workspace }}/release-notes.md
           files: |
             ${{ github.workspace }}/artifacts-pt/*.tar.gz
