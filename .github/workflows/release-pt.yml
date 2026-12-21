@@ -48,7 +48,7 @@ jobs:
             exit 1
           fi
 
-          tag="prebuilt-${version}"
+          tag="v${version}"
           if [ "${{ inputs.replace }}" != "true" ]; then
             if gh release view "$tag" >/dev/null 2>&1; then
               echo "Release $tag already exists. Enable replace to overwrite." >&2
