@@ -723,6 +723,8 @@ may require @c dumpbin or @c objdump on the exporting server. Native binaries
 must already support relocation; the extensions do not patch load paths.
 Jam requires shared/executable linker flags to agree; format-specific checks
 are independent, so selecting Jam does not run CPS usage validation.
+Jam export rejects control characters and values containing @c $( rather than
+allowing Jam variable expansion; other dollar signs remain literal.
 
 @subsection jam-prebuilt-page-ConanConsumers Consumer-selected Deployment
 

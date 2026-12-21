@@ -118,17 +118,17 @@ rule Package-Depends ( packages * )
     return [ Package-Property $(packages) : DEPENDS ] ;
 }
 
-# Returns only the named packages' exported direct link dependencies.
-rule Package-LinkDepends ( packages * )
-{
-    return [ Package-Property $(packages) : LINKDEPENDS ] ;
-}
-
 # Replaces the package's direct dependencies with package names, not targets.
 rule Package-SetDepends ( pkg : packages * )
 {
     local name = $(pkg).DEPENDS ;
     $(name) = $(packages) ;
+}
+
+# Returns only the named packages' exported direct link dependencies.
+rule Package-LinkDepends ( packages * )
+{
+    return [ Package-Property $(packages) : LINKDEPENDS ] ;
 }
 
 # Replaces the exported link interface. Empty means no exported dependencies.

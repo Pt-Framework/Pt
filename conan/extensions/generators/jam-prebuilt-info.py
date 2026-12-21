@@ -47,17 +47,19 @@ def _jam_token(value):
     value = str(value)
     if any(ord(character) < 32 for character in value):
         raise _ConanException("Jam metadata contains a control character: " + repr(value))
+    if "$(" in value:
+        raise _ConanException("Jam metadata contains an unsupported variable reference: "
+                              + repr(value))
     if re.fullmatch(r"[A-Za-z0-9_./+,-]+", value):
         return value
     value = value.replace("\\", "\\\\").replace('"', '\\"')
-    value = value.replace("$", "$(prebuilt.LITERAL_DOLLAR)")
     return '"' + value + '"'
 
 
 def _jam_document(prebuilt_id, packages):
     lines = ["prebuilt.VERSION = 1 ;", "prebuilt.ID = {} ;".format(_jam_token(prebuilt_id)),
              "prebuilt.PACKAGES = {} ;".format(" ".join(package["name"] for package in packages)),
-             'prebuilt.LITERAL_DOLLAR = "$" ;', ""]
+             ""]
     for package in packages:
         name = package["name"]
         usage = package["usage"]

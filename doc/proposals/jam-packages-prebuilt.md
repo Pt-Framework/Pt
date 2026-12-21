@@ -262,7 +262,9 @@ Jam/CPS library package entries.
 
 `JamPrebuiltInfo` owns `prebuilt.jam` and `meta/format`, `meta/id`, `meta/version`;
 identity and release version come from `user.prebuilt:id` and
-`user.prebuilt:version`. `CpsSpecs` writes CPS under each actual package's
+`user.prebuilt:version`. Jam export rejects control characters and values
+containing `$(`; other dollar signs remain literal.
+`CpsSpecs` writes CPS under each actual package's
 `cps` directory, with prefix-relative paths and preserved components. Initial
 and dependency CPS discovery locations are consumer configuration when the
 selected layout is not covered by the consumer's normal search rules.
