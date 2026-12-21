@@ -169,7 +169,7 @@ jobs:
           )
           & conan @installArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item "conan/Pt.props" (Join-Path "${{ env.PREFIX }}" "cmake/Pt.props") -ErrorAction Stop
+          Copy-Item "conan/Pt.props" (Join-Path "${{ env.PREFIX }}" "Pt.props") -ErrorAction Stop
 
       - name: Package bundle
         shell: pwsh

@@ -107,7 +107,8 @@ shared `cmake/` subfolder. CMake retains the standard package name `pt` and
 not format-specific properties in the Pt recipe. Set
 `user.jam_deployer:generators_folder=cmake` while keeping the Conan output and
 deployment folders at the bundle root. Consumers find `pt-config.cmake` through
-that prefix or import `cmake/Pt.props`. CPS remains at `Pt/cps/Pt.cps`.
+that prefix or import `Pt.props` from the bundle root. This public entry imports
+`cmake/conan_pt.props`. CPS remains at `Pt/cps/Pt.cps`.
 
 ## Pt-Forms UI Selection
 

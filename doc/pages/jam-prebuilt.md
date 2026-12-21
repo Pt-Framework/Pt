@@ -760,7 +760,7 @@ conan install --requires=pt/2.0.0-pre8 @export --deployer=jam-prebuilt `
     -c 'user.jam_deployer:directories={"pt":"Pt"}' `
     -c user.jam_deployer:generators_folder=cmake `
     -g JamPrebuiltInfo -g CpsSpecs -g CMakeDeps -g MSBuildDeps
-Copy-Item conan\Pt.props (Join-Path $bundle "cmake\Pt.props") -ErrorAction Stop
+Copy-Item conan\Pt.props (Join-Path $bundle "Pt.props") -ErrorAction Stop
 @endcode
 
 Use the bundle root for @c --output-folder, @c --deployer-folder,
@@ -790,7 +790,6 @@ $export = @(
 )
 conan install --requires=pt/2.0.0-pre8 @export --deployer=full_deploy `
     -g JamPrebuiltInfo -g CpsSpecs -g CMakeDeps -g MSBuildDeps
-Copy-Item conan\Pt.props (Join-Path $bundle "Pt.props") -ErrorAction Stop
 @endcode
 
 The deployer must preserve the complete required package data and publish its
@@ -818,20 +817,21 @@ retain names such as @c pt::Pt-System. @c pt::pt selects all Pt components.
 With the alternative layout above, the bundle root itself contains the
 configuration files and is also a valid prefix.
 
-For Visual Studio, add @c cmake/Pt.props through Property Manager, or import it
-from the consumer's property-sheet group:
+For Visual Studio, add @c Pt.props from the bundle root through Property
+Manager, or import it from the consumer's property-sheet group:
 
 @code
-<Import Project="$(PtSdkRoot)\cmake\Pt.props" />
+<Import Project="$(PtSdkRoot)\Pt.props" />
 @endcode
 
 Here @c PtSdkRoot is a consumer-defined property naming the bundle root, not a
 required SDK environment variable. The public @c Pt.props entry imports
-@c conan_pt.props, which selects all Pt components. The standard per-component
-@c conan_*.props files remain available for narrower selection. Their names and
+@c cmake/conan_pt.props, which selects all Pt components. The standard per-component
+@c conan_*.props files remain in @c cmake for narrower selection. Their names and
 @c Conan* properties are generator implementation details; consuming them does
 not require Conan to be installed. For the alternative layout, import the
-@c Pt.props file at the bundle root instead.
+generated @c conan_pt.props at the bundle root directly. The public @c Pt.props
+template is specific to the release layout with metadata in @c cmake.
 
 Pt's component requirements also import the private dependencies' standard
 property sheets. Those sheets supply their runtime binary directories to the
@@ -864,8 +864,9 @@ The Pt workflow creates Pt, then installs it as a requirement with the optional
 @c MSBuildDeps. CMake uses the standard package name @c pt; the CPS name mapping
 selects @c Pt. The Pt recipe declares no CMake or CPS properties.
 The archive contains both packages and selected generator output. CMake and
-MSBuild share @c cmake; the workflow copies @c conan/Pt.props there as the public
-MSBuild entry. CPS remains below each package. Third-party packages are private,
+MSBuild share @c cmake for generated metadata; the workflow copies
+@c conan/Pt.props to the bundle root as the public MSBuild entry.
+CPS remains below each package. Third-party packages are private,
 transitive dependencies of Pt, not independent CMake/MSBuild SDK interfaces.
 Their native CMake helper files remain available to CMakeDeps.
 @c JamPrebuiltInfo owns bundle metadata, so packaging does not rewrite

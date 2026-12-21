@@ -293,8 +293,8 @@ the CPS name mapping belongs to export configuration.
 The standard generators' shared folder is `cmake` below
 the bundle root. The deployer sets the relative Conan generator folder rather
 than changing the common output root or moving generated files afterwards.
-The workflow copies `conan/Pt.props` into that folder as the public entry
-importing `conan_pt.props`. Standard generator files and variables keep their
+The workflow copies `conan/Pt.props` to the bundle root as the public entry
+importing `cmake/conan_pt.props`. Standard generator files and variables keep their
 Conan names. Consumers need no Conan installation.
 
 Pt publishes `pt-config.cmake`, the base target `pt::Pt`, module targets such as
@@ -302,7 +302,8 @@ Pt publishes `pt-config.cmake`, the base target `pt::Pt`, module targets such as
 root as `CMAKE_PREFIX_PATH` and use
 `find_package(pt CONFIG REQUIRED CONFIGS pt-config.cmake)` to select the
 CMake-script export rather than CPS. CPS retains the canonical name `Pt` and
-uses the `Pt::` namespace in CMake. MSBuild consumers import `cmake/Pt.props`.
+uses the `Pt::` namespace in CMake. MSBuild consumers import `Pt.props` from the
+bundle root.
 Component requirements bring private dependency runtime directories into the
 standard debugger environment without turning those packages into direct
 consumer include/link interfaces. Copying runtime files remains consumer
