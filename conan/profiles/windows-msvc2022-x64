@@ -6,4 +6,4 @@ compiler.runtime=dynamic
 compiler.cppstd=20
 
 [tool_requires]
-*: cmake/[>=3.31]
+!&: cmake/[>=3.31]

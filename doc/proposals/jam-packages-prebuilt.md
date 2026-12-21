@@ -5,8 +5,9 @@ proposal: jam-packages.md
 # Prebuilt Packages
 
 A prebuilt bundle supplies compiled headers and libraries for one
-platform. `prebuilt.jam` in the bundle root translates the
-`prebuilt.*` assignments into the common package variables.
+platform and configuration. The project-side `jam/lib/prebuilt.jam` translates
+the bundle's `prebuilt.*` assignments into the common package variables.
+Package identities and directory names are independent.
 
 ## Bundle metadata {#metadata}
 
@@ -25,8 +26,8 @@ prebuilt/<id>/
 ```
 
 `format` is one positive decimal integer. The first value is `1`.
-`version` is `major.minor.patch`, the suffix of the release tag
-`prebuilt-<version>`. It is the bundle release, not a package version.
+`version` is the bundle release, not a package version. Dependency releases use
+CalVer and Pt releases use the Pt version, including any prerelease suffix.
 `id` is the platform tuple and the archive name.
 
 `sha256` is one line, the SHA-256 of `<id>.tar.gz`. The release
@@ -49,8 +50,8 @@ Jam.
 Bundle-wide variables:
 
 - `prebuilt.VERSION` — format version (must be 1)
-- `prebuilt.ID` — same string as the directory and archive name
-- `prebuilt.PACKAGES` — list of package names
+- `prebuilt.ID` - platform/bundle identity, also used for archive names
+- `prebuilt.PACKAGES` - logical package names, independent of physical paths
 
 Per-package variables use the form `prebuilt.<pkg>.<FIELD>`.
 Omit empty lists except `LINKDEPENDS`, which is emitted for every package,
@@ -63,15 +64,14 @@ bundle root:
 - `prebuilt.<pkg>.SYSLIBS` — OS linker names (not in the archive)
 - `prebuilt.<pkg>.FRAMEWORKS` — macOS framework names
 - `prebuilt.<pkg>.DEFINES` — preprocessor tokens
-- `prebuilt.<pkg>.INCLUDES` — include paths relative to the bundle root
-  (only when not `<pkg>/include`)
-- `prebuilt.<pkg>.LIBDIR` — library paths relative to the bundle root
-  (only when not `<pkg>/lib`)
+- `prebuilt.<pkg>.INCLUDES` - all include paths relative to the bundle root
+- `prebuilt.<pkg>.LIBDIR` - all library search/source paths relative to the bundle root
+- `prebuilt.<pkg>.BINDIR` - all binary source paths relative to the bundle root
 - `prebuilt.<pkg>.LINKFLAGS` — extra linker flags
-- `prebuilt.<pkg>.RUNTIME` — runtime libraries every application needs, as
-  one list of paths relative to the bundle root, written with `/`, for example
-  `zlib/bin/zlib1.dll`. The second path element (`bin` or `lib`) is the
-  directory role. Plugins and modules are not listed
+- `prebuilt.<pkg>.RUNTIME_BIN` - required runtime libraries in the binary role,
+  as bundle-relative paths
+- `prebuilt.<pkg>.RUNTIME_LIB` - required runtime libraries in the library role,
+  as bundle-relative paths
 - `prebuilt.<pkg>.VERSION` — version string
 
 Optional fields (ignored by Jam, available for other tools):
@@ -90,8 +90,8 @@ one package, not two package dependencies.
 
 Static providers export their required link dependencies. Shared providers
 export only consumer-visible link requirements, usually none. The Conan
-deployer uses the provider's package type and the `transitive_libs` requirement
-trait to produce this interface; it does not infer it from `RUNTIME`.
+generator uses the provider's package type and the `transitive_libs` requirement
+trait to produce this interface; it does not infer linkage from runtime files.
 Bundles and configurations must be regenerated when adopting this interface.
 An empty link interface does not fall back to the complete dependency graph.
 
@@ -106,15 +106,15 @@ consumer-before-dependency package lists. The common getters do not expand them 
 
 Deployment follows the complete `DEPENDS` graph, not `LINKDEPENDS`.
 A bundle-only consumer calls `Prebuilt-Depends` to
-obtain the closure, then passes it to `Prebuilt-Runtime-Bin` and
-`Prebuilt-Runtime-Lib`, which return the runtime files by directory role as
-paths relative to that directory. `Prebuilt-Files-Bin` and `Prebuilt-Files-Lib` list all files
-of a package for consumers that need modules or plugins. The bundle does not
+obtain the closure, then iterates each package's `Prebuilt-BinDir` and `Prebuilt-LibDir`
+directories. `Prebuilt-Runtime-Bin pkg : directory` and
+`Prebuilt-Runtime-Lib pkg : directory` return runtime files relative to the
+selected declared source directory. `Prebuilt-Files-Bin pkg : directory` and
+`Prebuilt-Files-Lib pkg : directory` include modules and plugins. The bundle does not
 choose copying into the build output or installation. `Prebuilt-Enable` does not select runtime files.
 
 OpenSSL is one package `openssl`. Its entry is the complete public
-usage (libraries `ssl` and `crypto`, extra include or lib paths when
-the bundle does not use `openssl/include` and `openssl/lib`). `ssl/`
+usage (libraries `ssl` and `crypto`, and all declared include and library paths). `ssl/`
 and `crypto/` may be directories of that package; they are not
 packages of their own.
 
@@ -124,31 +124,51 @@ Example:
 # prebuilt.jam
 prebuilt.VERSION  = 1 ;
 prebuilt.ID       = windows-x64-msvc-md ;
-prebuilt.PACKAGES = zlib png jpeg freetype openssl ;
+prebuilt.PACKAGES = zlib libpng libjpeg freetype openssl ;
 
 prebuilt.zlib.LIBS     = z ;
 prebuilt.zlib.LINKDEPENDS = ;
+prebuilt.zlib.INCLUDES = host/zlib/headers ;
+prebuilt.zlib.LIBDIR = host/zlib/libraries ;
+prebuilt.zlib.BINDIR = host/zlib/runtime ;
+prebuilt.zlib.RUNTIME_BIN = host/zlib/runtime/zlib1.dll ;
 prebuilt.zlib.VERSION  = 1.3.1 ;
 prebuilt.zlib.LICENSE  = Zlib ;
 
-prebuilt.png.LIBS = png16 ;
-prebuilt.png.DEPENDS = zlib ;
-prebuilt.png.LINKDEPENDS = ;
-prebuilt.jpeg.LIBS = jpeg ;
-prebuilt.jpeg.LINKDEPENDS = ;
+prebuilt.libpng.LIBS = png16 ;
+prebuilt.libpng.DEPENDS = zlib ;
+prebuilt.libpng.LINKDEPENDS = ;
+prebuilt.libpng.INCLUDES = libpng/include ;
+prebuilt.libpng.LIBDIR = libpng/lib ;
+prebuilt.libpng.BINDIR = libpng/bin ;
+prebuilt.libpng.RUNTIME_BIN = libpng/bin/libpng16.dll ;
+prebuilt.libjpeg.LIBS = jpeg ;
+prebuilt.libjpeg.LINKDEPENDS = ;
+prebuilt.libjpeg.INCLUDES = libjpeg/include ;
+prebuilt.libjpeg.LIBDIR = libjpeg/lib ;
+prebuilt.libjpeg.BINDIR = libjpeg/bin ;
+prebuilt.libjpeg.RUNTIME_BIN = libjpeg/bin/jpeg.dll ;
 prebuilt.freetype.LIBS = freetype ;
-prebuilt.freetype.DEPENDS = png zlib ;
+prebuilt.freetype.DEPENDS = libpng zlib ;
 prebuilt.freetype.LINKDEPENDS = ;
+prebuilt.freetype.INCLUDES = freetype/include/freetype2 ;
+prebuilt.freetype.LIBDIR = freetype/lib ;
+prebuilt.freetype.BINDIR = freetype/bin ;
+prebuilt.freetype.RUNTIME_BIN = freetype/bin/freetype.dll ;
 
 prebuilt.openssl.LIBS     = ssl crypto ;
 prebuilt.openssl.LINKDEPENDS = ;
+prebuilt.openssl.INCLUDES = openssl/include ;
+prebuilt.openssl.LIBDIR = openssl/lib ;
+prebuilt.openssl.BINDIR = openssl/bin ;
+prebuilt.openssl.RUNTIME_BIN = openssl/bin/libssl.dll openssl/bin/libcrypto.dll ;
 prebuilt.openssl.SYSLIBS  = crypt32 ws2_32 advapi32 user32 ;
 prebuilt.openssl.VERSION  = 3.3.1 ;
 prebuilt.openssl.LICENSE  = OpenSSL ;
 ```
 
 This example assumes shared libraries with private package dependencies.
-A static PNG entry instead exports `prebuilt.png.LINKDEPENDS = zlib ;`.
+A static PNG entry instead exports `prebuilt.libpng.LINKDEPENDS = zlib ;`.
 
 Directory layout:
 
@@ -159,10 +179,10 @@ prebuilt/<id>/
     version
     id
   prebuilt.jam
-  zlib/
-    include/
-    lib/
-    bin/          # optional
+  host/zlib/
+    headers/
+    libraries/
+    runtime/
   openssl/
     include/
     lib/
@@ -189,13 +209,11 @@ the package, empty otherwise. On success it fills only still-empty common
 flag variables (already set values, including `-s` overrides, are left
 unchanged):
 
-- `pkg.INCLUDES` from its own paths (default `<pkg>/include` plus
-  any `prebuilt.<pkg>.INCLUDES`)
+- `pkg.INCLUDES` from its explicit `prebuilt.<pkg>.INCLUDES`
 - `pkg.DEFINES` from `prebuilt.<pkg>.DEFINES` (via `FDefines`)
 - `pkg.LINKLIBS` from `prebuilt.<pkg>.LIBS`, `SYSLIBS` and
   `FRAMEWORKS` (via `FLinkLibs`)
-- `pkg.LIBDIR` from its own paths (default `<pkg>/lib` plus any
-  `prebuilt.<pkg>.LIBDIR`)
+- `pkg.LIBDIR` from its explicit `prebuilt.<pkg>.LIBDIR`
 - `pkg.LINKFLAGS` from `prebuilt.<pkg>.LINKFLAGS`
 - `pkg.DEPENDS` from `prebuilt.<pkg>.DEPENDS`
 - publishes `pkg.LINKDEPENDS` from `prebuilt.<pkg>.LINKDEPENDS`, including empty lists
@@ -210,6 +228,54 @@ is published as the selected bundle provider's interface, including empty lists.
 This also runs for bundle
 dependencies without their own Pt-specific Configure rule. Own usage is not
 overwritten for selected builtin or successfully configured packages.
-`Prebuilt-Includes` and `Prebuilt-LibDir` read only the named packages;
+`Prebuilt-IncludeDir` and `Prebuilt-LibDir` read only the named packages;
 `Prebuilt-Depends` remains the separate bundle walk used by deployment.
 All primitives read the bundle bound by `Prebuilt-Import`.
+
+No path is inferred from a package name. Empty path lists remain empty.
+All path fields use `/`, are relative to the bundle root, and cannot escape it.
+Runtime roles are explicit, not encoded in a particular path segment.
+Multiple source directories are supported; consumers preserve file paths below
+the selected source directory, not the bundle's parent directory hierarchy.
+
+## Conan integration {#conan}
+
+Recipes publish ordinary package metadata without selecting export policy.
+The installable `conan/extensions` directory provides the optional
+`jam-prebuilt` deployer, the `JamPrebuiltInfo` generator and the `CpsSpecs` generator.
+The deployer copies full native package trees, converts safe internal symlinks
+to relative links and publishes deployed package folders to Conan. Its directory
+mapping affects physical paths only.
+
+The generators use actual deployed folders and `cpp_info`, not private deployer
+state. `user.prebuilt:root` and `user.cps:root` select their export roots
+independently; combined exports point both at the same bundle. They neither
+copy packages nor accept undeployed cache paths outside that root. Complete
+alternative deployers may be used. Build tools and test requirements are not
+Jam/CPS library package entries.
+
+`JamPrebuiltInfo` owns `prebuilt.jam` and `meta/format`, `meta/id`, `meta/version`;
+identity and release version come from `user.prebuilt:id` and
+`user.prebuilt:version`. `CpsSpecs` writes CPS under each actual package's
+`cps` directory, with prefix-relative paths and preserved components. Initial
+and dependency CPS discovery locations are consumer configuration when the
+selected layout is not covered by the consumer's normal search rules.
+
+Each generator owns its format-specific validation and document construction.
+The private `conan/extensions/generators/packages.py` module shares only package
+collection, validation and artifact lookup. CPS does not depend on Jam metadata
+or Jam-specific configuration.
+
+The Pt release selects both custom generators and standard `CMakeDeps` and
+`MSBuildDeps`. The dependency release selects only `JamPrebuiltInfo`. Standard
+generators share the bundle's output root and do not depend on custom
+generators. The Windows profile supplies CMake through `!&: cmake/[>=3.31]`,
+excluding the current consumer. Build and SDK export use the same profile;
+private dependency build tools are not forwarded to the SDK consumer's
+MSBuildDeps property sheets. Automatic environment script generation is disabled
+for bundle exports.
+
+Unsupported usage requirements and ambiguous/missing artifacts are errors.
+Destination collisions are errors; existing exports are not incrementally
+merged. These contracts retain format version `1` and CPS version `0.13.0`
+without compatibility fallbacks.

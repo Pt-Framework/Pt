@@ -5,9 +5,8 @@ JAMBASE_PREBUILT_JAM_INCLUDED = true ;
 #
 # Maps a prebuilt bundle onto the common package variables. Loaded on
 # demand by Jamconfigure and the root Jamfile. Fetch, identity, Prebuilt-Has,
-# Prebuilt-Bin and Prebuilt-Lib live here. Prebuilt-Import root binds the
-# bundle.
-# Prebuilt-Enable pkg fills still-empty pkg.* flag variables.
+# Prebuilt-BinDir and Prebuilt-LibDir live here. Prebuilt-Import root binds the
+# bundle. Prebuilt-Enable pkg fills still-empty pkg.* flag variables.
 
 Load fetch.jam ;
 Load package.jam ;
@@ -16,6 +15,7 @@ Load package.jam ;
 #
 # Returns the platfrom tuple with the -<abi> suffix:
 # <os>-<arch>-<toolset>[-<abi>].
+#
 rule Prebuilt-Id ( abi ? )
 {
     local os = $(TARGET_OS:L) ;
@@ -53,6 +53,7 @@ rule Prebuilt-Id ( abi ? )
 #
 # Returns root when a bundle is present and, if <version> is given,
 # meta/version equals it.
+#
 rule Prebuilt-Exists ( root : version ? )
 {
     local result ;
@@ -181,7 +182,7 @@ rule Prebuilt-Enable ( pkg )
             {
                 if ! [ Package-Includes $(package) ]
                 {
-                    Package-SetIncludes $(package) : [ Prebuilt-Includes $(package) ] ;
+                    Package-SetIncludes $(package) : [ Prebuilt-IncludeDir $(package) ] ;
                 }
 
                 if ! [ Package-Defines $(package) ]
@@ -204,8 +205,7 @@ rule Prebuilt-Enable ( pkg )
                     Package-SetLinkFlags $(package) : [ Prebuilt-LinkFlags $(package) ] ;
                 }
 
-                local name = $(package).DEPENDS ;
-                if ! $($(name))
+                if ! [ Package-Depends $(package) ]
                 {
                     Package-SetDepends $(package) : $(prebuilt.$(package).DEPENDS) ;
                 }
@@ -254,28 +254,84 @@ rule Prebuilt-Depends ( packages + )
     return $(result) ;
 }
 
-# Prebuilt-Includes <packages>
+# Resolves a canonical bundle-relative path to a native path.
 #
-# Own include dirs of the named packages. Always
-# $(root)/$(pkg)/include, plus prebuilt.$(pkg).INCLUDES when set
-# (prefix-relative, may contain /).
+rule Prebuilt-Path ( path )
+{
+    local parts = [ SPLIT_BY_CHARACTERS $(path) : "/" ] ;
+
+    if [ MATCH "^/|:" : $(path) ] || ".." in $(parts) ||
+       [ REPLACE $(path) : "\\" : "/" ] != $(path)
+    {
+        Exit "Error: invalid bundle-relative prebuilt path:" $(path) ;
+    }
+
+    local result = $(prebuilt.ROOT) ;
+    for local part in $(parts)
+    {
+        if $(part) != "."
+        {
+            result = [ FDirName $(result) $(part) ] ;
+        }
+    }
+
+    return $(result) ;
+}
+
+# Prebuilt-Paths <packages> : <field>
 #
-rule Prebuilt-Includes ( packages + )
+# Explicit own directories of the named packages, without implicit defaults.
+#
+rule Prebuilt-Paths ( packages + : field )
 {
     local result ;
 
     for local pkg in $(packages)
     {
-        result += [ FDirName $(prebuilt.ROOT) $(pkg) include ] ;
-
-        for local inc in $(prebuilt.$(pkg).INCLUDES)
+        if ! $(pkg) in $(prebuilt.PACKAGES)
         {
-            local parts = [ SPLIT_BY_CHARACTERS $(inc) : "/" ] ;
-            result += [ FDirName $(prebuilt.ROOT) $(parts) ] ;
+            Exit "Error: unknown prebuilt package:" $(pkg) ;
+        }
+
+        for local path in $(prebuilt.$(pkg).$(field))
+        {
+            local directory = [ Prebuilt-Path $(path) ] ;
+            if ! $(directory) in $(result)
+            {
+                result += $(directory) ;
+            }
         }
     }
 
     return $(result) ;
+}
+
+# Prebuilt-IncludeDir <packages>
+#
+# Own include directories of the named packages only.
+#
+rule Prebuilt-IncludeDir ( packages + )
+{
+    return [ Prebuilt-Paths $(packages) : INCLUDES ] ;
+}
+
+# Prebuilt-LibDir <packages>
+#
+# Explicit own library paths of the named packages.
+#
+rule Prebuilt-LibDir ( packages + )
+{
+    return [ Prebuilt-Paths $(packages) : LIBDIR ] ;
+}
+
+# Prebuilt-BinDir <packages>
+#
+# Explicit binary directories of the named packages. Does not resolve package
+# dependencies.
+#
+rule Prebuilt-BinDir ( packages + )
+{
+    return [ Prebuilt-Paths $(packages) : BINDIR ] ;
 }
 
 # Prebuilt-Defines <packages>
@@ -317,34 +373,6 @@ rule Prebuilt-LinkLibs ( packages + )
         for local fw in $(prebuilt.$(pkg).FRAMEWORKS)
         {
             result += -framework $(fw) ;
-        }
-    }
-
-    return $(result) ;
-}
-
-# Prebuilt-LibDir <packages>
-#
-# Own library paths of the named packages. Always
-# $(pkg)/lib, plus prebuilt.$(pkg).LIBDIR when set (prefix-relative).
-#
-rule Prebuilt-LibDir ( packages + )
-{
-    local result ;
-
-    for local pkg in $(packages)
-    {
-        local paths = $(pkg)/lib $(prebuilt.$(pkg).LIBDIR) ;
-
-        for local path in $(paths)
-        {
-            local parts = [ SPLIT_BY_CHARACTERS $(path) : "/" ] ;
-            local dir = [ FDirName $(prebuilt.ROOT) $(parts) ] ;
-
-            if ! $(dir) in $(result)
-            {
-                result += $(dir) ;
-            }
         }
     }
 
@@ -393,40 +421,6 @@ rule Prebuilt-Has ( pkg )
     return $(result) ;
 }
 
-# Prebuilt-Bin <packages>
-#
-# Native bin directory of each named package. Does not resolve package
-# dependencies.
-#
-rule Prebuilt-Bin ( packages + )
-{
-    local result ;
-
-    for local pkg in $(packages)
-    {
-        result += [ FDirName $(prebuilt.ROOT) $(pkg) bin ] ;
-    }
-
-    return $(result) ;
-}
-
-# Prebuilt-Lib <packages>
-#
-# Native lib directory of each named package. Does not resolve package
-# dependencies. Prebuilt-LibDir returns the link search paths instead.
-#
-rule Prebuilt-Lib ( packages + )
-{
-    local result ;
-
-    for local pkg in $(packages)
-    {
-        result += [ FDirName $(prebuilt.ROOT) $(pkg) lib ] ;
-    }
-
-    return $(result) ;
-}
-
 # Prebuilt-Files <directory>
 #
 # Recursively returns all files below directory as native paths relative to
@@ -454,71 +448,70 @@ rule Prebuilt-Files ( directory )
     return $(result) ;
 }
 
-# Prebuilt-Files-Bin <pkg>
+# Prebuilt-Files-Bin <pkg> : <directory>
 #
-# Every file below Prebuilt-Bin $(pkg) as native paths relative to it. Does not
-# resolve package dependencies. Prebuilt-Runtime-Bin lists only the runtime
-# libraries.
+# All files relative to one declared binary directory.
 #
-rule Prebuilt-Files-Bin ( pkg )
+rule Prebuilt-Files-Bin ( pkg : directory )
 {
-    return [ Prebuilt-Files [ Prebuilt-Bin $(pkg) ] ] ;
+    return [ Prebuilt-Files $(directory) ] ;
 }
 
-# Prebuilt-Files-Lib <pkg>
+# Prebuilt-Files-Lib <pkg> : <directory>
 #
-# Every file below Prebuilt-Lib $(pkg) as native paths relative to it. Does not
-# resolve package dependencies. Prebuilt-Runtime-Lib lists only the runtime
-# libraries.
+# All files relative to one declared library directory.
 #
-rule Prebuilt-Files-Lib ( pkg )
+rule Prebuilt-Files-Lib ( pkg : directory )
 {
-    return [ Prebuilt-Files [ Prebuilt-Lib $(pkg) ] ] ;
+    return [ Prebuilt-Files $(directory) ] ;
 }
 
-# Prebuilt-Runtime-Role <packages> : <role>
+# Prebuilt-Runtime-Role <pkg> : <directory> : <field>
 #
-# Entries of prebuilt.<pkg>.RUNTIME whose directory below the package is
-# role (bin or lib), as native paths relative to that directory.
+# Runtime entries below one declared source directory, relative to it.
 #
-rule Prebuilt-Runtime-Role ( packages + : role )
+rule Prebuilt-Runtime-Role ( pkg : directory : field )
 {
     local result ;
+    local base = [ REPLACE $(directory) : "\\" : "/" ] ;
+    local directoryParts = [ SPLIT_BY_CHARACTERS $(base) : "/" ] ;
 
-    for local pkg in $(packages)
+    for local entry in $(prebuilt.$(pkg).$(field))
     {
-        for local entry in $(prebuilt.$(pkg).RUNTIME)
-        {
-            local parts = [ SPLIT_BY_CHARACTERS $(entry) : "/" ] ;
+        local full = [ REPLACE [ Prebuilt-Path $(entry) ] : "\\" : "/" ] ;
+        local parts = [ SPLIT_BY_CHARACTERS $(full) : "/" ] ;
+        local prefix = $(directoryParts) ;
 
-            if $(parts[2]) = $(role)
-            {
-                result += [ FDirName $(parts[3-]) ] ;
-            }
+        while $(prefix) && $(parts) && $(prefix[1]) = $(parts[1])
+        {
+            prefix = $(prefix[2-]) ;
+            parts = $(parts[2-]) ;
+        }
+        if ! $(prefix) && $(parts)
+        {
+            result += [ FDirName $(parts) ] ;
         }
     }
 
     return $(result) ;
 }
 
-# Prebuilt-Runtime-Bin <packages>
+# Prebuilt-Runtime-Bin <pkg> : <directory>
 #
-# Runtime libraries every application needs from the bin directory of each
-# named package, nothing else. Does not resolve package dependencies.
+# Required runtime libraries relative to one declared binary directory.
 #
-rule Prebuilt-Runtime-Bin ( packages + )
+rule Prebuilt-Runtime-Bin ( pkg : directory )
 {
-    return [ Prebuilt-Runtime-Role $(packages) : bin ] ;
+    return [ Prebuilt-Runtime-Role $(pkg) : $(directory) : RUNTIME_BIN ] ;
 }
 
-# Prebuilt-Runtime-Lib <packages>
+# Prebuilt-Runtime-Lib <pkg> : <directory>
 #
-# Runtime libraries every application needs from the lib directory of each
-# named package, nothing else. Does not resolve package dependencies.
+# Required runtime libraries relative to one declared library directory.
 #
-rule Prebuilt-Runtime-Lib ( packages + )
+rule Prebuilt-Runtime-Lib ( pkg : directory )
 {
-    return [ Prebuilt-Runtime-Role $(packages) : lib ] ;
+    return [ Prebuilt-Runtime-Role $(pkg) : $(directory) : RUNTIME_LIB ] ;
 }
 
 } # JAMBASE_PREBUILT_JAM_INCLUDED

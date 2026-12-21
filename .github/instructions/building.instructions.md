@@ -70,9 +70,9 @@ prebuilt root instead of system or vendrized inline sources.
 Windows always has an ABI tag. Other OS omit it until an ABI split exists.
 
 - Default cache: `prebuilt/<id>/`
-- Release version: `PREBUILT_RELEASE` (default `2026.11.0`), form
+- Release version: `PREBUILT_RELEASE` (default `2026.12.0`), form
   `YYYY.MM.N` (`MM` always two digits, `N` starts at `0` each month).
-  Release tag: `PREBUILT_NAME` = `prebuilt-$(PREBUILT_RELEASE)`.
+  Release tag: `PREBUILT_NAME` = `prebuilt-deps-$(PREBUILT_RELEASE)`.
 - Fetch URL: `https://github.com/Pt-Framework/Pt/releases/download/$(PREBUILT_NAME)/$(id).tar.gz`
   The checksum is the same URL with `.sha256` appended. It is one line.
   After a download it is stored at `prebuilt/<id>/meta/sha256`.
@@ -87,14 +87,19 @@ builtin. `--with-openssl` / `--with-mbedtls` select prebuilt or system.
 With no SSL flag, configure probes system/prebuilt openssl, then
 mbedtls.
 
-Prebuilt dependencies preserve native per-package `bin/` and `lib/` trees. They do
-not select how files are installed. The manifest lists the runtime libraries
-of each package as one list (`RUNTIME`). A consuming Jamfile passes
-`Prebuilt-Packages` or `Prebuilt-Depends` to `Prebuilt-Runtime-Bin` and
-`Prebuilt-Runtime-Lib`, then explicitly copies the returned files into its
-build output and installs them with its own `File`, `MakeLocate`, and
-`InstallFile` rules. `Prebuilt-Files-Bin` and `Prebuilt-Files-Lib` return all
-files, for example to locate plugins.
+Prebuilt manifests declare every include, library and binary directory relative
+to the bundle root (`INCLUDES`, `LIBDIR`, `BINDIR`), without implicit package
+directory conventions. `RUNTIME_BIN` and `RUNTIME_LIB` list required runtime
+files by role. Consumers select packages with `Prebuilt-Packages` or
+`Prebuilt-Depends`, iterate `Prebuilt-BinDir` and `Prebuilt-LibDir`, then call
+`Prebuilt-Runtime-Bin pkg : directory` or `Prebuilt-Runtime-Lib pkg : directory`.
+The result is relative to that one source directory. Consumers choose build
+and install destinations and preserve the relative subdirectories.
+`Prebuilt-Files-Bin pkg : directory` and `Prebuilt-Files-Lib pkg : directory`
+return all files for optional module/plugin selection. Independent Conan
+generators `JamPrebuiltInfo` and `CpsSpecs` read deployed metadata; the optional
+`jam-prebuilt` deployer controls only file layout. Their export roots are
+configured independently with `user.prebuilt:root` and `user.cps:root`.
 
 ## Pt-Forms UI Selection
 

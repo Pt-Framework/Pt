@@ -52,7 +52,7 @@ Prebuilt-Import $(PT_PREBUILT_ROOT) ;
 
 rule Pt-CopyFile ( dir : file )
 {
-    local name = $(file:BS:G=prebuilt) ;
+    local name = $(file:BS:G=prebuilt!$(dir)!$(file)) ;
 
     File $(name) : $(file) ;
     MakeLocate $(name) : [ FDirName $(dir) $(file:D) ] ;
@@ -61,58 +61,30 @@ rule Pt-CopyFile ( dir : file )
 
 local packages = [ Prebuilt-Packages ] ;
 
-if $(DEPLOY_FILTERED) {
-
 for local pkg in $(packages)
 {
-    local bin_files = [ Prebuilt-Files-Bin $(pkg) ] ;
-    local lib_files = [ Prebuilt-Files-Lib $(pkg) ] ;
-
-    SubDir PT_TOP [ Prebuilt-Bin $(pkg) ] ;
-
-    for local file in $(bin_files)
+    for local directory in [ Prebuilt-BinDir $(pkg) ]
     {
-        if [ MATCH "(.*\\.dll|.*\\.so.*|.*\\.dylib.*)" : $(file) ]
+        SubDir PT_TOP $(directory) ;
+
+        for local file in [ Prebuilt-Runtime-Bin $(pkg) : $(directory) ]
         {
             Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
             InstallFile $(PT_INSTALL_BINDIR) : $(file) ;
         }
     }
 
-    SubDir PT_TOP [ Prebuilt-Lib $(pkg) ] ;
-
-    for local file in $(lib_files)
+    for local directory in [ Prebuilt-LibDir $(pkg) ]
     {
-        if [ MATCH "(.*\\.dll|.*\\.so.*|.*\\.dylib.*)" : $(file) ]
+        SubDir PT_TOP $(directory) ;
+
+        for local file in [ Prebuilt-Runtime-Lib $(pkg) : $(directory) ]
         {
             Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
             InstallFile $(PT_INSTALL_LIBDIR) : $(file) ;
         }
     }
 }
-
-} else {
-
-for local pkg in $(packages)
-{
-    SubDir PT_TOP [ Prebuilt-Bin $(pkg) ] ;
-
-    for local file in [ Prebuilt-Runtime-Bin $(pkg) ]
-    {
-        Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
-        InstallFile $(PT_INSTALL_BINDIR) : $(file) ;
-    }
-
-    SubDir PT_TOP [ Prebuilt-Lib $(pkg) ] ;
-
-    for local file in [ Prebuilt-Runtime-Lib $(pkg) ]
-    {
-        Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
-        InstallFile $(PT_INSTALL_LIBDIR) : $(file) ;
-    }
-}
-
-} # DEPLOY_FILTERED
 
 } # PT_PREBUILT_ROOT
 

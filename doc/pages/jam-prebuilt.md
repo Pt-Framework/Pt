@@ -35,7 +35,7 @@ name pins the folder under @c prebuilt:
 
 A download happens only when the folder has no @c meta/sha256 or when its
 @c meta/version differs from @c PREBUILT_RELEASE (the version without the
-@c prebuilt- prefix). Otherwise configure does not contact the network, so
+@c prebuilt-deps- prefix). Otherwise configure does not contact the network, so
 it also works offline with a present folder. A folder without @c meta/version,
 such as a hand-made bundle, does not match and is downloaded; write
 @c meta/version with the release to keep it.
@@ -79,10 +79,10 @@ setting and that Windows suffix are separate: on Linux and macOS the same
 folder is used for both debug and release builds.
 
 The default location is @c prebuilt/<name> in the project root. The download
-uses the release tag @c PREBUILT_NAME, which is @c prebuilt- followed by
-@c PREBUILT_RELEASE (default @c 2026.11.0, so the tag is
-@c prebuilt-2026.11.0).
-Published tags have the form @c prebuilt-YYYY.MM.N: the month is always two
+uses the release tag @c PREBUILT_NAME, which is @c prebuilt-deps- followed by
+@c PREBUILT_RELEASE (default @c 2026.12.0, so the tag is
+@c prebuilt-deps-2026.12.0).
+Published dependency tags have the form @c prebuilt-deps-YYYY.MM.N: the month is always two
 digits, and @c N starts at @c 0 for the first bundle of that month. The
 archive URL ends with the tag and the platform name:
 
@@ -97,7 +97,7 @@ of the archive. After a download Jam stores the same line at
 compares the two lines.
 The archive also contains @c meta/format, @c meta/version and @c meta/id,
 each one line. @c format is @c 1. @c version is the release tag without
-the @c prebuilt- prefix. @c id is the platform folder name.
+the @c prebuilt-deps- prefix. @c id is the platform folder name.
 
 Settings made explicitly always win. If any of the dotted package flags
 (@c pkg.INCLUDES, @c pkg.DEFINES, @c pkg.LINKLIBS, @c pkg.LIBDIR,
@@ -146,9 +146,10 @@ configure probes openssl, then mbedtls, then @c nossl.
 
 @section jam-prebuilt-page-Layout Bundle Directory Layout
 
-One platform is one directory and one tar.gz archive. Each library lives in its own
-subdirectory, named after @c prebuilt.PACKAGES (@c zlib, @c png, @c jpeg,
-@c freetype, @c openssl).
+One platform and configuration is one directory and one tar.gz archive.
+The manifest declares every package path explicitly. Package names do not
+determine physical directories. The optional Conan @c jam-prebuilt deployer keeps complete
+native package trees in one directory per package, for example:
 
 @verbatim
 prebuilt/<name>/
@@ -161,11 +162,11 @@ prebuilt/<name>/
     include/zlib.h
     lib/zlib.lib          (or libz.a / libz.dylib)
     bin/zlib.dll          (omitted for static)
-  png/
+  libpng/
     include/png.h
     lib/png16.lib
     bin/libpng16.dll
-  jpeg/
+  libjpeg/
     include/...
     lib/...
     bin/...
@@ -180,18 +181,15 @@ prebuilt/<name>/
     bin/...
 @endverbatim
 
-Default locations, relative to @c prebuilt.ROOT:
+This is one possible layout, not a format requirement. @c INCLUDES, @c LIBDIR
+and @c BINDIR contain all include, library and binary directories relative to
+@c prebuilt.ROOT. No directory is added implicitly. An empty list means no
+directory for that role. Several directories per role are supported.
 
-- Headers: @c $(pkg)/include
-- Libraries: @c $(pkg)/lib
-- Binaries: @c $(pkg)/bin
-
-@c prebuilt.<pkg>.INCLUDES is set only when that layout is not enough
-(FreeType's @c include/freetype2). Those paths are added to the default
-@c $(pkg)/include. The native @c lib/ and @c bin/ directories are kept
-complete. There are no version directories and no @c debug/ folder inside
-an @c md tree. Library names stay the same for a given platform folder
-(@c zlib.lib in both @c md and @c mdd).
+For example, @c zlib may use @c host/zlib/1.3.1/Release/x86_64/include, or
+@c third-party/z/headers. @c Pt may be the directory of the logical Conan
+package @c pt. All paths use @c / in the manifest, regardless of host OS;
+the importer converts them to native paths.
 
 The directory can be moved as a whole because it contains no absolute paths.
 The project calls @c Prebuilt-Import root once; that rule includes
@@ -201,13 +199,13 @@ The project calls @c Prebuilt-Import root once; that rule includes
 
 Each bundle contains one Jam data file at @c prebuilt.jam in the bundle
 root. It assigns variables only: no rules, no include guard, and no toolset
-flags. The rules that use those variables live in @c jam/prebuilt.jam.
+flags. The rules that use those variables live in @c jam/lib/prebuilt.jam.
 Unknown fields are ignored by Jam.
 
 Bundle-wide variables:
 
 - @c prebuilt.VERSION is the file format version. The project requires @c 1.
-- @c prebuilt.ID is the same string as the directory and archive name.
+- @c prebuilt.ID is the platform/bundle identity, also used for archive names.
 - @c prebuilt.PACKAGES lists the package names that have dotted keys.
 
 Per-package variables use the form @c prebuilt.<pkg>.<FIELD>. Omit empty
@@ -225,16 +223,16 @@ never raw flags (@c -l, @c -I, @c -D, @c -framework, @c /LIBPATH):
   (@c crypt32, @c ws2_32). Jam applies @c FLinkLibs.
 - @c prebuilt.<pkg>.FRAMEWORKS: macOS framework names.
 - @c prebuilt.<pkg>.DEFINES: preprocessor tokens, not @c -D.
-- @c prebuilt.<pkg>.INCLUDES: include paths relative to
-  @c prebuilt.ROOT, only if not @c $(pkg)/include.
-- @c prebuilt.<pkg>.LIBDIR: library paths relative to
-  @c prebuilt.ROOT, only if not @c $(pkg)/lib.
+- @c prebuilt.<pkg>.INCLUDES: all include paths relative to @c prebuilt.ROOT.
+- @c prebuilt.<pkg>.LIBDIR: all library search/source paths relative to @c prebuilt.ROOT.
+- @c prebuilt.<pkg>.BINDIR: all binary source paths relative to @c prebuilt.ROOT.
 - @c prebuilt.<pkg>.LINKFLAGS: extra linker flags.
-- @c prebuilt.<pkg>.RUNTIME: runtime libraries every application needs, as
-  one list of paths relative to @c prebuilt.ROOT written with @c /, for example
-  @c zlib/bin/zlib1.dll or @c zlib/lib/libz.so.1. The second path element
-  (@c bin or @c lib) is the directory role. Omit it for static packages.
-  Programs, plugins and modules do not belong here.
+- @c prebuilt.<pkg>.RUNTIME_BIN: required runtime files assigned to the binary
+  role, as bundle-relative paths, for example @c zlib/runtime/zlib1.dll.
+- @c prebuilt.<pkg>.RUNTIME_LIB: required runtime files assigned to the library
+  role, for example @c zlib/libraries/libz.so.1. Roles do not depend on directory
+  names or depth. Static packages need neither runtime list. Programs, plugins
+  and optional modules do not belong in these lists.
 - @c prebuilt.<pkg>.VERSION: version string for documentation.
 
 Optional fields (ignored by Jam, available for other tools):
@@ -257,7 +255,7 @@ in that package's @c LIBS list.
 dependencies. It maps @c DEPENDS onto the common package interface without
 flattening the graph, and publishes @c LINKDEPENDS as @c pkg.LINKDEPENDS.
 Already selected providers and explicit usage hints are
-preserved. If png is in the bundle, zlib is in the bundle too. There are no
+preserved. If libpng is in the bundle, zlib is in the bundle too. There are no
 version ranges or searches for a package outside the bundle.
 
 The file does not set @c pkg.INCLUDES. @c Prebuilt-Enable fills the common
@@ -269,34 +267,54 @@ Example:
 # prebuilt.jam
 prebuilt.VERSION  = 1 ;
 prebuilt.ID       = windows-x64-msvc-md ;
-prebuilt.PACKAGES = zlib png jpeg freetype openssl ;
+prebuilt.PACKAGES = zlib libpng libjpeg freetype openssl ;
 
 prebuilt.zlib.LIBS     = zlib ;
 prebuilt.zlib.LINKDEPENDS = ;
+prebuilt.zlib.INCLUDES = zlib/include ;
+prebuilt.zlib.LIBDIR = zlib/lib ;
+prebuilt.zlib.BINDIR = zlib/bin ;
+prebuilt.zlib.RUNTIME_BIN = zlib/bin/zlib1.dll ;
 prebuilt.zlib.VERSION  = 1.3.1 ;
 
-prebuilt.png.LIBS      = png16 ;
-prebuilt.png.DEPENDS   = zlib ;
-prebuilt.png.LINKDEPENDS = ;
-prebuilt.png.VERSION   = 1.6.43 ;
+prebuilt.libpng.LIBS      = png16 ;
+prebuilt.libpng.DEPENDS   = zlib ;
+prebuilt.libpng.LINKDEPENDS = ;
+prebuilt.libpng.INCLUDES = libpng/include ;
+prebuilt.libpng.LIBDIR = libpng/lib ;
+prebuilt.libpng.BINDIR = libpng/bin ;
+prebuilt.libpng.RUNTIME_BIN = libpng/bin/libpng16.dll ;
+prebuilt.libpng.VERSION   = 1.6.43 ;
 
-prebuilt.jpeg.LIBS     = jpeg ;
-prebuilt.jpeg.LINKDEPENDS = ;
-prebuilt.jpeg.VERSION  = 3.0.3 ;
+prebuilt.libjpeg.LIBS     = jpeg ;
+prebuilt.libjpeg.LINKDEPENDS = ;
+prebuilt.libjpeg.INCLUDES = libjpeg/include ;
+prebuilt.libjpeg.LIBDIR = libjpeg/lib ;
+prebuilt.libjpeg.BINDIR = libjpeg/bin ;
+prebuilt.libjpeg.RUNTIME_BIN = libjpeg/bin/jpeg.dll ;
+prebuilt.libjpeg.VERSION  = 3.0.3 ;
 
 prebuilt.freetype.LIBS    = freetype ;
-prebuilt.freetype.DEPENDS = png zlib ;
+prebuilt.freetype.DEPENDS = libpng zlib ;
 prebuilt.freetype.LINKDEPENDS = ;
+prebuilt.freetype.INCLUDES = freetype/include/freetype2 ;
+prebuilt.freetype.LIBDIR = freetype/lib ;
+prebuilt.freetype.BINDIR = freetype/bin ;
+prebuilt.freetype.RUNTIME_BIN = freetype/bin/freetype.dll ;
 prebuilt.freetype.VERSION = 2.13.2 ;
 
 prebuilt.openssl.LIBS     = ssl crypto ;
 prebuilt.openssl.LINKDEPENDS = ;
+prebuilt.openssl.INCLUDES = openssl/include ;
+prebuilt.openssl.LIBDIR = openssl/lib ;
+prebuilt.openssl.BINDIR = openssl/bin ;
+prebuilt.openssl.RUNTIME_BIN = openssl/bin/libssl.dll openssl/bin/libcrypto.dll ;
 prebuilt.openssl.SYSLIBS  = crypt32 ws2_32 advapi32 user32 ;
 prebuilt.openssl.VERSION  = 3.3.1 ;
 @endcode
 
 This example assumes shared libraries with private package dependencies.
-For static PNG, use @c prebuilt.png.LINKDEPENDS = zlib ; instead.
+For static PNG, use @c prebuilt.libpng.LINKDEPENDS = zlib ; instead.
 An empty link interface never falls back to @c DEPENDS. Regenerate bundles
 and build configurations when adopting this interface.
 
@@ -380,7 +398,7 @@ Consumer Jamfiles do not mention @c prebuilt.ROOT. They resolve one exported
 package list for includes, defines and linking, then read the accessors:
 
 @code
-local deps = [ Package-LinkDependencies png jpeg freetype ] ;
+local deps = [ Package-LinkDependencies libpng libjpeg freetype ] ;
 
 if [ Package-Includes $(deps) ]
 {
@@ -417,8 +435,8 @@ another exported path. Its exported direct dependencies must also be in
 accept package lists and read only their own properties without another graph
 walk. They preserve raw argument order and do not deduplicate linker tokens.
 
-For example @c Package-Includes png returns only PNG's include paths.
-Passing @c [ Package-LinkDependencies png ] includes zlib's paths only when
+For example @c Package-Includes libpng returns only PNG's include paths.
+Passing @c [ Package-LinkDependencies libpng ] includes zlib's paths only when
 an exported dependency requires zlib. Provider builds and deployment use the
 complete graph from @c Package-Dependencies, including private dependencies.
 Each package has one selected provider.
@@ -436,7 +454,7 @@ mixing builtin archives and external libraries or using positional linker flags.
 
 @section jam-prebuilt-page-API Jam Rules
 
-The rules live in @c jam/prebuilt.jam, loaded once per project. The bundle
+The rules live in @c jam/lib/prebuilt.jam, loaded once per project. The bundle
 file is @c prebuilt.jam. Toolset helpers stay in the project:
 @c FLinkLibs, @c FIncludes, @c FDefines, @c FLibPath.
 
@@ -483,10 +501,9 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
   Walks @c prebuilt.<pkg>.DEPENDS without duplicates. Named packages first,
   dependencies last.
 
-- @c Prebuilt-Includes ( packages + ) \n
-  Own include directories of the named packages only.
-  Always @c $(prebuilt.ROOT)/$(pkg)/include, plus
-  @c prebuilt.<pkg>.INCLUDES when set.
+- @c Prebuilt-IncludeDir ( packages + ) \n
+  Only the explicit @c prebuilt.<pkg>.INCLUDES of the named packages,
+  resolved relative to the bundle root.
 
 - @c Prebuilt-Defines ( packages + ) \n
   @c [ FDefines $(prebuilt.<pkg>.DEFINES) ] for the named packages only.
@@ -497,8 +514,9 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
   appended as @c -framework name.
 
 - @c Prebuilt-LibDir ( packages + ) \n
-  Always @c $(prebuilt.ROOT)/$(pkg)/lib, plus @c prebuilt.<pkg>.LIBDIR
-  when set, for the named packages only.
+  Only the explicit @c prebuilt.<pkg>.LIBDIR of the named packages,
+  resolved relative to the bundle root. Used for library search paths
+  and library-role deployment. Does not walk dependencies.
 
 - @c Prebuilt-LinkFlags ( packages + ) \n
   Extra flags from @c prebuilt.<pkg>.LINKFLAGS of the named packages
@@ -508,79 +526,88 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
 - @c Prebuilt-Packages \n
   All package names exported by the bundle (@c prebuilt.PACKAGES).
 
-- @c Prebuilt-Bin ( packages + ) / @c Prebuilt-Lib ( packages + ) \n
-  The native @c bin/ or @c lib/ directory of each named package. These rules
-  do not walk dependencies. @c Prebuilt-LibDir returns the link search paths
-  instead.
+- @c Prebuilt-BinDir ( packages + ) \n
+  All declared binary directories of the named packages.
+  Does not walk dependencies.
 
-- @c Prebuilt-Files-Bin ( pkg ) / @c Prebuilt-Files-Lib ( pkg ) \n
-  All files below the native @c bin/ or @c lib/ directory of one package,
-  as native paths relative to it. These rules do not walk dependencies.
+- @c Prebuilt-Files-Bin ( pkg : directory ) /
+  @c Prebuilt-Files-Lib ( pkg : directory ) \n
+  All files below one declared source directory, as native paths relative
+  to it. The directory must come from the corresponding directory accessor.
+  These rules do not walk dependencies.
 
 - @c Prebuilt-Files ( directory ) \n
   All files below @c directory, recursively.
 
-- @c Prebuilt-Runtime-Bin ( packages + ) / @c Prebuilt-Runtime-Lib ( packages + ) \n
-  The @c prebuilt.<pkg>.RUNTIME entries of the named packages that live in
-  @c bin/ or @c lib/, as native paths relative to that directory. These rules
-  do not walk dependencies.
+- @c Prebuilt-Runtime-Bin ( pkg : directory ) /
+  @c Prebuilt-Runtime-Lib ( pkg : directory ) \n
+  Required runtime entries of one package below the chosen declared source
+  directory, returned relative to it. These rules do not walk dependencies.
 
 @section jam-prebuilt-page-Deploy Deployment
 
-Prebuilt bundles keep complete native @c bin/ and @c lib/ directories. They do
-not say how to install. The manifest only lists, per package, the runtime
-libraries that every application needs (@c RUNTIME) as one list.
+Prebuilt bundles preserve complete package contents. They do not say how to
+install. The manifest lists required runtime libraries in @c RUNTIME_BIN and
+@c RUNTIME_LIB, independently of physical directory names.
 Programs, scripts, plugins and modules such as the OpenSSL @c ossl-modules/
 are not listed.
 
 The project decides what to copy into its build output, what to install, and
 with which rules. The consumer does not need to know where a bundle keeps its
-files. @c Prebuilt-Runtime-Bin and @c Prebuilt-Runtime-Lib split the list by
-directory role and accept several packages. The files are relative to that
-directory, so they keep their subdirectories but not the package path. A
-@c SubDir on it lets @c File and @c InstallFile find them:
+files. Iterate each package's declared directories and query its runtime entries
+for one directory at a time. Paths keep subdirectories below that source root,
+not the package name or a deeper deployer hierarchy.
+
+The root Jamfile keeps its existing @c Pt-CopyFile helper and calls
+@c InstallFile directly. For each declared source directory, the caller sets
+@c SubDir and passes that directory to the runtime query. The copy and install
+rules preserve the returned relative subdirectories.
+
+The following example shows the binary role; library-role deployment uses
+@c Prebuilt-LibDir, @c Prebuilt-Runtime-Lib and @c PT_INSTALL_LIBDIR instead.
+The project-local copy helper does not belong to the prebuilt module:
 
 @code
 Prebuilt-Import $(PT_PREBUILT_ROOT) ;
 
 for local pkg in [ Prebuilt-Packages ]
 {
-    SubDir PT_TOP [ Prebuilt-Bin $(pkg) ] ;
-
-    for local file in [ Prebuilt-Runtime-Bin $(pkg) ]
+    for local directory in [ Prebuilt-BinDir $(pkg) ]
     {
-        Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
-        InstallFile $(PT_INSTALL_BINDIR) : $(file) ;
-    }
+        SubDir PT_TOP $(directory) ;
 
-    SubDir PT_TOP [ Prebuilt-Lib $(pkg) ] ;
-
-    for local file in [ Prebuilt-Runtime-Lib $(pkg) ]
-    {
-        Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
-        InstallFile $(PT_INSTALL_LIBDIR) : $(file) ;
+        for local file in [ Prebuilt-Runtime-Bin $(pkg) : $(directory) ]
+        {
+            Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
+            InstallFile $(PT_INSTALL_BINDIR) : $(file) ;
+        }
     }
 }
 @endcode
 
-The copy lets a program run and be debugged from its build output. File names
-must be unique across the listed packages, because they end up in the same
-directory. For a smaller set, name the packages directly. To include packages
-that one of them depends on, use @c local packages = [ Prebuilt-Depends openssl ] ;.
+The copy lets a program run and be debugged from its build output. The existing
+copy helper identifies targets by basename, so runtime file names must be unique
+across the selected packages, even in different relative subdirectories.
+For a smaller set, name the packages directly. To include packages that one of
+them depends on, use @c local packages = [ Prebuilt-Depends openssl ] ;.
 
 Deployment follows the complete @c DEPENDS graph, not @c LINKDEPENDS.
 Shared PNG and FreeType may omit zlib from their exported link interfaces,
 while zlib remains reachable for deployment. Runtime accessors read only
-the named packages' own @c RUNTIME entries and do not expand either graph.
+the named package's own role-specific runtime entries and do not expand either graph.
 For mixed source/prebuilt providers, resolve the selected provider graph
 with @c Package-Dependencies before choosing runtime files from the prebuilt providers.
 
 An application that needs modules, such as OpenSSL providers, finds them with
-@c Prebuilt-Lib and @c Prebuilt-Files, and chooses the destination and search
+@c Prebuilt-LibDir and @c Prebuilt-Files, and chooses the destination and search
 path itself:
 
 @code
-local modules = [ Prebuilt-Files [ FDirName [ Prebuilt-Lib openssl ] ossl-modules ] ] ;
+for local directory in [ Prebuilt-LibDir openssl ]
+{
+    local modules = [ Prebuilt-Files [ FDirName $(directory) ossl-modules ] ] ;
+    # Select modules and their installation destination here.
+}
 @endcode
 
 @note Windows @c mdd is not redistributable. The debug CRT
@@ -596,30 +623,223 @@ and point @c --with-prebuilt at the platform folder under @c prebuilt. Conan
 is not required. @c prebuilt.jam is @c KEY = value assignments and is readable
 without running Jam.
 
-A generator, including one driven by Conan in CI, writes the same layout:
+A generator writes the metadata for an already populated bundle:
 
 - @c meta/format, @c meta/version and @c meta/id, one line each
-- One directory per package: @c $(pkg)/include, @c $(pkg)/lib, @c $(pkg)/bin
+- All paths explicitly, without assumptions about package directory names
 - @c prebuilt.jam: library names to @c prebuilt.<pkg>.LIBS, other
   packages in this bundle to @c prebuilt.<pkg>.DEPENDS, exported link
   dependencies to @c prebuilt.<pkg>.LINKDEPENDS, OS linker names to
   @c prebuilt.<pkg>.SYSLIBS, macOS frameworks to
-  @c prebuilt.<pkg>.FRAMEWORKS, extra include dirs to
-  @c prebuilt.<pkg>.INCLUDES
-- Complete @c lib/ and @c bin/ directories, without sorting or moving files
+  @c prebuilt.<pkg>.FRAMEWORKS, every include directory to
+  @c prebuilt.<pkg>.INCLUDES, and every library/binary directory to its field
+- Explicit @c RUNTIME_BIN and @c RUNTIME_LIB lists, excluding optional modules
 - Do not emit @c pkg.INCLUDES / @c pkg.LINKLIBS from the generator;
-  @c Prebuilt-Enable fills those from the layout
+  @c Prebuilt-Enable fills those from explicit manifest fields
 - Windows: two archives, @c windows-x64-msvc-md and @c windows-x64-msvc-mdd
 - macOS / Linux: one folder name without a runtime suffix until a second
   variant exists
-- Check: @c zlib/include/zlib.h, @c zlib/lib/zlib.lib or @c libz.a, @c bin/
-  when shared, @c meta/format, @c prebuilt.jam, no version directories,
-  no absolute machine paths
+- Check every declared path and required artifact, @c meta/format,
+  @c prebuilt.jam, and absence of absolute machine/cache paths
 
-The Conan deployer derives @c LINKDEPENDS from package types and the
+The Conan generator derives @c LINKDEPENDS from package types and the
 @c transitive_libs requirement trait. Explicit link-visibility declarations
 take precedence. Otherwise static and header-library providers forward
 their required link dependencies, while shared providers do not forward
-private dependencies. The generator does not infer linkage from @c RUNTIME
+private dependencies. The generator does not infer linkage from runtime files
 or from @c .lib filenames, which can name either static or import libraries.
 It emits a @c LINKDEPENDS assignment for every exported package, even when empty.
+
+@subsection jam-prebuilt-page-Conan Independent Conan Extensions
+
+The Pt and dependency recipes publish ordinary Conan metadata. They do not
+select the deployer or SDK generators. Install the extensions once in the Conan
+home used for exporting; the following examples use PowerShell 7 from the
+repository root:
+
+@code
+conan config install conan\extensions --target-folder=extensions
+@endcode
+
+The installed extensions do not need the Pt checkout for imports. They may also
+consume third-party library recipes without modifying them:
+
+- @c jam-prebuilt optionally copies complete host library/header-library package
+  trees into @c <deployment-root>/<conan-package-name>. The dictionary
+  @c user.jam_deployer:directories may override physical directory names, for
+  example @c {"pt":"Pt"}. The deployer reports the copied locations to Conan,
+  writes no metadata, excludes build/test requirements, and requires an empty
+  destination. Unsupported package types and collisions are errors.
+- @c JamPrebuiltInfo writes the root manifest and @c meta/format, @c meta/id,
+  @c meta/version. It requires @c user.prebuilt:root, @c user.prebuilt:id and
+  @c user.prebuilt:version.
+- @c CpsSpecs writes @c <actual-package-folder>/cps/<conan-package-name>.cps.
+  It requires only @c user.cps:root, not a Jam manifest, identity or release
+  version. Package names and component
+  requirements remain Conan names, even when the deployer renames a directory.
+
+The deployer script is @c conan/extensions/deployers/jam-prebuilt.py; the generator
+scripts are @c conan/extensions/generators/jam-prebuilt-info.py and
+@c conan/extensions/generators/cps-specs.py. Each generator owns its format-specific
+validation and output. Their private @c conan/extensions/generators/packages.py
+module contains only shared package collection, validation and artifact lookup.
+
+Both custom generators inspect the actual deployed package folders and
+@c cpp_info. They neither copy files nor depend on private deployer state.
+The @c user.prebuilt:root and @c user.cps:root settings select their roots
+independently; combined SDK exports point both at the same bundle.
+The root must be an existing absolute directory containing all exported host
+packages and their required artifacts. Undeployed cache paths outside that
+directory, absolute/recursive symlinks, escaping paths and missing binaries are errors.
+Use @c tools.graph:skip_binaries=False to retain the complete host closure.
+Output files are not silently overwritten or merged with earlier exports.
+
+Jam aggregates a package's components. CPS retains them and exposes a default
+aggregate component. Required fields that cannot be represented, including
+source/object inputs and unsupported compiler/linker usage, produce errors
+instead of incomplete metadata. Windows DLL/import-library names that differ
+may require @c dumpbin or @c objdump on the exporting server. Native binaries
+must already support relocation; the extensions do not patch load paths.
+Jam requires shared/executable linker flags to agree; format-specific checks
+are independent, so selecting Jam does not run CPS usage validation.
+
+@subsection jam-prebuilt-page-ConanConsumers Consumer-selected Deployment
+
+Pt must first exist as a Conan package. @c conan install conan installs its
+dependencies, not Pt itself. Build/export Pt with the normal build profile:
+
+@code
+conan create conan --version=2.0.0-pre8 `
+    -pr:a=conan\profiles\windows-msvc2022-x64 `
+    -s:a=build_type=Release -s:a=compiler.runtime_type=Release --build=missing
+@endcode
+
+Then export a library-only SDK using the same profile. Its @c !& tool-requirement
+pattern supplies CMake to dependency recipes, but not to the current consumer.
+Those private dependency build tools are not forwarded to the SDK consumer's
+@c MSBuildDeps property sheets. If a consumer explicitly declares its own build
+tools, those tools must also be deployed or left out of the metadata-export
+consumer. A complete alternative deployer may include build tools as well,
+provided their property-sheet paths remain inside the bundle.
+
+@code
+$bundle = [IO.Path]::GetFullPath("deploy\sdk")
+$export = @(
+    "-pr:a=conan\profiles\windows-msvc2022-x64",
+    "-s:a=build_type=Release", "-s:a=compiler.runtime_type=Release",
+    "--deployer-folder=$bundle", "--output-folder=$bundle",
+    "--envs-generation=false", "-c:a=tools.graph:skip_binaries=False",
+    "-c=user.prebuilt:root=$bundle",
+    "-c=user.cps:root=$bundle",
+    "-c=user.prebuilt:id=windows-x64-msvc-md",
+    "-c=user.prebuilt:version=2.0.0-pre8"
+)
+conan install --requires=pt/2.0.0-pre8 @export --deployer=jam-prebuilt `
+    -c 'user.jam_deployer:directories={"pt":"Pt"}' `
+    -g JamPrebuiltInfo -g CpsSpecs -g CMakeDeps -g MSBuildDeps
+@endcode
+
+Use the bundle root for @c --output-folder, @c --deployer-folder,
+@c user.prebuilt:root and @c user.cps:root. Keeping standard generator files and
+packages below the same output root lets Conan emit relocatable package references. Disabling
+automatic environment scripts avoids archiving cache-specific build/run paths.
+Do not add @c MSBuildToolchain: selecting a compiler is the consumer's choice.
+
+An alternative complete deployer can be selected without changing Pt:
+
+@code
+$bundle = [IO.Path]::GetFullPath("deploy\full-sdk")
+$export = @(
+    "-pr:a=conan\profiles\windows-msvc2022-x64",
+    "-s:a=build_type=Release", "-s:a=compiler.runtime_type=Release",
+    "--deployer-folder=$bundle", "--output-folder=$bundle",
+    "--envs-generation=false", "-c:a=tools.graph:skip_binaries=False",
+    "-c=user.prebuilt:root=$bundle",
+    "-c=user.cps:root=$bundle",
+    "-c=user.prebuilt:id=windows-x64-msvc-md",
+    "-c=user.prebuilt:version=2.0.0-pre8"
+)
+conan install --requires=pt/2.0.0-pre8 @export --deployer=full_deploy `
+    -g JamPrebuiltInfo -g CpsSpecs -g CMakeDeps -g MSBuildDeps
+@endcode
+
+The deployer must preserve the complete required package data and publish its
+deployed folders to Conan. A direct-only or runtime-only deployment that leaves
+transitive headers/libraries in the cache does not meet the custom generators'
+bundle contract. The Pt recipe and standard generators can still be used
+independently against the cache without either custom generator.
+
+For CMake's conventional config-package mode, put the standard generator output
+directory on @c CMAKE_PREFIX_PATH. For Visual Studio, import @c conandeps.props.
+Use configuration-compatible Debug/Release and architecture settings.
+
+CPS is a separate discovery mode. Its files stay in each actual package's
+@c cps directory and use @c @prefix@ paths with @c cps_path to infer the relocated
+bundle root. CPS search is not arbitrarily recursive: with a deep deployer
+layout, configure the initial package and dependency search locations explicitly.
+For a compatible CMake CPS consumer, set @c <package>_DIR to each required
+package's actual @c cps directory; do not assume that the bundle root alone
+finds every nested package. No absolute exporting-machine paths or discovery
+hints are embedded. Conan's standard @c CPSDeps is not used.
+
+@subsection jam-prebuilt-page-ConanReleases Release Workflows
+
+The Pt workflow creates Pt, then installs it as a requirement with the optional
+@c jam-prebuilt deployer, @c JamPrebuiltInfo, @c CpsSpecs, @c CMakeDeps and @c MSBuildDeps.
+The archive contains both packages and selected generator output. CPS remains
+below each package. @c JamPrebuiltInfo owns bundle metadata, so packaging does not
+rewrite @c meta/version.
+
+The dependencies workflow installs @c conan/deps with the @c jam-prebuilt deployer and
+@c JamPrebuiltInfo only. It does not produce CPS, CMake or Visual Studio metadata.
+Its existing build-tool profiles may still build missing dependency binaries.
+
+Both workflows pin Conan @c 2.35.0. Each archive holds one configuration:
+Windows Release/MD and Debug/MDd remain separate. Existing release tags,
+checksums, lockfile sidecars and platform matrices remain workflow policy.
+The Jam format stays @c 1 and CPS stays @c 0.13.0; there is no old-format fallback.
+PkgConfig is not generated.
+
+@subsection jam-prebuilt-page-ConanCombined Combined Project Bundles
+
+A consumer can require Pt and additional projects in one graph. For example,
+an application's @c conanfile.txt may contain:
+
+@code
+[requires]
+pt/2.0.0-pre8
+another-project/1.0
+
+[options]
+*:shared=True
+@endcode
+
+Replace the example additional requirement with an available package. Export
+its recipe first if it is local. Resolve compatible versions, options, settings
+and ABIs across the combined graph; separate recipes are not merged as files.
+Conan can build missing binaries with @c --build=missing using appropriate
+build profiles, followed by an SDK export of the existing binaries with the same
+profiles.
+
+Install that consumer instead of @c --requires=pt/... using the same export
+arguments, optional deployer and generators. Every host library package appears
+in the shared manifest; CPS/CMake/Visual Studio retain their individual
+packages and components.
+
+@subsection jam-prebuilt-page-Acceptance Build-server Acceptance
+
+After generating bundles on the build server, inspect and consume them after
+moving the complete directory and making the original Conan cache unavailable:
+
+- Check Jam includes, link directories, direct/exported dependencies and both
+  runtime roles, including packages with multiple declared directories.
+- Check that runtime copies preserve only source-root-relative subdirectories
+  and report conflicting output files.
+- Check Jam-deployer and @c full_deploy layouts with the same generators.
+- Check CPS discovery for the initial package and every required package,
+  CMake config-package consumption and Visual Studio property-sheet imports.
+- Check matching Windows Release/MD and Debug/MDd bundles, DLL/import-library
+  associations and native runtime loading.
+- Check a combined graph and a dependencies-only archive with no extra formats.
+
+Source inspection alone does not establish these runtime properties.

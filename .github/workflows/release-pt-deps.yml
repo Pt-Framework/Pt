@@ -95,7 +95,6 @@ jobs:
       PREBUILT_VERSION: ${{ needs.version.outputs.version }}
       EXPORT_DIR: ${{ github.workspace }}/export-deps
       PREFIX: ${{ github.workspace }}/deploy-deps/${{ matrix.prebuilt_id }}
-      GENERATORS: ${{ github.workspace }}/conan-deps-gen
       LOCKFILE: ${{ github.workspace }}/conan/deps/conan.lock
 
     steps:
@@ -107,7 +106,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install Conan
-        run: python -m pip install "conan>=2,<3"
+        run: python -m pip install "conan==2.35.0"
 
       - name: Locate dumpbin
         if: runner.os == 'Windows'
@@ -129,12 +128,15 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ${{ env.CONAN_HOME }}
-          key: conan-deps-${{ runner.os }}-${{ matrix.prebuilt_id }}-${{ hashFiles('conan/deps/conan.lock', 'conan/deps/conanfile.py', 'conan/profiles/**', 'conan/deployer.py') }}
+          key: conan-deps-v2-${{ runner.os }}-${{ matrix.prebuilt_id }}-${{ hashFiles('conan/extensions/**') }}-${{ hashFiles('conan/deps/conan.lock', 'conan/deps/conanfile.py', 'conan/profiles/**') }}
           restore-keys: |
-            conan-deps-${{ runner.os }}-${{ matrix.prebuilt_id }}-
+            conan-deps-v2-${{ runner.os }}-${{ matrix.prebuilt_id }}-${{ hashFiles('conan/extensions/**') }}-
 
       - name: Detect Conan profile
         run: conan profile detect --name=ci --force
+
+      - name: Install Conan extensions
+        run: conan config install conan/extensions --target-folder=extensions
 
       - name: Install and deploy dependencies
         shell: pwsh
@@ -159,10 +161,15 @@ jobs:
           $arguments = @("install", "conan/deps") + $profiles + $settings + @(
             "--lockfile=${{ env.LOCKFILE }}",
             "--build=missing",
+            "--envs-generation=false",
             "-c:a", "tools.graph:skip_binaries=False",
-            "--deployer=${{ github.workspace }}/conan/deployer.py",
+            "-c", "user.prebuilt:root=${{ env.PREFIX }}",
+            "-c", "user.prebuilt:id=${{ env.PREBUILT_ID }}",
+            "-c", "user.prebuilt:version=${{ env.PREBUILT_VERSION }}",
+            "--deployer=jam-prebuilt",
             "--deployer-folder=${{ env.PREFIX }}",
-            "--output-folder=${{ env.GENERATORS }}"
+            "--output-folder=${{ env.PREFIX }}",
+            "-g", "JamPrebuiltInfo"
           )
           & conan @arguments
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -170,7 +177,6 @@ jobs:
       - name: Package bundle
         shell: pwsh
         run: |
-          [IO.File]::WriteAllText((Join-Path "${{ env.PREFIX }}" "meta/version"), "${{ env.PREBUILT_VERSION }}`n")
           New-Item -ItemType Directory -Force -Path "${{ env.EXPORT_DIR }}" | Out-Null
           $archive = Join-Path "${{ env.EXPORT_DIR }}" "${{ env.PREBUILT_ID }}.tar.gz"
           tar -czf $archive -C "${{ env.PREFIX }}" .
