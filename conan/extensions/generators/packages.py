@@ -141,9 +141,6 @@ def _collect(conanfile, bundle):
         if package_type not in LIBRARY_TYPES:
             raise _ConanException("Unsupported host package type {}: {}".format(package_type, name))
         root = _Path(os.path.abspath(package_folder))
-        original = dep.immutable_package_folder
-        if original and root.resolve() == _Path(original).resolve():
-            raise _ConanException("Package has not been deployed: {}".format(dep.ref))
         _relative(root, bundle)
         _validate_links(root, bundle)
         cpp = dep.cpp_info
