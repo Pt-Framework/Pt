@@ -18,7 +18,6 @@
   </p>
   <div class="pt-actions pt-actions-home">
     <div class="pt-actions-start">
-      <a class="pt-btn pt-btn-ghost" href="docs.html#getting-started">Getting Started</a>
       <a class="pt-btn pt-btn-ghost" href="docs.html">Documentation</a>
       <a class="pt-btn pt-btn-ghost" href="https://github.com/Pt-Framework/Pt">GitHub</a>
     </div>

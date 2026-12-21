@@ -15,7 +15,7 @@
 <h2>Source release</h2>
 
 <div class="pt-actions">
-  <a class="pt-btn pt-btn-primary" href="https://github.com/Pt-Framework/Pt/releases/tag/v2.0.0-pre3">v2.0.0-pre3</a>
+  <a class="pt-btn pt-btn-primary" href="https://github.com/Pt-Framework/Pt/releases/tag/v2.0.0-pre8">v2.0.0-pre8</a>
   <a href="https://github.com/Pt-Framework/Pt/releases">all releases &rarr;</a>
 </div>
 
