@@ -1,12 +1,12 @@
-name: Release Pt (Prebuilt)
+name: Release Pt
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Pt version to package (e.g. 2.0.0-pre7)'
+        description: 'Pt version (e.g. 2.0.0-pre8)'
         required: true
-        default: '2.0.0-pre7'
+        default: '2.0.0-pre8'
         type: string
       prerelease:
         description: 'Mark GitHub release as prerelease'

@@ -38,7 +38,7 @@
 #define PT_VERSION_MAJOR 2
 #define PT_VERSION_MINOR 0
 #define PT_VERSION_REVISION 0
-#define PT_VERSION_PRERELEASE 7
+#define PT_VERSION_PRERELEASE 8
 
 #if defined(_MSC_VER) || defined(WIN32) || defined(_WIN32)
     #define PT_EXPORT __declspec(dllexport)
