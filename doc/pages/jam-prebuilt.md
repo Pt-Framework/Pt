@@ -669,20 +669,32 @@ consume third-party library recipes without modifying them:
   @c user.jam_deployer:directories may override physical directory names, for
   example @c {"pt":"Pt"}. The deployer reports the copied locations to Conan,
   writes no metadata, excludes build/test requirements, and requires an empty
-  destination. Unsupported package types and collisions are errors.
+  destination. The optional @c user.jam_deployer:excludes list contains
+  @c shutil.ignore_patterns-style basename patterns applied throughout each
+  package tree. Retained symlinks must still have retained targets.
+  @c user.jam_deployer:generators_folder selects a relative generator subfolder;
+  its top-level directory is reserved against package directory collisions.
+  With this setting, @c --output-folder and @c --deployer-folder must name the
+  same bundle root. Unsupported package types and collisions are errors.
 - @c JamPrebuiltInfo writes the root manifest and @c meta/format, @c meta/id,
   @c meta/version. It requires @c user.prebuilt:root, @c user.prebuilt:id and
   @c user.prebuilt:version.
-- @c CpsSpecs writes @c <actual-package-folder>/cps/<conan-package-name>.cps.
+- @c CpsSpecs writes @c <actual-package-folder>/cps/<CPS-package-name>.cps.
   It requires only @c user.cps:root, not a Jam manifest, identity or release
-  version. Package names and component
-  requirements remain Conan names, even when the deployer renames a directory.
+  version. The dictionary @c user.cps:names selects canonical CPS names by
+  Conan reference name; the default is the Conan package name. Names must be
+  unique ignoring case.
+  Component requirements use Conan names in @c cpp_info and are translated to
+  canonical CPS names in the output, independently of physical directory names.
+  The Pt export selects @c {"pt":"Pt"}, keeping its Conan reference @c pt while
+  writing @c Pt/cps/Pt.cps with the CPS name @c Pt.
 
 The deployer script is @c conan/extensions/deployers/jam-prebuilt.py; the generator
 scripts are @c conan/extensions/generators/jam-prebuilt-info.py and
 @c conan/extensions/generators/cps-specs.py. Each generator owns its format-specific
 validation and output. Their private @c conan/extensions/generators/packages.py
-module contains only shared package collection, validation and artifact lookup.
+module contains shared package collection, export-name validation, component-name
+allocation and artifact lookup.
 
 Both custom generators inspect the actual deployed package folders and
 @c cpp_info. They neither copy files nor depend on private deployer state.
@@ -695,7 +707,16 @@ Use @c tools.graph:skip_binaries=False to retain the complete host closure.
 Output files are not silently overwritten or merged with earlier exports.
 
 Jam aggregates a package's components. CPS retains them and exposes a default
-aggregate component. Required fields that cannot be represented, including
+aggregate component. Component packages must assign their external package
+dependencies to components through ordinary @c cpp_info.components[name].requires.
+The exporter reports missing assignments rather than copying all package-level
+dependencies onto every component. Public compile/link traits determine
+@c requires, @c compile_requires and @c link_requires; private shared-library
+dependencies become @c dyld_requires. Internal component references remain
+component references. Synthetic artifact components inherit only their owning
+component's runtime requirements.
+
+Required fields that cannot be represented, including
 source/object inputs and unsupported compiler/linker usage, produce errors
 instead of incomplete metadata. Windows DLL/import-library names that differ
 may require @c dumpbin or @c objdump on the exporting server. Native binaries
@@ -731,17 +752,24 @@ $export = @(
     "--envs-generation=false", "-c:a=tools.graph:skip_binaries=False",
     "-c=user.prebuilt:root=$bundle",
     "-c=user.cps:root=$bundle",
+    '-c=user.cps:names={"pt":"Pt"}',
     "-c=user.prebuilt:id=windows-x64-msvc-md",
     "-c=user.prebuilt:version=2.0.0-pre8"
 )
 conan install --requires=pt/2.0.0-pre8 @export --deployer=jam-prebuilt `
     -c 'user.jam_deployer:directories={"pt":"Pt"}' `
+    -c user.jam_deployer:generators_folder=cmake `
     -g JamPrebuiltInfo -g CpsSpecs -g CMakeDeps -g MSBuildDeps
+Copy-Item conan\Pt.props (Join-Path $bundle "cmake\Pt.props") -ErrorAction Stop
 @endcode
 
 Use the bundle root for @c --output-folder, @c --deployer-folder,
-@c user.prebuilt:root and @c user.cps:root. Keeping standard generator files and
-packages below the same output root lets Conan emit relocatable package references. Disabling
+@c user.prebuilt:root and @c user.cps:root. The deployer sets Conan's relative
+generator folder to @c cmake while preserving the common output root.
+The unchanged CMakeDeps and MSBuildDeps write directly into that subfolder, so
+their references to sibling package trees remain relative. Do not select
+@c <bundle>/cmake as @c --output-folder or move the generated files afterwards.
+Disabling
 automatic environment scripts avoids archiving cache-specific build/run paths.
 Do not add @c MSBuildToolchain: selecting a compiler is the consumer's choice.
 
@@ -756,11 +784,13 @@ $export = @(
     "--envs-generation=false", "-c:a=tools.graph:skip_binaries=False",
     "-c=user.prebuilt:root=$bundle",
     "-c=user.cps:root=$bundle",
+    '-c=user.cps:names={"pt":"Pt"}',
     "-c=user.prebuilt:id=windows-x64-msvc-md",
     "-c=user.prebuilt:version=2.0.0-pre8"
 )
 conan install --requires=pt/2.0.0-pre8 @export --deployer=full_deploy `
     -g JamPrebuiltInfo -g CpsSpecs -g CMakeDeps -g MSBuildDeps
+Copy-Item conan\Pt.props (Join-Path $bundle "Pt.props") -ErrorAction Stop
 @endcode
 
 The deployer must preserve the complete required package data and publish its
@@ -769,14 +799,59 @@ transitive headers/libraries in the cache does not meet the custom generators'
 bundle contract. The Pt recipe and standard generators can still be used
 independently against the cache without either custom generator.
 
-For CMake's conventional config-package mode, put the standard generator output
-directory on @c CMAKE_PREFIX_PATH. For Visual Studio, import @c conandeps.props.
+The alternative deployer's example leaves standard generator output at the
+bundle root. The generator-subfolder setting belongs to @c jam-prebuilt; it is
+not interpreted by @c full_deploy.
+
+For the Pt release layout, put the bundle root on @c CMAKE_PREFIX_PATH.
+CMake searches its @c cmake subdirectory for @c pt-config.cmake:
+
+@code
+find_package(pt CONFIG REQUIRED CONFIGS pt-config.cmake)
+target_link_libraries(app PRIVATE pt::Pt-Net)
+@endcode
+
+The @c CONFIGS argument selects CMake-script files rather than CPS when the
+CMake version supports both. The package name and target namespace retain
+Conan's lowercase @c pt default. The base module is @c pt::Pt; other modules
+retain names such as @c pt::Pt-System. @c pt::pt selects all Pt components.
+With the alternative layout above, the bundle root itself contains the
+configuration files and is also a valid prefix.
+
+For Visual Studio, add @c cmake/Pt.props through Property Manager, or import it
+from the consumer's property-sheet group:
+
+@code
+<Import Project="$(PtSdkRoot)\cmake\Pt.props" />
+@endcode
+
+Here @c PtSdkRoot is a consumer-defined property naming the bundle root, not a
+required SDK environment variable. The public @c Pt.props entry imports
+@c conan_pt.props, which selects all Pt components. The standard per-component
+@c conan_*.props files remain available for narrower selection. Their names and
+@c Conan* properties are generator implementation details; consuming them does
+not require Conan to be installed. For the alternative layout, import the
+@c Pt.props file at the bundle root instead.
+
+Pt's component requirements also import the private dependencies' standard
+property sheets. Those sheets supply their runtime binary directories to the
+Visual Studio debugger without exposing their private include and link usage
+to the application. This does not copy DLLs into the application's output or
+installation. Outside the debugger, the consumer must deploy the runtime
+libraries or configure the native loader's search path.
 Use configuration-compatible Debug/Release and architecture settings.
 
 CPS is a separate discovery mode. Its files stay in each actual package's
 @c cps directory and use @c @prefix@ paths with @c cps_path to infer the relocated
 bundle root. CPS search is not arbitrarily recursive: with a deep deployer
 layout, configure the initial package and dependency search locations explicitly.
+The Pt release's @c Pt/cps/Pt.cps follows the Windows-style prefix search
+convention. CMake also searches that convention on other platforms; generic
+CPS tools may require explicit search configuration. Its canonical package
+name is @c Pt, and CMake's CPS integration exposes its component targets in the
+@c Pt:: namespace, unlike the CMake-script export's @c pt:: namespace.
+Merely changing the case of the filename without changing
+the canonical package name is not sufficient.
 For a compatible CMake CPS consumer, set @c <package>_DIR to each required
 package's actual @c cps directory; do not assume that the bundle root alone
 finds every nested package. No absolute exporting-machine paths or discovery
@@ -785,13 +860,21 @@ hints are embedded. Conan's standard @c CPSDeps is not used.
 @subsection jam-prebuilt-page-ConanReleases Release Workflows
 
 The Pt workflow creates Pt, then installs it as a requirement with the optional
-@c jam-prebuilt deployer, @c JamPrebuiltInfo, @c CpsSpecs, @c CMakeDeps and @c MSBuildDeps.
-The archive contains both packages and selected generator output. CPS remains
-below each package. @c JamPrebuiltInfo owns bundle metadata, so packaging does not
-rewrite @c meta/version.
+@c jam-prebuilt deployer, @c JamPrebuiltInfo, @c CpsSpecs, @c CMakeDeps and
+@c MSBuildDeps. CMake uses the standard package name @c pt; the CPS name mapping
+selects @c Pt. The Pt recipe declares no CMake or CPS properties.
+The archive contains both packages and selected generator output. CMake and
+MSBuild share @c cmake; the workflow copies @c conan/Pt.props there as the public
+MSBuild entry. CPS remains below each package. Third-party packages are private,
+transitive dependencies of Pt, not independent CMake/MSBuild SDK interfaces.
+Their native CMake helper files remain available to CMakeDeps.
+@c JamPrebuiltInfo owns bundle metadata, so packaging does not rewrite
+@c meta/version.
 
 The dependencies workflow installs @c conan/deps with the @c jam-prebuilt deployer and
-@c JamPrebuiltInfo only. It does not produce CPS, CMake or Visual Studio metadata.
+@c JamPrebuiltInfo and @c CpsSpecs. It produces no CMake or Visual Studio
+integration. Deployment exclusions also omit copied @c cmake and @c CMake
+directories, @c *.cmake files and @c CMakeLists.txt files.
 Its existing build-tool profiles may still build missing dependency binaries.
 
 Both workflows pin Conan @c 2.35.0. Each archive holds one configuration:
@@ -840,6 +923,7 @@ moving the complete directory and making the original Conan cache unavailable:
   CMake config-package consumption and Visual Studio property-sheet imports.
 - Check matching Windows Release/MD and Debug/MDd bundles, DLL/import-library
   associations and native runtime loading.
-- Check a combined graph and a dependencies-only archive with no extra formats.
+- Check a combined graph and a dependencies-only archive containing Jam and CPS
+  but no CMake or Visual Studio integration.
 
 Source inspection alone does not establish these runtime properties.

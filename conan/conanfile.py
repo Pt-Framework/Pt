@@ -175,7 +175,7 @@ class PtConan(ConanFile):
 
     def package_info(self):
         components = (
-            ("Pt", [], []),
+            ("Pt", ["zlib::zlib"], []),
             ("Pt-Unit", ["Pt"], []),
             ("Pt-System", ["Pt"], ["Psapi", "bcrypt"]),
             ("Pt-Net", ["Pt", "Pt-System"], ["ws2_32", "Iphlpapi"]),
@@ -186,13 +186,14 @@ class PtConan(ConanFile):
             ("Pt-Cosmo", ["Pt-System", "Pt"], []),
             ("Pt-Db", ["Pt", "Pt-System"], []),
             ("Pt-Remoting", ["Pt-System", "Pt"], []),
-            ("Pt-Ssl", ["Pt", "Pt-Net", "Pt-System"], []),
+            ("Pt-Ssl", ["Pt", "Pt-Net", "Pt-System", "openssl::ssl"], []),
             ("Pt-Http", ["Pt", "Pt-System", "Pt-Net", "Pt-Ssl"], []),
             ("Pt-JsonRpc", ["Pt-Json", "Pt-Http", "Pt-Net", "Pt-Remoting", "Pt-System", "Pt"], []),
             ("Pt-XmlRpc", ["Pt-Xml", "Pt-Http", "Pt-Net", "Pt-Remoting", "Pt-System", "Pt"], []),
             ("Pt-Soap", ["Pt-Xml", "Pt-Http", "Pt-Net", "Pt-Remoting", "Pt-System", "Pt"], []),
             ("Pt-Mcp", ["Pt-JsonRpc", "Pt-Json", "Pt-Http", "Pt-Net", "Pt-Remoting", "Pt-System", "Pt"], []),
-            ("Pt-Gfx", ["Pt", "Pt-System"], []),
+            ("Pt-Gfx", ["Pt", "Pt-System", "libpng::libpng", "libjpeg::libjpeg",
+                        "freetype::freetype"], []),
             ("Pt-Forms", ["Pt", "Pt-System", "Pt-Gfx"], []),
         )
 

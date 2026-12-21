@@ -15,6 +15,37 @@ def _unique(values):
     return list(dict.fromkeys(values))
 
 
+def _export_names(defaults, overrides):
+    unknown = set(overrides) - defaults.keys()
+    if unknown:
+        raise _ConanException("Name mappings reference unknown packages: {}".format(
+            ", ".join(sorted(str(name) for name in unknown))))
+    result = dict(defaults)
+    result.update(overrides)
+    used = set()
+    reserved = {"CON", "PRN", "AUX", "NUL",
+                *("COM" + str(index) for index in range(1, 10)),
+                *("LPT" + str(index) for index in range(1, 10))}
+    for name in result.values():
+        if (not isinstance(name, str)
+                or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_+.-]*", name)
+                or name.endswith(".") or name.split(".")[0].upper() in reserved
+                or name.casefold() in used):
+            raise _ConanException("Invalid or duplicate export package name: {}".format(name))
+        used.add(name.casefold())
+    return result
+
+
+def _free_component(name, used):
+    candidate = name
+    index = 1
+    while candidate in used:
+        candidate = "{}_{}".format(name, index)
+        index += 1
+    used.add(candidate)
+    return candidate
+
+
 def _unique_paths(paths):
     result = []
     seen = set()

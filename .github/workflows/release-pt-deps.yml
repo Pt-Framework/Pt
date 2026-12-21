@@ -164,12 +164,14 @@ jobs:
             "--envs-generation=false",
             "-c:a", "tools.graph:skip_binaries=False",
             "-c", "user.prebuilt:root=${{ env.PREFIX }}",
+            "-c", "user.cps:root=${{ env.PREFIX }}",
             "-c", "user.prebuilt:id=${{ env.PREBUILT_ID }}",
             "-c", "user.prebuilt:version=${{ env.PREBUILT_VERSION }}",
+            "-c", 'user.jam_deployer:excludes=["cmake","CMake","*.cmake","CMakeLists.txt"]',
             "--deployer=jam-prebuilt",
             "--deployer-folder=${{ env.PREFIX }}",
             "--output-folder=${{ env.PREFIX }}",
-            "-g", "JamPrebuiltInfo"
+            "-g", "JamPrebuiltInfo", "-g", "CpsSpecs"
           )
           & conan @arguments
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

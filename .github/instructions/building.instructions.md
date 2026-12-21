@@ -100,6 +100,14 @@ return all files for optional module/plugin selection. Independent Conan
 generators `JamPrebuiltInfo` and `CpsSpecs` read deployed metadata; the optional
 `jam-prebuilt` deployer controls only file layout. Their export roots are
 configured independently with `user.prebuilt:root` and `user.cps:root`.
+Dependency bundles contain Jam and CPS metadata, without CMake/MSBuild
+integration. Pt SDK bundles also use unchanged CMakeDeps and MSBuildDeps in a
+shared `cmake/` subfolder. CMake retains the standard package name `pt` and
+`pt::` target namespace. CPS naming uses `user.cps:names` to map `pt` to `Pt`,
+not format-specific properties in the Pt recipe. Set
+`user.jam_deployer:generators_folder=cmake` while keeping the Conan output and
+deployment folders at the bundle root. Consumers find `pt-config.cmake` through
+that prefix or import `cmake/Pt.props`. CPS remains at `Pt/cps/Pt.cps`.
 
 ## Pt-Forms UI Selection
 

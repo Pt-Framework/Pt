@@ -156,9 +156,11 @@ jobs:
             "-c:a", "tools.graph:skip_binaries=False",
             "-c", "user.prebuilt:root=${{ env.PREFIX }}",
             "-c", "user.cps:root=${{ env.PREFIX }}",
+            "-c", 'user.cps:names={"pt":"Pt"}',
             "-c", "user.prebuilt:id=${{ env.PREBUILT_ID }}",
             "-c", "user.prebuilt:version=${{ env.PT_VERSION }}",
             "-c", 'user.jam_deployer:directories={"pt":"Pt"}',
+            "-c", "user.jam_deployer:generators_folder=cmake",
             "--deployer=jam-prebuilt",
             "--deployer-folder=${{ env.PREFIX }}",
             "--output-folder=${{ env.PREFIX }}",
@@ -167,6 +169,7 @@ jobs:
           )
           & conan @installArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "conan/Pt.props" (Join-Path "${{ env.PREFIX }}" "cmake/Pt.props") -ErrorAction Stop
 
       - name: Package bundle
         shell: pwsh

@@ -246,6 +246,12 @@ The installable `conan/extensions` directory provides the optional
 The deployer copies full native package trees, converts safe internal symlinks
 to relative links and publishes deployed package folders to Conan. Its directory
 mapping affects physical paths only.
+Optional `user.jam_deployer:excludes` basename patterns omit package files and
+directories during copying; retained symlinks must have retained targets.
+`user.jam_deployer:generators_folder` selects a relative generator subfolder.
+Its first path component is reserved against package directory collisions.
+When set, the output and deployer roots must agree, preserving the common
+base Conan uses for relocatable standard-generator paths.
 
 The generators use actual deployed folders and `cpp_info`, not private deployer
 state. `user.prebuilt:root` and `user.cps:root` select their export roots
@@ -260,16 +266,52 @@ identity and release version come from `user.prebuilt:id` and
 `cps` directory, with prefix-relative paths and preserved components. Initial
 and dependency CPS discovery locations are consumer configuration when the
 selected layout is not covered by the consumer's normal search rules.
+The optional `user.cps:names` mapping selects the canonical package name
+and filename independently of the Conan reference. The Pt export maps `pt` to
+`Pt` and writes `Pt/cps/Pt.cps`
+with canonical name `Pt`, while the Conan package remains `pt`. References are
+translated from Conan names to canonical CPS names.
+
+Component packages assign external dependencies with ordinary component
+`requires` metadata. Missing package assignments are errors. CPS applies
+public compile/link traits to external component references and records
+private shared-library dependencies as `dyld_requires`. These edges belong
+only to the declaring component and its own synthetic artifacts, not every
+component or its internal prerequisites. Flat packages retain their complete
+direct dependency mapping.
 
 Each generator owns its format-specific validation and document construction.
-The private `conan/extensions/generators/packages.py` module shares only package
-collection, validation and artifact lookup. CPS does not depend on Jam metadata
+The private `conan/extensions/generators/packages.py` module shares package
+collection, export-name validation, component-name allocation and artifact
+lookup. CPS does not depend on Jam metadata
 or Jam-specific configuration.
 
-The Pt release selects both custom generators and standard `CMakeDeps` and
-`MSBuildDeps`. The dependency release selects only `JamPrebuiltInfo`. Standard
-generators share the bundle's output root and do not depend on custom
-generators. The Windows profile supplies CMake through `!&: cmake/[>=3.31]`,
+The Pt release selects both custom generators and unchanged standard
+`CMakeDeps` and `MSBuildDeps`. CMake retains the standard package name `pt`
+and target namespace `pt::`. The Pt recipe contains no CMake or CPS properties;
+the CPS name mapping belongs to export configuration.
+The standard generators' shared folder is `cmake` below
+the bundle root. The deployer sets the relative Conan generator folder rather
+than changing the common output root or moving generated files afterwards.
+The workflow copies `conan/Pt.props` into that folder as the public entry
+importing `conan_pt.props`. Standard generator files and variables keep their
+Conan names. Consumers need no Conan installation.
+
+Pt publishes `pt-config.cmake`, the base target `pt::Pt`, module targets such as
+`pt::Pt-System`, and the aggregate `pt::pt`. CMake consumers set the bundle
+root as `CMAKE_PREFIX_PATH` and use
+`find_package(pt CONFIG REQUIRED CONFIGS pt-config.cmake)` to select the
+CMake-script export rather than CPS. CPS retains the canonical name `Pt` and
+uses the `Pt::` namespace in CMake. MSBuild consumers import `cmake/Pt.props`.
+Component requirements bring private dependency runtime directories into the
+standard debugger environment without turning those packages into direct
+consumer include/link interfaces. Copying runtime files remains consumer
+deployment policy.
+
+The dependency release selects `JamPrebuiltInfo` and `CpsSpecs` only, with no
+CMake or MSBuild integration. Its deployment excludes copied CMake directories,
+`*.cmake` and `CMakeLists.txt`; the Pt release retains those native helpers.
+The Windows profile supplies CMake through `!&: cmake/[>=3.31]`,
 excluding the current consumer. Build and SDK export use the same profile;
 private dependency build tools are not forwarded to the SDK consumer's
 MSBuildDeps property sheets. Automatic environment script generation is disabled
