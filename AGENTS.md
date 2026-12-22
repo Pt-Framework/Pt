@@ -53,8 +53,12 @@ must serve many applications, platforms, and user requirements.
 - For Doxygen comments, public headers, API docs read:
   `.github/instructions/documenting.instructions.md`
 
-- For design proposals, implementation tasks in `doc/proposals/`, and concepts in `doc/concepts/` read:
+- For stable, implementation-neutral framework concepts in `doc/concepts/` read:
+  `.github/instructions/concepts.instructions.md`
+
+- For design proposals, baselines, and implementation tasks in `doc/proposals/` read:
   `.github/instructions/proposals.instructions.md`
+  `.github/instructions/concepts.instructions.md`
 
 - For creating or updating thematic instruction indexes that map topics to public headers read:
   `.github/instructions/api-index.instructions.md`

@@ -1,5 +1,5 @@
 ---
-applyTo: "**/*.{h,md}"
+applyTo: "include/**/*.h,doc/pages/**/*.md"
 description: "API Documentation"
 ---
 
