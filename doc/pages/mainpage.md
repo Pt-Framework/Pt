@@ -1,4 +1,4 @@
-\mainpage
+\mainpage C++ Made Easy
 
 \htmlonly
 </p>
