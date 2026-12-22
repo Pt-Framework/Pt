@@ -102,10 +102,14 @@
     %beginConnect() starts a new handshake on the same socket.
 
     %close() releases the stream and writes no frame. The destructor
-    calls it. A later %beginConnect() is then allowed. The application learns that the stream has ended from
-    the outstanding operation: an outstanding receive completes with
-    an error, and an outstanding shutdown completes through
-    %shutdownReady(). Without either, a peer close is not seen.
+    calls it. A later %beginConnect() is then allowed. When the peer
+    closes the connection and no local shutdown is outstanding,
+    %closed() runs while a receive is pumping input; call %close()
+    from that signal. An outstanding shutdown completes through
+    %shutdownReady(), and an I/O or protocol error during an active
+    receive is reported through %inputReady() and %endReceive().
+    Without an outstanding receive or shutdown, incoming control
+    frames and peer closes are not processed.
     Destruction of the stream detaches the channel. It ends an
     outstanding send or receive. The owner deletes this socket.
     Destroying it from a ready slot is safe.

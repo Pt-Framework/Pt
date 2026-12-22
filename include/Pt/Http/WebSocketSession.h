@@ -303,6 +303,11 @@ class PT_HTTP_API WebSocketSession : public Connectable
 
         /** @brief Begins a close handshake.
 
+            Enqueues a close frame and keeps reading until the peer
+            close arrives or the close timeout expires. While no
+            receive is outstanding, incoming data frames and unread
+            bytes still buffered in %incoming() are discarded.
+
             @throw %std::invalid_argument if @a code is not in 1000 to
             1003, 1007 to 1014 or 3000 to 4999, if @a reason is longer
             than 123 bytes, or if @a reason is not valid UTF-8.
