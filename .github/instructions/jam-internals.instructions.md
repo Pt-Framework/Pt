@@ -308,3 +308,26 @@ The engine is compiled as C (`cl` / `cc`), not as C++.
 - `jam/src/build.bat`, `build.sh`, and `build.jam` are Boost's C++
   bootstrap and are kept as a reference for a later Pt bootstrap. Do not
   use them to build `jam.exe`.
+
+## Snapshot Metadata and Release
+
+`jam/meta/` identifies the snapshot layout, release version, and
+release-owned files as plain ASCII LF files readable by POSIX shell and
+Windows batch without a parser:
+
+- `jam/meta/format` - frozen single-line positive decimal integer (`1`).
+  The entry scripts read it before any other snapshot file and reject
+  unsupported revisions.
+- `jam/meta/version` - single-line `major.minor.patch` snapshot version
+  matching `JAM_PIN` in `jam.sh` and `jam.bat`. It is independent of the
+  compiled engine version in `patchlevel.h` (`jam -v`, `JAMVERSION`).
+- `jam/meta/contents` - line-oriented `<byte-size>  <relative-path>`
+  inventory of snapshot files outside `meta/` and `bin/` (text files use
+  LF). `init` verifies it after extracting a downloaded archive.
+
+`.github/workflows/release-jam.yml` builds the host binaries
+(`windows-x64`, `linux-x64`, `macos-universal`), regenerates
+`jam/meta/contents`, writes `meta/version` into `JAM_PIN` in `jam.sh`
+and `jam.bat`, and publishes tag `jam-<version>` with `jam.sh`,
+`jam.bat`, `jam.tar.gz` (single top-level `jam/` directory), and
+`jam.tar.gz.sha256`.

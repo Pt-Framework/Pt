@@ -51,12 +51,15 @@ The pin is the snapshot version the scripts require. It matches
 both scripts with the pair from that release, then running @c init.
 
 When the snapshot is absent, or when it is valid and its version differs
-from the pin, @c init downloads the pinned archive, checks the
-format revision, the version, and the @c contents size inventory, and
-installs it as @c JAM_ROOT. When the snapshot is present, valid, and
-already at the pin, @c init only builds the selected host binary if that
-binary is missing. When the snapshot is present but invalid, @c init
-fails and leaves the tree. Remove @c JAM_ROOT and run @c init to
+from the pin, @c init downloads the pinned archive into a temporary
+directory, extracts it, checks the format revision, the version, and the
+@c contents size inventory, and replaces @c JAM_ROOT atomically. If the
+operation fails or is interrupted, any existing snapshot stays in place.
+Downloading requires @c curl or @c wget on POSIX hosts, @c curl.exe on
+Windows, and @c tar on every host. When the snapshot is present, valid,
+and already at the pin, @c init only builds the selected host binary if
+that binary is missing. When the snapshot is present but invalid,
+@c init fails and leaves the tree. Remove @c JAM_ROOT and run @c init to
 install a new snapshot.
 
 A normal invocation never downloads. It requires a snapshot whose
@@ -85,8 +88,11 @@ performed by the installed Jam runtime or project build rules.
 
 @c JAM_DIST_ROOT is the HTTP(S) base URL for snapshot assets. The
 built-in default is
-@c https://github.com/Pt-Framework/Pt/releases/download. A mirror must
-serve the same @c jam-<version>/jam.tar.gz layout below its base URL.
+@c https://github.com/Pt-Framework/Pt/releases/download. Published
+releases use the tag @c jam-<version> and provide @c jam.sh, @c jam.bat,
+@c jam.tar.gz, and @c jam.tar.gz.sha256 for manual verification. A mirror
+must serve the same @c jam-<version>/jam.tar.gz layout below its base
+URL.
 
 When @c JAM_DIST_ROOT is unset or empty, the scripts read @c .jam-dist-root
 from the directory that contains the entry script. This file must contain
@@ -138,13 +144,16 @@ distribution endpoints and redirect destinations that you trust.
 
 @c Load is the rule that loads Jam runtime files. A relative name is
 resolved through the search path. The first entry is @c lib/ under
-@c JAM_ROOT. @c JamModuleDir appends directories behind that entry. A
+@c JAM_ROOT. @c JamModuleDir appends directories behind that entry,
+rejects empty or non-directory paths, and skips duplicate entries. A
 project file supplements the runtime and does not override a same-named
 snapshot file.
 
 An optional @c Jamlocal in the project root is included once before the
 phase branch. A project registers directories there so every phase sees
-them. For example:
+them, because every process reads @c Jamlocal again; calling
+@c JamModuleDir from @c Jamconfigure or @c Jamfile applies only to the
+rest of that process. For example:
 
 @code
 JamModuleDir Jamlib ;
