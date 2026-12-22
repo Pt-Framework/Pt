@@ -95,41 +95,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - uses: ./.github/actions/setup-conan
         with:
-          python-version: '3.12'
+          cache-key: conan-pt-v3-${{ runner.os }}-${{ matrix.prebuilt_id }}
 
-      - name: Install Conan
-        run: python -m pip install "conan==2.35.0"
-
-      - name: Locate dumpbin
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $dumpbin = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
-          Split-Path $dumpbin | Add-Content -Path $env:GITHUB_PATH
-
-      - name: Install NASM and Perl (Windows)
-        if: runner.os == 'Windows'
-        run: choco install nasm strawberryperl --no-progress -y
-
-      - name: Cache Conan
-        uses: actions/cache@v5
-        with:
-          path: ${{ env.CONAN_HOME }}
-          key: conan-pt-v2-${{ runner.os }}-${{ matrix.prebuilt_id }}-${{ hashFiles('conan/extensions/**') }}-${{ hashFiles('conan/conanfile.py', 'conan/profiles/**') }}
-          restore-keys: |
-            conan-pt-v2-${{ runner.os }}-${{ matrix.prebuilt_id }}-${{ hashFiles('conan/extensions/**') }}-
-
-      - name: Detect Conan profile
-        run: conan profile detect --name=ci --force
-
-      - name: Install Conan extensions
-        run: conan config install conan/extensions --target-folder=extensions
-
-      - name: Build and deploy Pt
+      - name: Build Pt
         shell: pwsh
         run: |
           $profiles = @(
@@ -142,32 +112,43 @@ jobs:
             "-s:h", "compiler.runtime_type=${{ matrix.runtime_type }}",
             "-s:b", "compiler.runtime_type=${{ matrix.runtime_type }}"
           )
-
-          $createArgs = @("create", "conan", "--version=${{ env.PT_VERSION }}") + $profiles + $settings + @(
+          $arguments = @("create", "conan", "--version=${{ env.PT_VERSION }}") + $profiles + $settings + @(
             "--build=missing",
+            "-c:a", "tools.graph:skip_binaries=False",
             "--lockfile-out=${{ env.LOCKFILE }}"
           )
-          & conan @createArgs
+          & conan @arguments
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $installArgs = @("install", "--requires=pt/${{ env.PT_VERSION }}") + $profiles + $settings + @(
+      - name: Deploy Pt and its dependencies
+        shell: pwsh
+        run: |
+          $profiles = @(
+            "--profile:host=ci", "--profile:host=${{ matrix.profile }}",
+            "--profile:build=ci", "--profile:build=${{ matrix.profile }}"
+          )
+          $settings = @(
+            "-s:h", "build_type=${{ matrix.build_type }}",
+            "-s:b", "build_type=${{ matrix.build_type }}",
+            "-s:h", "compiler.runtime_type=${{ matrix.runtime_type }}",
+            "-s:b", "compiler.runtime_type=${{ matrix.runtime_type }}"
+          )
+          $arguments = @("install", "--requires=pt/${{ env.PT_VERSION }}") + $profiles + $settings + @(
             "--lockfile=${{ env.LOCKFILE }}",
             "--envs-generation=false",
             "-c:a", "tools.graph:skip_binaries=False",
-            "-c", "user.prebuilt:root=${{ env.PREFIX }}",
-            "-c", "user.cps:root=${{ env.PREFIX }}",
-            "-c", 'user.cps:names={"pt":"Pt"}',
-            "-c", "user.prebuilt:id=${{ env.PREBUILT_ID }}",
-            "-c", "user.prebuilt:version=${{ env.PT_VERSION }}",
+            "-c", "user.jam_prebuilt:root=${{ env.PREFIX }}",
+            "-c", "user.jam_prebuilt:id=${{ env.PREBUILT_ID }}",
+            "-c", "user.jam_prebuilt:version=${{ env.PT_VERSION }}",
+            "-c", 'user.jam_prebuilt:names={"pt":"Pt"}',
             "-c", 'user.jam_deployer:directories={"pt":"Pt"}',
             "-c", "user.jam_deployer:generators_folder=cmake",
             "--deployer=jam-prebuilt",
             "--deployer-folder=${{ env.PREFIX }}",
             "--output-folder=${{ env.PREFIX }}",
-            "-g", "JamPrebuiltInfo", "-g", "CpsSpecs",
-            "-g", "CMakeDeps", "-g", "MSBuildDeps"
+            "-g", "JamPrebuilt", "-g", "CMakeDeps", "-g", "MSBuildDeps"
           )
-          & conan @installArgs
+          & conan @arguments
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "conan/Pt.props" (Join-Path "${{ env.PREFIX }}" "Pt.props") -ErrorAction Stop
 
@@ -181,6 +162,14 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
           [IO.File]::WriteAllText("$archive.sha256", "$hash`n")
           Copy-Item "${{ env.LOCKFILE }}" (Join-Path "${{ env.EXPORT_DIR }}" "${{ env.PREBUILT_ID }}.conan.lock")
+
+      - name: Smoke test bundle
+        shell: pwsh
+        run: |
+          ./.github/scripts/validate-prebuilt.ps1 `
+            -Archive "${{ env.EXPORT_DIR }}/${{ env.PREBUILT_ID }}.tar.gz" `
+            -Id "${{ env.PREBUILT_ID }}" -Version "${{ env.PT_VERSION }}" `
+            -ManifestPackages Pt,zlib,libpng,libjpeg,freetype,openssl
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7

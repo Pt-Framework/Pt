@@ -107,7 +107,8 @@ Installed `Jambase` requires `JAM_ROOT` and loads modules from
 `JAM_ROOT/lib` through `Load`. `JamModuleDir` appends project directories
 behind that entry. An optional project-root `Jamlocal` is included once
 before the phase branch and is the place that registers directories used
-by every phase.
+by every phase. Each `--include=<file>` argument is included right after
+`Jamlocal`, in command-line order, and a missing file is an error.
 
 ## How to Add a New C Builtin Rule
 

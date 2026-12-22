@@ -78,36 +78,40 @@ Windows always has an ABI tag. Other OS omit it until an ABI split exists.
   After a download it is stored at `prebuilt/<id>/meta/sha256`.
 
 User overrides still win: `--with-inline-zlib` / `--with-inline-libpng` /
-`--with-inline-libjpeg` / `--with-inline-freetype`, and dotted package
-flags (`-szlib.INCLUDES=...` and the rest). `Prebuilt-Enable` does not
+`--with-inline-libjpeg` / `--with-inline-freetype`, and package or component
+variables (`-szlib.INCLUDES=...` and the rest). `Prebuilt-Enable` does not
 overwrite already set values.
+
+- `--include=<file>` (repeatable) - reads an additional Jam file after
+  `Jamlocal`, before configure. Use `?=` assignments so `-s` and `Jamlocal`
+  settings keep precedence.
 
 SSL backends: `--with-inline-openssl` / `--with-inline-mbedtls` select
 builtin. `--with-openssl` / `--with-mbedtls` select prebuilt or system.
 With no SSL flag, configure probes system/prebuilt openssl, then
 mbedtls.
 
-Prebuilt manifests declare every include, library and binary directory relative
-to the bundle root (`INCLUDES`, `LIBDIR`, `BINDIR`), without implicit package
-directory conventions. `RUNTIME_BIN` and `RUNTIME_LIB` list required runtime
-files by role. Consumers select packages with `Prebuilt-Packages` or
-`Prebuilt-Depends`, iterate `Prebuilt-BinDir` and `Prebuilt-LibDir`, then call
-`Prebuilt-Runtime-Bin pkg : directory` or `Prebuilt-Runtime-Lib pkg : directory`.
-The result is relative to that one source directory. Consumers choose build
-and install destinations and preserve the relative subdirectories.
-`Prebuilt-Files-Bin pkg : directory` and `Prebuilt-Files-Lib pkg : directory`
-return all files for optional module/plugin selection. Independent Conan
-generators `JamPrebuiltInfo` and `CpsSpecs` read deployed metadata; the optional
-`jam-prebuilt` deployer controls only file layout. Their export roots are
-configured independently with `user.prebuilt:root` and `user.cps:root`.
-Dependency bundles contain Jam and CPS metadata, without CMake/MSBuild
-integration. Pt SDK bundles also use unchanged CMakeDeps and MSBuildDeps in a
-shared `cmake/` subfolder. CMake retains the standard package name `pt` and
-`pt::` target namespace. CPS naming uses `user.cps:names` to map `pt` to `Pt`,
-not format-specific properties in the Pt recipe. Set
-`user.jam_deployer:generators_folder=cmake` while keeping the Conan output and
-deployment folders at the bundle root. Consumers find `pt-config.cmake` through
-that prefix or import `Pt.props` from the bundle root. This public entry imports
+Prebuilt manifests follow the CPS component model. `prebuilt.<pkg>.VERSION`,
+`COMPONENTS` and `DEPENDS` describe a package. `prebuilt.<component>.TYPE`,
+`INCLUDES`, `DEFINITIONS`, `COMPILE_FLAGS`, `LOCATION`, `LINK_LOCATION`,
+`REQUIRES`, `DYLD_REQUIRES` and `LINK_FLAGS` describe a component. A
+component named like its package is just `<pkg>`. All paths are relative to
+the bundle root. Consumers use the common `Package-*` rules, for example
+`Package-RuntimeRequirements-Of` and `Package-RuntimeFiles-Of`.
+
+Conan extensions live in `conan/extensions` (install with
+`conan config install conan/extensions --target-folder=extensions`). The
+`jam-prebuilt` deployer only copies package folders to `<folder>/<package>`.
+The `JamPrebuilt` generator renders one package model. Without configuration
+it writes `packages.jam` (absolute paths, `?=`) to the generators folder, to
+pass with `--include`. With `user.jam_prebuilt:root`, `user.jam_prebuilt:id`
+and `user.jam_prebuilt:version` it writes `prebuilt.jam`, `meta/*` and
+`<package>/cps/<name>.cps` into the bundle. `user.jam_prebuilt:names` maps
+Conan to exported package names, for example `{"pt":"Pt"}`. Pt SDK bundles also
+use unchanged CMakeDeps and MSBuildDeps in a shared `cmake/` subfolder
+(`user.jam_deployer:generators_folder=cmake`). CMake retains the standard
+package name `pt` and `pt::` target namespace. Consumers find `pt-config.cmake`
+through that prefix or import `Pt.props` from the bundle root, which imports
 `cmake/conan_pt.props`. CPS remains at `Pt/cps/Pt.cps`.
 
 ## Pt-Forms UI Selection

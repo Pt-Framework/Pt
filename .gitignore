@@ -4,6 +4,7 @@ deploy/
 tmp/
 /prebuilt/
 Jamrules*
+Jamlocal
 jam*.bin
 /jam/bin/*/jam
 .agents/

@@ -1,0 +1,48 @@
+name: Set up Conan
+description: Install Conan, the build tools, the Conan cache and the Pt Conan extensions.
+
+inputs:
+  cache-key:
+    description: Cache key prefix, combined with the hash of the Conan extensions.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+
+    - name: Install Conan
+      shell: pwsh
+      run: |
+        python -m pip install "conan==2.35.0"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Install NASM and Perl (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        choco install nasm strawberryperl --no-progress -y
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Cache Conan
+      uses: actions/cache@v5
+      with:
+        path: ${{ env.CONAN_HOME }}
+        key: ${{ inputs.cache-key }}-${{ hashFiles('conan/extensions/**') }}
+        restore-keys: |
+          ${{ inputs.cache-key }}-
+
+    - name: Detect Conan profile
+      shell: pwsh
+      run: |
+        conan profile detect --name=ci --force
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Install Conan extensions
+      shell: pwsh
+      run: |
+        conan config install conan/extensions --target-folder=extensions
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

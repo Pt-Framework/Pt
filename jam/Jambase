@@ -85,9 +85,27 @@ rule Load
 
 Load base.jam ;
 
+##########################################################################
+# Jamlocal specific user file
+##########################################################################
+
 if [ CHECK_IF_FILE Jamlocal ]
 {
     include Jamlocal ;
+}
+
+##########################################################################
+# Include additional jam files
+##########################################################################
+
+for local _include in [ GetOption --include ]
+{
+    if ! [ CHECK_IF_FILE $(_include) ]
+    {
+        Exit "Error: invalid --include file:" $(_include) ;
+    }
+
+    include $(_include) ;
 }
 
 ##########################################################################

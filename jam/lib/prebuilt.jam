@@ -179,7 +179,7 @@ rule Prebuilt-Path ( root : path )
 {
     local parts = [ SPLIT_BY_CHARACTERS $(path) : "/" ] ;
 
-    if [ MATCH "^/|:" : $(path) ] || ".." in $(parts) ||
+    if [ MATCH "^(/)" : $(path) ] || [ MATCH "(:)" : $(path) ] || ".." in $(parts) ||
        [ REPLACE $(path) : "\\" : "/" ] != $(path)
     {
         Exit "Error: invalid bundle-relative prebuilt path:" $(path) ;

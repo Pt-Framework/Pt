@@ -229,6 +229,15 @@ jam [ -a ] [ -g ] [ -n ] [ -q ] [ -v ]
     the project-specific configuration i.e. wich tests are run to determine
     if all required dependencies, such as system headers and libraries are
     present.
+<P>
+    <CODE>--include=&lt;file&gt;</CODE> reads an additional Jam file before the
+    build configuration starts. The option can be repeated. The Jambase loads
+    <CODE>Jamlocal</CODE> first, then the <CODE>--include</CODE> files in
+    command-line order, then Jamconfigure. A file that cannot be read is an
+    error. Tools that generate project settings, for example a package manager,
+    use the option to hand over their output without changing the project. The
+    file should assign with <CODE>?=</CODE>, so that values set with
+    <CODE>-s</CODE> or in <CODE>Jamlocal</CODE> keep precedence.
 
 <DT> <P> <H3> Named Configurations </H3> <DD>
 <P>
