@@ -25,7 +25,8 @@ prebuilt/<id>/
   prebuilt.jam
 ```
 
-`format` is one positive decimal integer. The first value is `1`.
+`format` is one positive decimal integer. Its value is `1` and it is the
+only format version, covering the bundle layout and its Jam manifest.
 `version` is the bundle release, not a package version. Dependency releases use
 CalVer and Pt releases use the Pt version, including any prerelease suffix.
 `id` is the platform tuple and the archive name.
@@ -47,9 +48,8 @@ The file `prebuilt.jam` contains only assignments. It has no rules,
 no include guard and no toolset flags. Unknown fields are ignored by
 Jam.
 
-Bundle-wide variables:
+Bundle-wide variables, local to each import:
 
-- `prebuilt.VERSION` — format version (must be 1)
 - `prebuilt.ID` - platform/bundle identity, also used for archive names
 - `prebuilt.PACKAGES` - logical package names, independent of physical paths
 
@@ -59,7 +59,8 @@ including an explicitly empty assignment. Values are names, tokens or paths rela
 bundle root:
 
 - `prebuilt.<pkg>.LIBS` — library names inside the bundle
-- `prebuilt.<pkg>.DEPENDS` — other packages in this bundle
+- `prebuilt.<pkg>.DEPENDS` - direct dependencies, including packages from
+  other imported bundles
 - `prebuilt.<pkg>.LINKDEPENDS`: direct package dependencies exported to link consumers
 - `prebuilt.<pkg>.SYSLIBS` — OS linker names (not in the archive)
 - `prebuilt.<pkg>.FRAMEWORKS` — macOS framework names
@@ -95,7 +96,7 @@ trait to produce this interface; it does not infer linkage from runtime files.
 Bundles and configurations must be regenerated when adopting this interface.
 An empty link interface does not fall back to the complete dependency graph.
 
-`Prebuilt-Enable` makes the requested package and its bundle dependencies'
+`Prebuilt-Enable` makes the requested package and its imported dependencies'
 own metadata available, preserving already selected providers and explicit
 hints. It maps `prebuilt.<pkg>.DEPENDS` to `pkg.DEPENDS` and publishes
 `prebuilt.<pkg>.LINKDEPENDS` as `pkg.LINKDEPENDS`, including empty lists.
@@ -122,7 +123,6 @@ Example:
 
 ```jam
 # prebuilt.jam
-prebuilt.VERSION  = 1 ;
 prebuilt.ID       = windows-x64-msvc-md ;
 prebuilt.PACKAGES = zlib libpng libjpeg freetype openssl ;
 
@@ -198,13 +198,21 @@ Prebuilt-Import root
 Prebuilt-Enable pkg
 ```
 
-`Prebuilt-Import root` binds the bundle. It sets `prebuilt.ROOT`, includes
-`prebuilt.jam` from that directory, and checks that `prebuilt.VERSION`
-is 1. A missing file or an unsupported version is an `Exit`. The caller
-invokes it once when a prebuilt folder is selected. `prebuilt.ROOT` is
-internal to `prebuilt.jam` and is not a manifest key.
+`Prebuilt-Import root` checks that the bundle's `meta/format` is 1, includes
+`prebuilt.jam` from that directory, and registers its packages. Repeating an
+import with an identical root argument does nothing. Each package receives
+`prebuilt.<pkg>.ROOT`, which is importer state, not a manifest key.
+`Prebuilt-Packages` returns the packages from all imported bundles in import
+order. The manifest's `prebuilt.ID` and `prebuilt.PACKAGES` apply only during
+that import.
 
-`Prebuilt-Enable pkg` returns the package name when the loaded bundle lists
+Import all required bundles before enabling packages. Dependencies can refer
+to packages from another imported bundle. The caller supplies compatible
+bundles with unique package names and the correct import order; the importer
+does not validate package collisions, dependency completeness or ABI
+compatibility.
+
+`Prebuilt-Enable pkg` returns the package name when an imported bundle lists
 the package, empty otherwise. On success it fills only still-empty common
 flag variables (already set values, including `-s` overrides, are left
 unchanged):
@@ -230,7 +238,8 @@ dependencies without their own Pt-specific Configure rule. Own usage is not
 overwritten for selected builtin or successfully configured packages.
 `Prebuilt-IncludeDir` and `Prebuilt-LibDir` read only the named packages;
 `Prebuilt-Depends` remains the separate bundle walk used by deployment.
-All primitives read the bundle bound by `Prebuilt-Import`.
+Paths use the root of their owning package, including components and
+dependencies supplied by another imported bundle.
 
 No path is inferred from a package name. Empty path lists remain empty.
 All path fields use `/`, are relative to the bundle root, and cannot escape it.

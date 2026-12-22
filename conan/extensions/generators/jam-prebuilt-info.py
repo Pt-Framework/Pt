@@ -57,7 +57,7 @@ def _jam_token(value):
 
 
 def _jam_document(prebuilt_id, packages):
-    lines = ["prebuilt.VERSION = 1 ;", "prebuilt.ID = {} ;".format(_jam_token(prebuilt_id)),
+    lines = ["prebuilt.ID = {} ;".format(_jam_token(prebuilt_id)),
              "prebuilt.PACKAGES = {} ;".format(" ".join(package["name"] for package in packages)),
              ""]
     for package in packages:

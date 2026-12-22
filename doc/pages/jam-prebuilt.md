@@ -183,8 +183,8 @@ prebuilt/<name>/
 
 This is one possible layout, not a format requirement. @c INCLUDES, @c LIBDIR
 and @c BINDIR contain all include, library and binary directories relative to
-@c prebuilt.ROOT. No directory is added implicitly. An empty list means no
-directory for that role. Several directories per role are supported.
+the package's bundle root. No directory is added implicitly. An empty list
+means no directory for that role. Several directories per role are supported.
 
 For example, @c zlib may use @c host/zlib/1.3.1/Release/x86_64/include, or
 @c third-party/z/headers. @c Pt may be the directory of the logical Conan
@@ -192,8 +192,13 @@ package @c pt. All paths use @c / in the manifest, regardless of host OS;
 the importer converts them to native paths.
 
 The directory can be moved as a whole because it contains no absolute paths.
-The project calls @c Prebuilt-Import root once; that rule includes
-@c prebuilt.jam from the bundle directory.
+The project calls @c Prebuilt-Import root for each required bundle; that rule
+includes @c prebuilt.jam from the bundle directory and assigns
+@c prebuilt.<pkg>.ROOT to its packages. This root is importer state, not a
+manifest field. Repeating an import with an identical root argument does nothing.
+Import all required bundles before enabling packages. The caller is responsible
+for compatible bundles, unique package names across them and the correct import
+order. The importer adds no collision, dependency-completeness or ABI checks.
 
 @section jam-prebuilt-page-Manifest The prebuilt.jam Manifest
 
@@ -202,30 +207,33 @@ root. It assigns variables only: no rules, no include guard, and no toolset
 flags. The rules that use those variables live in @c jam/lib/prebuilt.jam.
 Unknown fields are ignored by Jam.
 
-Bundle-wide variables:
+The bundle's @c meta/format is the only format version. It remains @c 1 and
+covers the bundle layout and its Jam manifest.
 
-- @c prebuilt.VERSION is the file format version. The project requires @c 1.
+Bundle-wide variables, local to each import:
+
 - @c prebuilt.ID is the platform/bundle identity, also used for archive names.
 - @c prebuilt.PACKAGES lists the package names that have dotted keys.
 
 Per-package variables use the form @c prebuilt.<pkg>.<FIELD>. Omit empty
 lists except @c LINKDEPENDS, which is emitted for every package, including
-an explicitly empty assignment. Values are names, tokens, or paths relative to @c prebuilt.ROOT,
-never raw flags (@c -l, @c -I, @c -D, @c -framework, @c /LIBPATH):
+an explicitly empty assignment. Values are names, tokens, or paths relative to
+the package's bundle root, never raw flags
+(@c -l, @c -I, @c -D, @c -framework, @c /LIBPATH):
 
 - @c prebuilt.<pkg>.LIBS: library names inside the bundle
   (@c zlib, @c png16, @c ssl @c crypto). Not @c -lssl or @c zlib.lib.
-- @c prebuilt.<pkg>.DEPENDS: other packages in this bundle that
-  this one needs.
+- @c prebuilt.<pkg>.DEPENDS: direct dependencies, including packages supplied
+  by another imported bundle.
 - @c prebuilt.<pkg>.LINKDEPENDS: direct dependencies exported to link consumers.
   Each must also be in @c DEPENDS. Empty means no additional package link requirements.
 - @c prebuilt.<pkg>.SYSLIBS: OS linker names that are not in the archive
   (@c crypt32, @c ws2_32). Jam applies @c FLinkLibs.
 - @c prebuilt.<pkg>.FRAMEWORKS: macOS framework names.
 - @c prebuilt.<pkg>.DEFINES: preprocessor tokens, not @c -D.
-- @c prebuilt.<pkg>.INCLUDES: all include paths relative to @c prebuilt.ROOT.
-- @c prebuilt.<pkg>.LIBDIR: all library search/source paths relative to @c prebuilt.ROOT.
-- @c prebuilt.<pkg>.BINDIR: all binary source paths relative to @c prebuilt.ROOT.
+- @c prebuilt.<pkg>.INCLUDES: all include paths relative to the package's bundle root.
+- @c prebuilt.<pkg>.LIBDIR: all library search/source paths relative to the package's bundle root.
+- @c prebuilt.<pkg>.BINDIR: all binary source paths relative to the package's bundle root.
 - @c prebuilt.<pkg>.LINKFLAGS: extra linker flags.
 - @c prebuilt.<pkg>.RUNTIME_BIN: required runtime files assigned to the binary
   role, as bundle-relative paths, for example @c zlib/runtime/zlib1.dll.
@@ -251,12 +259,13 @@ link, usually none. This contract applies to shared and static libraries alike.
 Multiple libraries of one package, such as OpenSSL's ssl and crypto, remain
 in that package's @c LIBS list.
 
-@c Prebuilt-Enable imports the own metadata of a package and its bundle
+@c Prebuilt-Enable imports the own metadata of a package and its imported
 dependencies. It maps @c DEPENDS onto the common package interface without
 flattening the graph, and publishes @c LINKDEPENDS as @c pkg.LINKDEPENDS.
-Already selected providers and explicit usage hints are
-preserved. If libpng is in the bundle, zlib is in the bundle too. There are no
-version ranges or searches for a package outside the bundle.
+Already selected providers and explicit usage hints are preserved. Dependencies
+can come from another imported bundle; each package's component paths use its
+own root. There are no version ranges or automatic searches for additional
+bundles.
 
 The file does not set @c pkg.INCLUDES. @c Prebuilt-Enable fills the common
 package variables from the manifest.
@@ -265,7 +274,6 @@ Example:
 
 @code
 # prebuilt.jam
-prebuilt.VERSION  = 1 ;
 prebuilt.ID       = windows-x64-msvc-md ;
 prebuilt.PACKAGES = zlib libpng libjpeg freetype openssl ;
 
@@ -344,9 +352,10 @@ still raw, @c LINKFLAGS still extra flags), persists them with
 @c Package-Configure, and returns the package name. It does not set
 @c pkg.TARGET.
 
-Jamconfigure calls @c Prebuilt-Import root once after fetch. That binds the
-bundle. @c Prebuilt-Enable pkg fills still-empty @c pkg.* flag variables when
-the bundle lists that package, and does the same for its bundle dependencies.
+Jamconfigure calls @c Prebuilt-Import root after fetching its selected bundle.
+Other callers may import several bundles before enabling packages.
+@c Prebuilt-Enable pkg fills still-empty @c pkg.* flag variables when an
+imported bundle lists that package, and does the same for its imported dependencies.
 It also imports @c pkg.DEPENDS, publishes @c pkg.LINKDEPENDS including empty
 lists, and leaves @c pkg.TARGET empty. Configure
 probes include dependency requirements without copying them into the package's
@@ -394,7 +403,7 @@ selects the Pt-Ssl backend with sequential @c if ! $(WITH_SSL) steps:
 @c --with-mbedtls, then default openssl, then default mbedtls, then
 @c nossl. Success sets @c WITH_SSL and @c PT_SSL_IMPL.
 
-Consumer Jamfiles do not mention @c prebuilt.ROOT. They resolve one exported
+Consumer Jamfiles do not resolve prebuilt roots themselves. They resolve one exported
 package list for includes, defines and linking, then read the accessors:
 
 @code
@@ -481,21 +490,21 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
   download failure exits. Detects curl and tar itself.
 
 - @c Prebuilt-Import ( root ) \n
-  Binds the bundle at @c root, sets @c prebuilt.ROOT, includes @c prebuilt.jam,
-  and exits if @c prebuilt.VERSION is not @c 1. The caller invokes this once
-  when a prebuilt folder is selected.
+  Checks @c meta/format for @c 1, includes the bundle's @c prebuilt.jam and
+  assigns @c prebuilt.<pkg>.ROOT to its packages. Supports several bundles;
+  repeating an identical root argument does nothing. The caller ensures unique
+  package names and imports all required bundles before enabling packages.
 
 - @c Prebuilt-Enable ( pkg ) \n
-  Returns @c pkg when the loaded bundle lists it, empty otherwise. On
+  Returns @c pkg when an imported bundle lists it, empty otherwise. On
   success fills still-empty @c pkg.INCLUDES, @c pkg.DEFINES,
   @c pkg.LINKLIBS, @c pkg.LIBDIR, @c pkg.LINKFLAGS and @c pkg.DEPENDS
-  for it and its bundle dependencies, and publishes @c pkg.LINKDEPENDS,
+  for it and its imported dependencies, and publishes @c pkg.LINKDEPENDS,
   including empty lists. Preserves already selected providers
   and explicit hints. Leaves @c pkg.TARGET empty.
 
 - @c Prebuilt-Has ( pkg ) \n
-  Returns @c pkg when it is listed in @c prebuilt.PACKAGES, empty
-  otherwise.
+  Returns @c pkg when it belongs to an imported bundle, empty otherwise.
 
 - @c Prebuilt-Depends ( packages + ) \n
   Walks @c prebuilt.<pkg>.DEPENDS without duplicates. Named packages first,
@@ -503,7 +512,7 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
 
 - @c Prebuilt-IncludeDir ( packages + ) \n
   Only the explicit @c prebuilt.<pkg>.INCLUDES of the named packages,
-  resolved relative to the bundle root.
+  resolved relative to each package's bundle root.
 
 - @c Prebuilt-Defines ( packages + ) \n
   @c [ FDefines $(prebuilt.<pkg>.DEFINES) ] for the named packages only.
@@ -515,7 +524,7 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
 
 - @c Prebuilt-LibDir ( packages + ) \n
   Only the explicit @c prebuilt.<pkg>.LIBDIR of the named packages,
-  resolved relative to the bundle root. Used for library search paths
+  resolved relative to each package's bundle root. Used for library search paths
   and library-role deployment. Does not walk dependencies.
 
 - @c Prebuilt-LinkFlags ( packages + ) \n
@@ -524,7 +533,7 @@ file is @c prebuilt.jam. Toolset helpers stay in the project:
   @c LIBDIR.
 
 - @c Prebuilt-Packages \n
-  All package names exported by the bundle (@c prebuilt.PACKAGES).
+  All package names from the imported bundles, in import order.
 
 - @c Prebuilt-BinDir ( packages + ) \n
   All declared binary directories of the named packages.

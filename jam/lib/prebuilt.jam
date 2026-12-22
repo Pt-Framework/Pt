@@ -3,8 +3,8 @@ JAMBASE_PREBUILT_JAM_INCLUDED = true ;
 
 # prebuilt.jam
 #
-# Maps a prebuilt bundle onto the common package and component variables.
-# Loaded on demand by Jamconfigure. Prebuilt-Import root binds the bundle.
+# Maps prebuilt bundles onto the common package and component variables.
+# Loaded on demand by Jamconfigure. Prebuilt-Import root registers a bundle.
 # Prebuilt-Enable pkg fills still-empty metadata and component properties.
 # Provider selection and compiler/linker probes remain in Jamconfigure.
 
@@ -135,46 +135,47 @@ rule Prebuilt-Fetch-Url ( url : root : headers * )
 
 # Prebuilt-Import <root>
 #
-# Binds the bundle at root: sets prebuilt.ROOT, includes prebuilt.jam,
-# and checks prebuilt.VERSION (must be 1). Caller invokes this once
-# when a prebuilt folder is selected.
+# Registers the bundle at root after checking meta/format (must be 1).
+# Associates its packages with root. Repeated imports with the same root
+# argument do nothing. Import all required bundles before enabling packages.
 #
 rule Prebuilt-Import ( root )
 {
-    local format = [ FILE_GET_CONTENTS [ FDirName $(root) meta format ] ] ;
-    if $(format) != 1
+    if ! $(root) in $(prebuilt.IMPORTED_ROOTS)
     {
-        Exit "Error: unsupported prebuilt meta/format:" $(format) ;
-    }
+        local format = [ FILE_GET_CONTENTS [ FDirName $(root) meta format ] ] ;
+        if $(format) != 1
+        {
+            Exit "Error: unsupported prebuilt meta/format:" $(format) ;
+        }
 
-    if ! $(prebuilt.VERSION)
-    {
+        local prebuilt.PACKAGES prebuilt.ID ;
         local jamfile = [ FDirName $(root) prebuilt.jam ] ;
 
         include $(jamfile) ;
 
-        if $(prebuilt.VERSION) != 1
+        for local pkg in $(prebuilt.PACKAGES)
         {
-            Exit "Error: unsupported prebuilt.VERSION:" $(prebuilt.VERSION) ;
+            prebuilt.$(pkg).ROOT = $(root) ;
         }
 
+        prebuilt.IMPORTED_PACKAGES += $(prebuilt.PACKAGES) ;
+        prebuilt.IMPORTED_ROOTS += $(root) ;
     }
-
-    prebuilt.ROOT = $(root) ;
 }
 
 # Prebuilt-Packages
 #
-# Names of all packages exported by the prefix.
+# Names of all imported packages, in import order.
 #
 rule Prebuilt-Packages
 {
-    return $(prebuilt.PACKAGES) ;
+    return $(prebuilt.IMPORTED_PACKAGES) ;
 }
 
 # Resolves a canonical bundle-relative path to a native path.
 #
-rule Prebuilt-Path ( path )
+rule Prebuilt-Path ( root : path )
 {
     local parts = [ SPLIT_BY_CHARACTERS $(path) : "/" ] ;
 
@@ -184,7 +185,7 @@ rule Prebuilt-Path ( path )
         Exit "Error: invalid bundle-relative prebuilt path:" $(path) ;
     }
 
-    local result = $(prebuilt.ROOT) ;
+    local result = $(root) ;
     for local part in $(parts)
     {
         if $(part) != "."
@@ -198,13 +199,13 @@ rule Prebuilt-Path ( path )
 
 # Converts bundle-relative paths to native paths.
 #
-rule Prebuilt-Paths ( paths * )
+rule Prebuilt-Paths ( root : paths * )
 {
     local result ;
 
     for local path in $(paths)
     {
-        result += [ Prebuilt-Path $(path) ] ;
+        result += [ Prebuilt-Path $(root) : $(path) ] ;
     }
 
     return $(result) ;
@@ -212,10 +213,10 @@ rule Prebuilt-Paths ( paths * )
 
 # Prebuilt-Enable <pkg>
 #
-# Returns <pkg> when the loaded bundle lists it, empty otherwise. Fills
+# Returns <pkg> when an imported bundle lists it, empty otherwise. Fills
 # still-empty package metadata and component properties for the package and
 # its dependencies. Already selected providers and nonempty -s overrides
-# are left unchanged. Only bundle-supplied paths are rebased below the root.
+# are left unchanged. Bundle-supplied paths use their owning package's root.
 # Does not set TARGET or FOUND; the package Configure rule validates the hints.
 #
 rule Prebuilt-Enable ( pkg )
@@ -229,11 +230,13 @@ rule Prebuilt-Enable ( pkg )
         local package = $(pending[1]) ;
         pending = $(pending[2-]) ;
 
-        if $(package) in $(prebuilt.PACKAGES) && ! $(package) in $(seen)
+        if $(package) in [ Prebuilt-Packages ] && ! $(package) in $(seen)
         {
             seen += $(package) ;
             if ! [ Package-Avail $(package) ]
             {
+                local root = $(prebuilt.$(package).ROOT) ;
+
                 $(package).VERSION ?= $(prebuilt.$(package).VERSION) ;
                 $(package).COMPONENTS ?= $(prebuilt.$(package).COMPONENTS) ;
                 $(package).DEPENDS ?= $(prebuilt.$(package).DEPENDS) ;
@@ -251,25 +254,25 @@ rule Prebuilt-Enable ( pkg )
                     if ! [ Package-Files-Of $(component) ]
                     {
                         $(component).LOCATION =
-                            [ Prebuilt-Paths $(prebuilt.$(component).LOCATION) ] ;
+                            [ Prebuilt-Paths $(root) : $(prebuilt.$(component).LOCATION) ] ;
                     }
 
                     if ! [ Package-LinkFiles-Of $(component) ]
                     {
                         $(component).LINK_LOCATION =
-                            [ Prebuilt-Paths $(prebuilt.$(component).LINK_LOCATION) ] ;
+                            [ Prebuilt-Paths $(root) : $(prebuilt.$(component).LINK_LOCATION) ] ;
                     }
 
                     if ! [ Package-Includes-Of $(component) ]
                     {
                         Package-SetIncludes-Of $(component) :
-                            [ Prebuilt-Paths $(prebuilt.$(component).INCLUDES) ] ;
+                            [ Prebuilt-Paths $(root) : $(prebuilt.$(component).INCLUDES) ] ;
                     }
 
                     if ! [ Package-LinkLibs-Of $(component) ]
                     {
                         Package-SetLinkLibs-Of $(component) :
-                            [ Prebuilt-Paths $(prebuilt.$(component).LINK_LIBRARIES) ] ;
+                            [ Prebuilt-Paths $(root) : $(prebuilt.$(component).LINK_LIBRARIES) ] ;
                     }
                 }
             }
