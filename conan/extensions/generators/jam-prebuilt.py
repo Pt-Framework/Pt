@@ -381,10 +381,14 @@ def _collect(conanfile, names, strict):
 #############################################################################
 
 def _path_text(path, root):
-    """Absolute posix path without root, otherwise relative to root."""
+    """Absolute native path without root, otherwise relative posix path.
+
+    Native separators matter for jam: the Windows copy command reads a slash
+    in a source path as a switch.
+    """
     path = _Path(os.path.abspath(path))
     if root is None:
-        return path.as_posix()
+        return str(path)
     try:
         relative = _Path(os.path.relpath(path, root))
     except ValueError as error:

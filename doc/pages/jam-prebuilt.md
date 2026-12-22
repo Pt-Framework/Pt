@@ -371,8 +371,8 @@ deployers and generators, and neither needs the other.
 
 Without further configuration, @c JamPrebuilt writes
 @c packages.jam to the generators folder. It contains the package variables
-with absolute paths of the package folders, as seen after any deployer, and
-assigns them with @c ?=. Pass it to configure:
+with absolute native paths of the package folders, as seen after any deployer,
+and assigns them with @c ?=. Pass it to configure:
 
 @code
 conan install conan --build=missing -g JamPrebuilt
