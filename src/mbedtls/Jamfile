@@ -1,6 +1,6 @@
 SubDir mbedtls.TOP ;
 
-SubDirHdrs [ Package-Includes mbedtls ] ;
+SubDirHdrs [ Package-Includes-Of mbedtls.archive ] ;
 
 if [ Builtin-Get mbedtls : OUTPUT_OBJECT ]
 {

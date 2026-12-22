@@ -5,19 +5,26 @@ SubDirC++Flags [ FDefines PT_SSL_API_EXPORT ] ;
 SubDirObjects $(PT_OUTPUT_OBJECT) Pt-Ssl ;
 
 local deps ;
-if $(PT_SSL_IMPL) = openssl || $(PT_SSL_IMPL) = mbedtls
+
+if $(PT_SSL_IMPL) = openssl
 {
-    deps = [ Package-LinkDependencies $(PT_SSL_IMPL) ] ;
+    deps = [ Package-Requirements-Of openssl.ssl ] ;
 }
 
-if [ Package-Includes $(deps) ]
+if $(PT_SSL_IMPL) = mbedtls
 {
-    SubDirHdrs [ Package-Includes $(deps) ] ;
+    deps = [ Package-Requirements-Of mbedtls ] ;
 }
 
-if [ Package-Defines $(deps) ]
+if [ Package-Includes-Of $(deps) ]
 {
-    SubDirC++Flags [ Package-Defines $(deps) ] ;
+    SubDirHdrs [ Package-Includes-Of $(deps) ] ;
+}
+
+if [ Package-Defines-Of $(deps) ] || [ Package-CFlags-Of $(deps) ]
+{
+    SubDirC++Flags [ FDefines [ Package-Defines-Of $(deps) ] ]
+                   [ Package-CFlags-Of $(deps) ] ;
 }
 
 PT_SSL_SUBDIR = [ FDirName $(PT_TOP) src Pt-Ssl $(PT_SSL_IMPL) ] ;
@@ -36,14 +43,9 @@ LinkSharedLibraries Pt-Ssl : Pt Pt-Net Pt-System ;
 MakeLocate Pt-Ssl : $(PT_OUTPUT_TARGET) ;
 MakeInstall Pt-Ssl : $(PT_INSTALL_LIBDIR) ;
 
-if [ Package-Target $(deps) ]
-{
-    LinkLibraries Pt-Ssl : [ Package-Target $(deps) ] ;
-}
-
-LinkLibs Pt-Ssl : [ Package-LinkLibs $(deps) ] ;
-LinkFlags Pt-Ssl : [ FLibPath [ Package-LibDir $(deps) ] ]
-                   [ Package-LinkFlags $(deps) ] ;
+LinkLibraries Pt-Ssl : [ Package-Libraries-Of $(deps) ] ;
+LinkSharedLibraries Pt-Ssl : [ Package-SharedLibraries-Of $(deps) ] ;
+LinkLibs Pt-Ssl : [ Package-LinkArguments-Of $(deps) ] ;
 
 if $(WITH_SSL)
 {

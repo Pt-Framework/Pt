@@ -50,43 +50,45 @@ rule Freetype-ConfigureLink ( includes * : defines * : linklibs * : libdir * : l
 
 # Freetype-Configure pkg
 #
-# Reads pkg.* as hints. Probes for a system freetype installation by
-# trying pkg-config first (if no hints have been provided), then falling
-# back to compile-probes with toolset-neutral library flags.
+# Uses pkg-config only without a package or explicit component usage.
+# Tests declared components and their public requirements without fallback.
+# Otherwise tests supplied usage, standard include paths when none are supplied,
+# and default libraries with Freetype-ConfigureLink.
 #
-# On success writes the five flag variables unmerged through Package-Set*,
-# persists them with Package-Configure, and returns pkg. On failure
-# returns empty and leaves the variables unchanged. Does not set
-# pkg.TARGET.
+# On success preserves declared components or publishes a new interface
+# component, then persists with Package-Configure and returns pkg.
+# On failure returns empty and leaves the properties unchanged.
 
 rule Freetype-Configure ( pkg )
 {
+    local component = $(pkg) ;
+
+    local includes = [ Package-Includes-Of $(component) ] ;
+    local defines = [ Package-Defines-Of $(component) ] ;
+    local cflags = [ Package-CFlags-Of $(component) ] ;
+    local linklibs = [ Package-LinkLibs-Of $(component) ] ;
+    local linkflags = [ Package-LinkFlags-Of $(component) ] ;
+    local requires = [ Package-Requires-Of $(component) ] ;
+
     local result ;
-    local includes  = [ Package-Includes $(pkg) ] ;
-    local defines   = [ Package-Defines $(pkg) ] ;
-    local linklibs  = [ Package-LinkLibs $(pkg) ] ;
-    local libdir    = [ Package-LibDir $(pkg) ] ;
-    local linkflags = [ Package-LinkFlags $(pkg) ] ;
 
-    local depends = [ Package-Depends $(pkg) ] ;
-
-    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines) &&
-       ! $(linkflags) && ! $(depends)
+    if ! $(includes) && ! $(defines) && ! $(cflags) && ! $(linklibs) &&
+       ! $(linkflags) && ! [ Package-Components $(pkg) ] && ! $(requires)
     {
         Load pkgconfig.jam ;
 
         if [ PkgConfig-Exists freetype2 ]
         {
             local _includes = [ PkgConfig-Includes freetype2 ] ;
-            local _defines = [ PkgConfig-CFlags freetype2 ] ;
+            local _cflags = [ PkgConfig-CFlags freetype2 ] ;
             local _linklibs = [ PkgConfig-LinkLibs freetype2 ] ;
             local _linkflags = [ PkgConfig-LinkFlags freetype2 ] ;
 
-            if [ Freetype-Probe $(_includes) : $(_defines)
+            if [ Freetype-Probe $(_includes) : $(_cflags)
                                : $(_linklibs) : : $(_linkflags) ]
             {
                 includes = $(_includes) ;
-                defines = $(_defines) ;
+                cflags = $(_cflags) ;
                 linklibs = $(_linklibs) ;
                 linkflags = $(_linkflags) ;
                 result = $(pkg) ;
@@ -94,41 +96,48 @@ rule Freetype-Configure ( pkg )
         }
     }
 
-    if ! $(result)
-    {
-        local dependencies = [ Package-Dependencies $(depends) ] ;
-        local _paths = $(includes) ;
-        local _includes = $(_paths) [ Package-Includes $(dependencies) ] ;
-        local _defines = $(defines) [ Package-Defines $(dependencies) ] ;
-        local _linkflags = $(linkflags) ;
-        _linkflags += [ Package-LinkLibs $(dependencies) ] ;
-        _linkflags += [ FLibPath [ Package-LibDir $(dependencies) ] ] ;
-        _linkflags += [ Package-LinkFlags $(dependencies) ] ;
+    local _components = [ Package-Components $(pkg) ] ;
 
-        local hdr = [ Freetype-Probe $(_includes) : $(_defines) ] ;
+    if ! $(result) && $(_components)
+    {
+        local required = [ Package-Requirements-Of $(_components) ] ;
+
+        local _includes = [ Package-Includes-Of $(required) ] ;
+        local _cflags = [ FDefines [ Package-Defines-Of $(required) ] ]
+                        [ Package-CFlags-Of $(required) ] ;
+        local _linklibs = [ Package-LinkArguments-Of $(required) ] ;
+
+        if [ Freetype-Probe $(_includes) : $(_cflags) : $(_linklibs) : : ]
+        {
+            result = $(pkg) ;
+        }
+    }
+
+    if ! $(result) && ! $(_components)
+    {
+        local _includes = $(includes) ;
+        local _cflags = [ FDefines $(defines) ] $(cflags) ;
+        local hdr = [ Freetype-Probe $(_includes) : $(_cflags) ] ;
 
         if ! $(hdr) && ! $(includes)
         {
-            _paths = /usr/include/freetype2 /usr/include ;
-            _includes = $(_paths) [ Package-Includes $(dependencies) ] ;
-            hdr = [ Freetype-Probe $(_includes) : $(_defines) ] ;
+            _includes = /usr/include/freetype2 /usr/include ;
+            hdr = [ Freetype-Probe $(_includes) : $(_cflags) ] ;
         }
 
         if ! $(hdr) && ! $(includes)
         {
-            _paths = /usr/local/include/freetype2 /usr/local/include ;
-            _includes = $(_paths) [ Package-Includes $(dependencies) ] ;
-            hdr = [ Freetype-Probe $(_includes) : $(_defines) ] ;
+            _includes = /usr/local/include/freetype2 /usr/local/include ;
+            hdr = [ Freetype-Probe $(_includes) : $(_cflags) ] ;
         }
 
         if $(hdr)
         {
-            local _linklibs = [ Freetype-ConfigureLink $(_includes) : $(_defines)
-                                                    : $(linklibs) : $(libdir)
-                                                    : $(_linkflags) ] ;
+            local _linklibs = [ Freetype-ConfigureLink $(_includes) : $(_cflags)
+                                                     : $(linklibs) : : $(linkflags) ] ;
             if $(_linklibs)
             {
-                includes = $(_paths) ;
+                includes = $(_includes) ;
                 linklibs = $(_linklibs) ;
                 result = $(pkg) ;
             }
@@ -137,11 +146,18 @@ rule Freetype-Configure ( pkg )
 
     if $(result)
     {
-        Package-SetIncludes $(pkg) : $(includes) ;
-        Package-SetDefines $(pkg) : $(defines) ;
-        Package-SetLinkLibs $(pkg) : $(linklibs) ;
-        Package-SetLibDir $(pkg) : $(libdir) ;
-        Package-SetLinkFlags $(pkg) : $(linkflags) ;
+        if ! $(_components)
+        {
+            Package-SetComponents $(pkg) : $(pkg) ;
+            Package-SetType-Of $(component) : interface ;
+            Package-SetIncludes-Of $(component) : $(includes) ;
+            Package-SetDefines-Of $(component) : $(defines) ;
+            Package-SetCFlags-Of $(component) : $(cflags) ;
+            Package-SetLinkLibs-Of $(component) : ;
+            Package-SetLinkFlags-Of $(component) : $(linklibs) $(linkflags) ;
+            Package-SetRequires-Of $(component) : $(requires) ;
+        }
+
         Package-Configure $(pkg) ;
     }
 

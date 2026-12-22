@@ -3,11 +3,11 @@ SubDirHdrs $(PT_TOP)/include ;
 SubDirObjects $(PT_OUTPUT_OBJECT) Pt-Gfx ;
 
 local PNG_TEST_SOURCES ;
-local deps = [ Package-LinkDependencies libpng ] ;
+local deps = [ Package-Requirements-Of libpng ] ;
 
-if [ Package-Includes libpng ]
+if [ Package-Includes-Of libpng ]
 {
-    SubDirHdrs [ Package-Includes $(deps) ] ;
+    SubDirHdrs [ Package-Includes-Of $(deps) ] ;
     PNG_TEST_SOURCES = PngTest.cpp ;
 }
 

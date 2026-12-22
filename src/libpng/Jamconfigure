@@ -1,6 +1,8 @@
 # Included by Builtin-Configure after libpng.TOP is set.
 
-Package-SetIncludes libpng : [ Builtin-Top libpng ] ;
-Package-SetTarget libpng : libpng ;
+Package-SetComponents libpng : libpng ;
+Package-SetType-Of libpng : archive ;
+Package-SetIncludes-Of libpng : [ Builtin-Top libpng ] ;
+Package-SetTarget-Of libpng : libpng ;
 Package-SetDepends libpng : zlib ;
-Package-SetLinkDepends libpng : zlib ;
+Package-SetRequires-Of libpng : zlib ;

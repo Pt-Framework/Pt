@@ -3,27 +3,99 @@ JAMBASE_PACKAGE_JAM_INCLUDED = true ;
 
 # package.jam
 #
-# Common variable interface for source and prebuilt packages. A package
-# name pkg exposes its own pkg.INCLUDES, pkg.DEFINES, pkg.LINKLIBS,
-# pkg.LIBDIR, pkg.LINKFLAGS and pkg.TARGET, plus direct pkg.DEPENDS
-# and exported pkg.LINKDEPENDS. Package-Dependencies expands the full graph;
-# Package-LinkDependencies expands the consumer link graph. This module
-# knows nothing about prebuilt bundles, source package roots, configure
-# options, or resolution order.
+# Common variable interface for source, prebuilt and system packages. Packages
+# expose VERSION, COMPONENTS and direct package DEPENDS. Components expose
+# their own usage, artifacts, public REQUIRES and private DYLD_REQUIRES.
+# This module knows nothing about prebuilt bundles, source package roots,
+# configure options, or provider selection order.
 #
-# pkg.INCLUDES is raw include directories. pkg.DEFINES is formatted
-# compiler flags (-DFOO=1 / /DFOO=1), the result of FDefines.
-# pkg.LINKLIBS is link-library flags. pkg.LIBDIR is raw library search
-# directories. pkg.LINKFLAGS is extra linker flags. pkg.TARGET is the
-# Jam target name of a source-built library. Consumers call
-# LinkLibraries with that name when it is set. They also apply
-# LINKLIBS, FLibPath of LIBDIR, and LINKFLAGS. Empty lists are omitted.
+# Component names and stored properties use dots: openssl.ssl owns
+# openssl.ssl.TYPE. A component named like its package uses just that name:
+# zlib owns zlib.TYPE. Package metadata uses the same package name with
+# separate fields, for example openssl.VERSION or zlib.COMPONENTS.
 #
-# pkg.FOUND is the persisted availability flag: yes after
-# Package-Configure, otherwise empty. Package-Avail returns this flag.
+# INCLUDES contains raw directories and DEFINITIONS contains raw preprocessor
+# tokens, formatted with FDefines at the consumer boundary. LOCATION and
+# LINK_LOCATION identify concrete artifacts. TARGET binds a source component
+# to an existing Jam library target; it is not a prebuilt manifest property.
 #
-# Direct assignment to the dotted names remains valid. The accessors
-# are the preferred form so callers do not spell the names by hand.
+# Package-Requirements-Of expands the public compile/link interface.
+# Package-RuntimeRequirements-Of also follows private runtime requirements.
+# Usage getters read only their named components; they do not walk the graph.
+#
+# pkg.FOUND is the persisted availability flag: yes after Package-Configure,
+# otherwise empty. Setting properties does not select or verify a provider.
+# Getters do not scan variables or move data. Setters use the same dotted
+# property names as direct assignments, manifests and -s overrides.
+# This module does not parse command-line definitions or rename variables.
+
+# Package-Property <packages> : <field> (internal)
+#
+# Reads a package property from each named package and combines the values.
+# Reads each package once. Does not include properties of dependencies or
+# remove repeated values within a property.
+#
+# [ Package-Property openssl : VERSION ] reads openssl.VERSION.
+#
+rule Package-Property ( packages * : field )
+{
+    local result ;
+    local seen ;
+
+    for local pkg in $(packages)
+    {
+        if ! $(pkg) in $(seen)
+        {
+            local property = $(pkg).$(field) ;
+            result += $($(property)) ;
+            seen += $(pkg) ;
+        }
+    }
+
+    return $(result) ;
+}
+
+# Package-Property-Of <components> : <field> (internal)
+#
+# Reads the requested property from each component and combines the values.
+# Each named component is read only once.
+# Properties of dependencies are not included.
+#
+# Pt.Pt-Http.INCLUDES = sdk/include ;
+# [ Package-Property-Of Pt.Pt-Http : INCLUDES ] returns sdk/include.
+#
+rule Package-Property-Of ( components * : field )
+{
+    local result ;
+    local seen ;
+
+    for local component in $(components)
+    {
+        if ! $(component) in $(seen)
+        {
+            local property = $(component).$(field) ;
+
+            result += $($(property)) ;
+            seen += $(component) ;
+        }
+    }
+
+    return $(result) ;
+}
+
+# Package-SetProperty-Of <component> : <field> : <values> (internal)
+#
+# Assigns values to one component's property, replacing the previous values.
+# An empty value list clears the property.
+#
+# Package-SetProperty-Of Pt.Pt-Http : INCLUDES : sdk/include ;
+# sets Pt.Pt-Http.INCLUDES to sdk/include.
+#
+rule Package-SetProperty-Of ( component : field : values * )
+{
+    local property = $(component).$(field) ;
+    $(property) = $(values) ;
+}
 
 # Package-Avail <pkg>
 #
@@ -35,176 +107,99 @@ rule Package-Avail ( pkg )
     return $($(name)) ;
 }
 
-# internal
-rule Package-Property ( packages * : field )
+# Package-Version <pkg>
+#
+# Returns the package version, not the bundle release version.
+#
+rule Package-Version ( pkg )
+{
+    return [ Package-Property $(pkg) : VERSION ] ;
+}
+
+# Package-Components <packages>
+#
+# Returns the declared component names with their package prefix.
+# A component named like its package uses just the package name.
+# Does not select components or resolve their requirements.
+#
+# openssl.COMPONENTS = ssl crypto ;
+# [ Package-Components openssl ] returns openssl.ssl openssl.crypto.
+# zlib.COMPONENTS = zlib ;
+# [ Package-Components zlib ] returns zlib.
+#
+rule Package-Components ( packages * )
 {
     local result ;
-    local seen ;
 
     for local pkg in $(packages)
     {
-        if ! $(pkg) in $(seen)
+        local names = [ Package-Property $(pkg) : COMPONENTS ] ;
+
+        for local name in $(names)
         {
-            local name = $(pkg).$(field) ;
-            result += $($(name)) ;
-            seen += $(pkg) ;
+            if $(name) = $(pkg)
+            {
+                result += $(pkg) ;
+            }
+            else
+            {
+                result += $(pkg).$(name) ;
+            }
         }
     }
 
     return $(result) ;
 }
 
-# Package-Includes <packages>
+# Replaces the package's component names, without package qualification.
 #
-# Returns the named packages' own raw include directories, in list order.
-#
-rule Package-Includes ( packages * )
+rule Package-SetComponents ( pkg : names * )
 {
-    return [ Package-Property $(packages) : INCLUDES ] ;
+    $(pkg).COMPONENTS = $(names) ;
 }
 
-# Package-Defines <packages>
+# Returns source targets of the packages' declared components.
 #
-# Returns the named packages' own formatted compiler flags
-# (the result of FDefines). Empty if unset.
+# [ Package-Targets zlib ] returns libz.
 #
-rule Package-Defines ( packages * )
+rule Package-Targets ( packages * )
 {
-    return [ Package-Property $(packages) : DEFINES ] ;
-}
-
-# Package-LinkLibs <packages>
-#
-# Returns the named packages' own link-library flags without token deduplication.
-#
-rule Package-LinkLibs ( packages * )
-{
-    return [ Package-Property $(packages) : LINKLIBS ] ;
-}
-
-# Package-LibDir <packages>
-#
-# Returns the named packages' own raw library search directories.
-# The caller applies FLibPath when passing
-# the result to LinkFlags.
-#
-rule Package-LibDir ( packages * )
-{
-    return [ Package-Property $(packages) : LIBDIR ] ;
-}
-
-# Package-LinkFlags <packages>
-#
-# Returns the named packages' own extra linker flags without reordering tokens.
-#
-rule Package-LinkFlags ( packages * )
-{
-    return [ Package-Property $(packages) : LINKFLAGS ] ;
-}
-
-# Package-Target <packages>
-#
-# Returns the named packages' own source-built library targets.
-# A single-package query detects whether that package is builtin.
-#
-rule Package-Target ( packages * )
-{
-    return [ Package-Property $(packages) : TARGET ] ;
+    return [ Package-Targets-Of [ Package-Components $(packages) ] ] ;
 }
 
 # Returns only the named packages' direct dependency declarations.
+#
+# freetype.DEPENDS = libpng zlib ;
+# [ Package-Depends freetype ] returns libpng zlib, not their includes or libraries.
+#
 rule Package-Depends ( packages * )
 {
     return [ Package-Property $(packages) : DEPENDS ] ;
 }
 
 # Replaces the package's direct dependencies with package names, not targets.
+#
+# Package-SetDepends freetype : libpng zlib ;
+# sets freetype.DEPENDS to libpng zlib.
+#
 rule Package-SetDepends ( pkg : packages * )
 {
     local name = $(pkg).DEPENDS ;
     $(name) = $(packages) ;
 }
 
-# Returns only the named packages' exported direct link dependencies.
-rule Package-LinkDepends ( packages * )
+# Package-Dependencies <packages>
+#
+# Returns the inputs and their transitive package dependencies once.
+# Resolves package metadata only, not component usage or artifacts.
+#
+# freetype.DEPENDS = libpng ;
+# libpng.DEPENDS = zlib ;
+# [ Package-Dependencies freetype ] returns freetype libpng zlib.
+#
+rule Package-Dependencies ( packages * )
 {
-    return [ Package-Property $(packages) : LINKDEPENDS ] ;
-}
-
-# Replaces the exported link interface. Empty means no exported dependencies.
-rule Package-SetLinkDepends ( pkg : packages * )
-{
-    local name = $(pkg).LINKDEPENDS ;
-    $(name) = $(packages) ;
-}
-
-# Package-SetIncludes <pkg> : <values>
-#
-# Replaces pkg.INCLUDES with values. values are raw include
-# directories.
-#
-rule Package-SetIncludes ( pkg : values * )
-{
-    local name = $(pkg).INCLUDES ;
-    $(name) = $(values) ;
-}
-
-# Package-SetDefines <pkg> : <values>
-#
-# Replaces pkg.DEFINES with values. values are formatted compiler
-# flags (the result of FDefines), not raw preprocessor tokens.
-#
-rule Package-SetDefines ( pkg : values * )
-{
-    local name = $(pkg).DEFINES ;
-    $(name) = $(values) ;
-}
-
-# Package-SetLinkLibs <pkg> : <values>
-#
-# Replaces pkg.LINKLIBS with values. values are link-library flags.
-#
-rule Package-SetLinkLibs ( pkg : values * )
-{
-    local name = $(pkg).LINKLIBS ;
-    $(name) = $(values) ;
-}
-
-# Package-SetLibDir <pkg> : <values>
-#
-# Replaces pkg.LIBDIR with values. values are raw library search
-# directories, not the result of FLibPath.
-#
-rule Package-SetLibDir ( pkg : values * )
-{
-    local name = $(pkg).LIBDIR ;
-    $(name) = $(values) ;
-}
-
-# Package-SetLinkFlags <pkg> : <values>
-#
-# Replaces pkg.LINKFLAGS with values. values are extra linker flags.
-#
-rule Package-SetLinkFlags ( pkg : values * )
-{
-    local name = $(pkg).LINKFLAGS ;
-    $(name) = $(values) ;
-}
-
-# Package-SetTarget <pkg> : <values>
-#
-# Replaces pkg.TARGET with the package's own source-built library targets.
-#
-rule Package-SetTarget ( pkg : values * )
-{
-    local name = $(pkg).TARGET ;
-    $(name) = $(values) ;
-}
-
-# internal
-rule Package-Dependecies-Impl ( packages * : field )
-{
-    local remaining ;
+    local result ;
     local pending = $(packages) ;
 
     while $(pending)
@@ -212,23 +207,312 @@ rule Package-Dependecies-Impl ( packages * : field )
         local pkg = $(pending[1]) ;
         pending = $(pending[2-]) ;
 
-        if ! $(pkg) in $(remaining)
+        if ! $(pkg) in $(result)
         {
-            local known ;
-
-            for local field in INCLUDES DEFINES LINKLIBS LIBDIR LINKFLAGS
-                               TARGET DEPENDS LINKDEPENDS FOUND
-            {
-                known += [ Package-Property $(pkg) : $(field) ] ;
-            }
-
-            if ! $(known)
+            if ! [ Package-Components $(pkg) ]
             {
                 Exit "Error: unknown package:" $(pkg) ;
             }
 
-            remaining += $(pkg) ;
-            pending += [ Package-Property $(pkg) : $(field) ] ;
+            result += $(pkg) ;
+            pending += [ Package-Depends $(pkg) ] ;
+        }
+    }
+
+    return $(result) ;
+}
+
+# Returns the named components' own artifact types.
+#
+rule Package-Type-Of ( components * )
+{
+    return [ Package-Property-Of $(components) : TYPE ] ;
+}
+
+# Replaces the component's artifact type, independent of its provider.
+#
+rule Package-SetType-Of ( component : value )
+{
+    Package-SetProperty-Of $(component) : TYPE : $(value) ;
+}
+
+# Returns the named components' own primary artifact paths.
+#
+rule Package-Files-Of ( components * )
+{
+    return [ Package-Property-Of $(components) : LOCATION ] ;
+}
+
+# Returns the named components' own separate link artifact paths.
+#
+rule Package-LinkFiles-Of ( components * )
+{
+    return [ Package-Property-Of $(components) : LINK_LOCATION ] ;
+}
+
+# Package-Includes-Of <components>
+#
+# Returns only the named components' own raw include directories, in list order.
+#
+rule Package-Includes-Of ( components * )
+{
+    return [ Package-Property-Of $(components) : INCLUDES ] ;
+}
+
+# Replaces the component's own raw include directories.
+#
+rule Package-SetIncludes-Of ( component : values * )
+{
+    Package-SetProperty-Of $(component) : INCLUDES : $(values) ;
+}
+
+# Package-Defines-Of <components>
+#
+# Returns raw preprocessor tokens. The caller applies FDefines.
+#
+rule Package-Defines-Of ( components * )
+{
+    return [ Package-Property-Of $(components) : DEFINITIONS ] ;
+}
+
+# Replaces the component's raw preprocessor tokens. An empty list clears them.
+#
+# Package-SetDefines-Of openssl.ssl : OPENSSL_API_COMPAT=30000 ;
+# sets openssl.ssl.DEFINITIONS to OPENSSL_API_COMPAT=30000.
+#
+rule Package-SetDefines-Of ( component : values * )
+{
+    Package-SetProperty-Of $(component) : DEFINITIONS : $(values) ;
+}
+
+# Returns additional native flags for C and C++, without formatting or reordering.
+#
+rule Package-CFlags-Of ( components * )
+{
+    return [ Package-Property-Of $(components) : COMPILE_FLAGS ] ;
+}
+
+# Replaces the component's native C/C++ flags. An empty list clears them.
+#
+# Package-SetCFlags-Of openssl.ssl : /W4 ;
+# sets openssl.ssl.COMPILE_FLAGS to /W4.
+#
+rule Package-SetCFlags-Of ( component : values * )
+{
+    Package-SetProperty-Of $(component) : COMPILE_FLAGS : $(values) ;
+}
+
+# Returns native component linker arguments without reordering tokens.
+#
+rule Package-LinkFlags-Of ( components * )
+{
+    return [ Package-Property-Of $(components) : LINK_FLAGS ] ;
+}
+
+# Replaces the component's native linker flags, keeping their order and repeats.
+# An empty list clears them.
+#
+# Package-SetLinkFlags-Of openssl.crypto : /DEFAULTLIB:bcrypt.lib ;
+# sets openssl.crypto.LINK_FLAGS to /DEFAULTLIB:bcrypt.lib.
+#
+rule Package-SetLinkFlags-Of ( component : values * )
+{
+    Package-SetProperty-Of $(component) : LINK_FLAGS : $(values) ;
+}
+
+# Package-LinkLibs-Of <components>
+#
+# Returns only the named components' own raw additional library paths.
+#
+rule Package-LinkLibs-Of ( components * )
+{
+    return [ Package-Property-Of $(components) : LINK_LIBRARIES ] ;
+}
+
+# Replaces the component's additional library paths. An empty list clears them.
+#
+# Package-SetLinkLibs-Of openssl.crypto : system.lib ;
+# sets openssl.crypto.LINK_LIBRARIES to system.lib.
+#
+rule Package-SetLinkLibs-Of ( component : values * )
+{
+    Package-SetProperty-Of $(component) : LINK_LIBRARIES : $(values) ;
+}
+
+# Package-LinkArguments-Of <components>
+#
+# Returns concrete external link artifacts, additional library files and native
+# linker arguments in component order. Source targets are linked separately
+# through the existing library rules. Does not resolve requirements again or
+# deduplicate raw linker tokens. Pass the result to LinkLibs, after objects.
+#
+rule Package-LinkArguments-Of ( components * )
+{
+    local result ;
+    local seen ;
+
+    for local component in $(components)
+    {
+        if ! $(component) in $(seen)
+        {
+            local type = [ Package-Type-Of $(component) ] ;
+            if ! $(type) in archive dylib interface
+            {
+                Exit "Error: component is not linkable:" $(component) ;
+            }
+
+            local paths ;
+            if ! [ Package-Targets-Of $(component) ] && $(type) != interface
+            {
+                paths = [ Package-LinkFiles-Of $(component) ] ;
+                if ! $(paths)
+                {
+                    paths = [ Package-Files-Of $(component) ] ;
+                }
+            }
+
+            paths += [ Package-LinkLibs-Of $(component) ] ;
+            for local path in $(paths)
+            {
+                result += \"$(path)\" ;
+            }
+
+            result += [ Package-LinkFlags-Of $(component) ] ;
+            seen += $(component) ;
+        }
+    }
+
+    return $(result) ;
+}
+
+
+# Package-Targets-Of <components> : <type>
+#
+# Returns source-built targets, optionally filtered by artifact type.
+# Consumes an already resolved list and returns each target once.
+#
+rule Package-Targets-Of ( components * : type ? )
+{
+    local result ;
+
+    for local component in $(components)
+    {
+        if ! $(type) || [ Package-Type-Of $(component) ] = $(type)
+        {
+            local target = [ Package-Property-Of $(component) : TARGET ] ;
+            if $(target) && ! $(target) in $(result)
+            {
+                result += $(target) ;
+            }
+        }
+
+    }
+    return $(result) ;
+}
+
+# Returns source-built static library targets for LinkLibraries.
+# Does not resolve component requirements.
+#
+# zlib.TYPE = archive ;
+# zlib.TARGET = libz ;
+# [ Package-Libraries-Of zlib ] returns libz.
+#
+rule Package-Libraries-Of ( components * )
+{
+    return [ Package-Targets-Of $(components) : archive ] ;
+}
+
+# Returns source-built shared library targets for LinkSharedLibraries.
+# Does not resolve component requirements.
+#
+# Pt.Pt-Http.TYPE = dylib ;
+# Pt.Pt-Http.TARGET = Pt-Http ;
+# [ Package-SharedLibraries-Of Pt.Pt-Http ] returns Pt-Http.
+#
+rule Package-SharedLibraries-Of ( components * )
+{
+    return [ Package-Targets-Of $(components) : dylib ] ;
+}
+
+# Binds a source component to its existing Jam library target.
+#
+rule Package-SetTarget-Of ( component : target )
+{
+    Package-SetProperty-Of $(component) : TARGET : $(target) ;
+}
+
+# Returns only the named components' direct public compile/link requirements.
+#
+# openssl.ssl.REQUIRES = openssl.crypto ;
+# [ Package-Requires-Of openssl.ssl ] returns openssl.crypto.
+# Consumers use crypto's public includes, definitions and link arguments.
+#
+rule Package-Requires-Of ( components * )
+{
+    return [ Package-Property-Of $(components) : REQUIRES ] ;
+}
+
+# Replaces public requirements with component names.
+#
+# Package-SetRequires-Of openssl.ssl : openssl.crypto ;
+# sets openssl.ssl.REQUIRES to openssl.crypto.
+#
+rule Package-SetRequires-Of ( component : values * )
+{
+    Package-SetProperty-Of $(component) : REQUIRES : $(values) ;
+}
+
+# Returns only the named components' direct private dynamic requirements.
+#
+# openssl.crypto.DYLD_REQUIRES = zlib ;
+# [ Package-DyldRequires-Of openssl.crypto ] returns zlib.
+# The loader needs zlib at runtime; consumers do not inherit its compile/link flags.
+#
+rule Package-DyldRequires-Of ( components * )
+{
+    return [ Package-Property-Of $(components) : DYLD_REQUIRES ] ;
+}
+
+# Replaces private runtime requirements. An empty list clears them.
+#
+# Package-SetDyldRequires-Of openssl.crypto : zlib ;
+# sets openssl.crypto.DYLD_REQUIRES to zlib.
+#
+rule Package-SetDyldRequires-Of ( component : values * )
+{
+    Package-SetProperty-Of $(component) : DYLD_REQUIRES : $(values) ;
+}
+
+# Package-Requirements-Of <components>
+#
+# Returns the named components and their compile/link dependencies from REQUIRES.
+# Also follows REQUIRES of those dependencies. Each component appears once,
+# before its dependencies. DEPENDS and DYLD_REQUIRES are not followed.
+# Unknown components or circular REQUIRES are errors.
+#
+# openssl.ssl.REQUIRES = openssl.crypto ;
+# openssl.crypto.DYLD_REQUIRES = zlib ;
+# [ Package-Requirements-Of openssl.ssl ] returns openssl.ssl openssl.crypto.
+#
+rule Package-Requirements-Of ( components * )
+{
+    local remaining ;
+    local pending = $(components) ;
+
+    while $(pending)
+    {
+        local component = $(pending[1]) ;
+        pending = $(pending[2-]) ;
+
+        if ! $(component) in $(remaining)
+        {
+            if ! [ Package-Type-Of $(component) ]
+            {
+                Exit "Error: unknown component:" $(component) ;
+            }
+
+            remaining += $(component) ;
+            pending += [ Package-Requires-Of $(component) ] ;
         }
     }
 
@@ -236,25 +520,25 @@ rule Package-Dependecies-Impl ( packages * : field )
 
     while $(remaining)
     {
-        local required = [ Package-Property $(remaining) : $(field) ] ;
+        local required = [ Package-Requires-Of $(remaining) ] ;
         local free ;
         local rest ;
 
-        for local pkg in $(remaining)
+        for local component in $(remaining)
         {
-            if ! $(free) && ! $(pkg) in $(required)
+            if ! $(free) && ! $(component) in $(required)
             {
-                free = $(pkg) ;
+                free = $(component) ;
             }
             else
             {
-                rest += $(pkg) ;
+                rest += $(component) ;
             }
         }
 
         if ! $(free)
         {
-            Exit "Error: cyclic package dependencies:" $(remaining) ;
+            Exit "Error: cyclic component requirements:" $(remaining) ;
         }
 
         result += $(free) ;
@@ -264,65 +548,129 @@ rule Package-Dependecies-Impl ( packages * : field )
     return $(result) ;
 }
 
-# Returns the full graph once, with consumers before dependencies.
-# Discovery order breaks ties. Unknown names and cycles exit.
-rule Package-Dependencies ( packages * )
+# Package-RuntimeRequirements-Of <components>
+#
+# Returns the named components and all components they need, following both
+# public REQUIRES and private runtime DYLD_REQUIRES. Each component appears
+# once. Unknown components are errors; runtime cycles are allowed.
+#
+# openssl.ssl.REQUIRES = openssl.crypto ;
+# openssl.crypto.DYLD_REQUIRES = zlib ;
+# [ Package-RuntimeRequirements-Of openssl.ssl ] returns openssl.ssl openssl.crypto zlib.
+#
+rule Package-RuntimeRequirements-Of ( components * )
 {
-    return [ Package-Dependecies-Impl $(packages) : DEPENDS ] ;
+    local result ;
+    local pending = $(components) ;
+
+    while $(pending)
+    {
+        local component = $(pending[1]) ;
+        pending = $(pending[2-]) ;
+
+        if ! $(component) in $(result)
+        {
+            if ! [ Package-Type-Of $(component) ]
+            {
+                Exit "Error: unknown component:" $(component) ;
+            }
+
+            result += $(component) ;
+            pending += [ Package-Requires-Of $(component) ]
+                       [ Package-DyldRequires-Of $(component) ] ;
+        }
+    }
+
+    return $(result) ;
 }
 
-# Returns the exported link graph once, with consumers before dependencies.
-# Empty link interfaces do not forward DEPENDS.
-rule Package-LinkDependencies ( packages * )
+# Package-RuntimeFiles-Of <components>
+#
+# Returns runtime artifacts from an already resolved component list.
+# Static libraries and import libraries are not runtime files. The caller
+# chooses copy/install destinations and invokes the ordinary file rules.
+#
+rule Package-RuntimeFiles-Of ( components * )
 {
-    return [ Package-Dependecies-Impl $(packages) : LINKDEPENDS ] ;
+    local result ;
+
+    for local component in $(components)
+    {
+        if [ Package-Type-Of $(component) ] in dylib module executable
+        {
+            local file = [ Package-Files-Of $(component) ] ;
+
+            if $(file) && ! $(file) in $(result)
+            {
+                result += $(file) ;
+            }
+        }
+    }
+
+    return $(result) ;
 }
 
 # Package-Status <pkg>
 #
-# Prints whether the package was found, then its own usage and dependencies
-# via EchoOption, including empty lists. The found line reports
-# pkg.FOUND, with no as the display fallback if unset. Operates only
-# on the common names plus the found flag. Does not decide whether
-# the package was found.
+# Prints availability, package metadata and declared component properties
+# through EchoOption. Reporting does not select or verify a provider.
 #
 rule Package-Status ( pkg : name ? )
 {
-    local desc = $(name:E=$(pkg)) ;
+    EchoOption $(pkg).FOUND : "$(name:E=$(pkg)) found" : $($(pkg).FOUND:E=no) ;
 
-    EchoOption $(pkg).FOUND     : "$(desc) found" : $($(pkg).FOUND:E="no") ;
-    EchoOption $(pkg).INCLUDES  : "$(desc) includes" ;
-    EchoOption $(pkg).DEFINES   : "$(desc) defines" ;
-    EchoOption $(pkg).LINKLIBS  : "$(desc) libs" ;
-    EchoOption $(pkg).LIBDIR    : "$(desc) library dir" ;
-    EchoOption $(pkg).LINKFLAGS : "$(desc) link flags" ;
-    EchoOption $(pkg).TARGET    : "$(desc) target" ;
-    EchoOption $(pkg).DEPENDS   : "$(desc) dependencies" ;
-    EchoOption $(pkg).LINKDEPENDS : "$(desc) link dependencies" ;
+    EchoOption $(pkg).VERSION    : "$(pkg) version" ;
+    EchoOption $(pkg).COMPONENTS : "$(pkg) components" ;
+    EchoOption $(pkg).DEPENDS    : "$(pkg) dependencies" ;
+
+    for local component in [ Package-Components $(pkg) ]
+    {
+        EchoOption $(component).TYPE           : "$(component) type" ;
+        EchoOption $(component).LOCATION       : "$(component) location" ;
+        EchoOption $(component).LINK_LOCATION  : "$(component) link location" ;
+        EchoOption $(component).INCLUDES       : "$(component) includes" ;
+        EchoOption $(component).DEFINITIONS    : "$(component) definitions" ;
+        EchoOption $(component).COMPILE_FLAGS  : "$(component) compile flags" ;
+        EchoOption $(component).REQUIRES       : "$(component) requirements" ;
+        EchoOption $(component).DYLD_REQUIRES  : "$(component) runtime requirements" ;
+        EchoOption $(component).LINK_LIBRARIES : "$(component) link libraries" ;
+        EchoOption $(component).LINK_FLAGS     : "$(component) link flags" ;
+        EchoOption $(component).LINK_LANGUAGES : "$(component) link languages" ;
+        EchoOption $(component).TARGET         : "$(component) target" ;
+    }
 }
 
 # Package-Configure <pkg>
 #
-# Persists the package graph's own usage and dependencies, including empty
-# lists, and sets and persists this package's FOUND as yes. Does not select
-# providers or probe. The caller invokes this only when the package was found.
+# Persists package metadata and each component's own properties, including
+# empty lists, without flattening requirements. Sets and persists this package's
+# FOUND as yes. The caller invokes this only after selecting a valid provider.
 #
 rule Package-Configure ( pkg )
 {
     $(pkg).FOUND = yes ;
 
-    local packages = [ Package-Dependencies $(pkg) ] ;
-
-    for local package in $(packages)
+    for local package in [ Package-Dependencies $(pkg) ]
     {
-        Configure $(package).INCLUDES ;
-        Configure $(package).DEFINES ;
-        Configure $(package).LINKLIBS ;
-        Configure $(package).LIBDIR ;
-        Configure $(package).LINKFLAGS ;
-        Configure $(package).TARGET ;
+        Configure $(package).VERSION ;
+        Configure $(package).COMPONENTS ;
         Configure $(package).DEPENDS ;
-        Configure $(package).LINKDEPENDS ;
+
+        for local component in [ Package-Components $(package) ]
+        {
+            Configure $(component).TYPE ;
+            Configure $(component).LOCATION ;
+            Configure $(component).LINK_LOCATION ;
+            Configure $(component).INCLUDES ;
+            Configure $(component).DEFINITIONS ;
+            Configure $(component).COMPILE_FLAGS ;
+            Configure $(component).REQUIRES ;
+            Configure $(component).DYLD_REQUIRES ;
+            Configure $(component).LINK_LIBRARIES ;
+            Configure $(component).LINK_FLAGS ;
+            Configure $(component).LINK_LANGUAGES ;
+            Configure $(component).TARGET ;
+        }
     }
 
     Configure $(pkg).FOUND ;

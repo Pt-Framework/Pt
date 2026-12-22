@@ -1,6 +1,8 @@
 # Included by Builtin-Configure after freetype.TOP is set.
 
-Package-SetIncludes freetype : [ FDirName [ Builtin-Top freetype ] include ] ;
-Package-SetTarget freetype : freetype ;
+Package-SetComponents freetype : freetype ;
+Package-SetType-Of freetype : archive ;
+Package-SetIncludes-Of freetype : [ FDirName [ Builtin-Top freetype ] include ] ;
+Package-SetTarget-Of freetype : freetype ;
 Package-SetDepends freetype : zlib ;
-Package-SetLinkDepends freetype : zlib ;
+Package-SetRequires-Of freetype : zlib ;

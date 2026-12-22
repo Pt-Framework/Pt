@@ -1,8 +1,15 @@
 # Included by Builtin-Configure after mbedtls.TOP is set.
 
-Package-SetIncludes mbedtls : [ FDirName [ Builtin-Top mbedtls ] include ] ;
-Package-SetTarget mbedtls : mbedtls ;
-Package-SetLinkDepends mbedtls : ;
+Package-SetComponents mbedtls : mbedtls mbedx509 mbedcrypto archive ;
+Package-SetType-Of mbedtls : interface ;
+Package-SetType-Of mbedtls.mbedx509 : interface ;
+Package-SetType-Of mbedtls.mbedcrypto : interface ;
+Package-SetType-Of mbedtls.archive : archive ;
+Package-SetIncludes-Of mbedtls.archive : [ FDirName [ Builtin-Top mbedtls ] include ] ;
+Package-SetTarget-Of mbedtls.archive : mbedtls ;
+Package-SetRequires-Of mbedtls : mbedtls.mbedx509 ;
+Package-SetRequires-Of mbedtls.mbedx509 : mbedtls.mbedcrypto ;
+Package-SetRequires-Of mbedtls.mbedcrypto : mbedtls.archive ;
 
 WITH_BCRYPT = [ CheckBuildC++ "#include <windows.h>"
                               "#include <bcrypt.h>"
@@ -13,5 +20,5 @@ WITH_BCRYPT = [ CheckBuildC++ "#include <windows.h>"
 
 if $(WITH_BCRYPT)
 {
-    Package-SetLinkLibs mbedtls : [ FLinkLibs bcrypt ] ;
+    Package-SetLinkFlags-Of mbedtls.archive : [ FLinkLibs bcrypt ] ;
 }

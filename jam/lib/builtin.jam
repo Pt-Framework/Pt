@@ -53,11 +53,11 @@ rule Builtin-Get ( pkg : var )
 # the source package is selected, empty otherwise. Presence is a
 # directory check of the root. There is no network access and no
 # download. When the directory exists the rule sets pkg.TOP, includes
-# <root>/Jamconfigure, and returns pkg when pkg.TARGET is set. On
-# success it persists pkg.TOP and the six common variables. A missing
+# <root>/Jamconfigure, and returns pkg when source targets are registered. On
+# success it persists pkg.TOP and the package/component properties. A missing
 # directory returns empty. A missing Jamconfigure is an Exit. A
 # configure error in the package Jamconfigure is also an Exit. The
-# rule does not set pkg.TARGET and does not probe.
+# rule does not create source targets and does not probe.
 #
 rule Builtin-Configure ( pkg : dir + )
 {
@@ -74,20 +74,36 @@ rule Builtin-Configure ( pkg : dir + )
         }
         else
         {
-            for local field in INCLUDES DEFINES LINKLIBS LIBDIR LINKFLAGS TARGET
-                               DEPENDS LINKDEPENDS FOUND
+            local components = [ Package-Components $(pkg) ] $(pkg) ;
+
+            for local component in $(components)
             {
-                local property = $(pkg).$(field) ;
-                $(property) = ;
+                $(component).TYPE = ;
+                $(component).LOCATION = ;
+                $(component).LINK_LOCATION = ;
+                $(component).INCLUDES = ;
+                $(component).DEFINITIONS = ;
+                $(component).COMPILE_FLAGS = ;
+                $(component).REQUIRES = ;
+                $(component).DYLD_REQUIRES = ;
+                $(component).LINK_LIBRARIES = ;
+                $(component).LINK_FLAGS = ;
+                $(component).LINK_LANGUAGES = ;
+                $(component).TARGET = ;
             }
 
-            local name = $(pkg).TOP ;
-            $(name) = $(root) ;
+            $(pkg).VERSION = ;
+            $(pkg).COMPONENTS = ;
+            $(pkg).DEPENDS = ;
+            $(pkg).FOUND = ;
+
+            local topvar = $(pkg).TOP ;
+            $(topvar) = $(root) ;
             include $(jamconfigure) ;
 
-            if [ Package-Target $(pkg) ]
+            if [ Package-Targets-Of [ Package-Components $(pkg) ] ]
             {
-                Configure $(name) ;
+                Configure $(topvar) ;
                 Package-Configure $(pkg) ;
                 result = $(pkg) ;
             }
@@ -101,7 +117,7 @@ rule Builtin-Configure ( pkg : dir + )
 #
 # Includes the package Jamfile. Sets the SubDir Jamrules gate
 # pkg.TOP-included, then SubInclude pkg.TOP. The caller invokes this
-# only when Package-Target is set.
+# only for a selected source provider.
 #
 rule Builtin-SubInclude ( pkg )
 {

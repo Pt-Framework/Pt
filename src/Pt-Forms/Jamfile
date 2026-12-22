@@ -7,9 +7,10 @@ SubDirC++Flags [ FDefines PT_FORMS_API_EXPORT ] ;
 SubDirObjects $(PT_OUTPUT_OBJECT) Pt-Forms ;
 
 local deps ;
+
 if $(WITH_FORMS_NANOVG) || $(PT_FORMS_RENDERER) = nanovg
 {
-    deps = [ Package-LinkDependencies freetype ] ;
+    deps = [ Package-Requirements-Of freetype ] ;
 }
 
 if $(PT_FORMS_C++FLAGS)
@@ -60,24 +61,22 @@ if $(WITH_FORMS_NANOVG)
     PT_FORMS_IMPL_SOURCES += [ GLOB $(NANOVG_DIR) : *.c ] ;
     PT_FORMS_IMPL_SOURCES += [ GLOB $(NANOVG_DIR) : *.cpp ] ;
 
-    if [ Package-Includes $(deps) ]
+    if [ Package-Includes-Of $(deps) ]
     {
-        SubDirHdrs [ Package-Includes $(deps) ] ;
+        SubDirHdrs [ Package-Includes-Of $(deps) ] ;
     }
 
-    if [ Package-Defines $(deps) ]
+    if [ Package-Defines-Of $(deps) ] || [ Package-CFlags-Of $(deps) ]
     {
-        SubDirCcFlags [ Package-Defines $(deps) ] ;
-        SubDirC++Flags [ Package-Defines $(deps) ] ;
+        SubDirCcFlags [ FDefines [ Package-Defines-Of $(deps) ] ]
+                      [ Package-CFlags-Of $(deps) ] ;
+        SubDirC++Flags [ FDefines [ Package-Defines-Of $(deps) ] ]
+                       [ Package-CFlags-Of $(deps) ] ;
     }
 
     SubDirHdrs [ FDirName $(PT_TOP) src Pt-Gfx freetype ] ;
     SubDirCcFlags [ FDefines FONS_USE_FREETYPE ] ;
 
-    if [ Package-Defines posix.math ]
-    {
-        SubDirCcFlags [ Package-Defines posix.math ] ;
-    }
 }
 
 if $(PT_FORMS_IMPL:L) = linux-fb || $(PT_FORMS_IMPL:L) = linux-drm
@@ -185,14 +184,9 @@ MakeInstall Pt-Forms : $(PT_INSTALL_LIBDIR) ;
 
 if $(PT_FORMS_RENDERER) = nanovg
 {
-    if [ Package-Target $(deps) ]
-    {
-        LinkLibraries Pt-Forms : [ Package-Target $(deps) ] ;
-    }
-
-    LinkLibs Pt-Forms : [ Package-LinkLibs $(deps) ] ;
-    LinkFlags Pt-Forms : [ FLibPath [ Package-LibDir $(deps) ] ]
-                         [ Package-LinkFlags $(deps) ] ;
+    LinkLibraries Pt-Forms : [ Package-Libraries-Of $(deps) ] ;
+    LinkSharedLibraries Pt-Forms : [ Package-SharedLibraries-Of $(deps) ] ;
+    LinkLibs Pt-Forms : [ Package-LinkArguments-Of $(deps) ] ;
 }
 
 SubInclude PT_TOP src Pt-Forms demo ;

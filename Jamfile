@@ -36,57 +36,46 @@ Load win32.jam ;
 Load posix.jam ;
 Load package.jam ;
 Load builtin.jam ;
-Load prebuilt.jam ;
 
 # set default directory to build objects and targets
 # ALL_LOCATE_OBJECTS ?= [ FDirName $(PT_TOP) output ] ;
 # ALL_LOCATE_TARGET ?= [ FDirName $(PT_TOP) output ] ;
 
 #############################################################################
-# Prebuilt runtime libraries
+# Dependency runtime libraries
 #############################################################################
 
-if $(PT_PREBUILT_ROOT) {
+local runtime ;
 
-Prebuilt-Import $(PT_PREBUILT_ROOT) ;
-
-rule Pt-CopyFile ( dir : file )
+for local pkg in zlib libpng libjpeg freetype openssl mbedtls
 {
-    local name = $(file:BS:G=prebuilt!$(dir)!$(file)) ;
+    if [ Package-Avail $(pkg) ]
+    {
+        runtime += [ Package-Components $(pkg) ] ;
+    }
+}
+
+runtime = [ Package-RuntimeRequirements-Of $(runtime) ] ;
+
+for local file in [ Package-RuntimeFiles-Of $(runtime) ]
+{
+    SubDir PT_TOP $(file:D) ;
+
+    local name = $(file:BS:G=package!$(PT_OUTPUT_TARGET)!$(file)) ;
 
     File $(name) : $(file) ;
-    MakeLocate $(name) : [ FDirName $(dir) $(file:D) ] ;
+    MakeLocate $(name) : $(PT_OUTPUT_TARGET) ;
     Clean clean : $(name) ;
-}
 
-local packages = [ Prebuilt-Packages ] ;
-
-for local pkg in $(packages)
-{
-    for local directory in [ Prebuilt-BinDir $(pkg) ]
+    if $(file:SL) = .dll
     {
-        SubDir PT_TOP $(directory) ;
-
-        for local file in [ Prebuilt-Runtime-Bin $(pkg) : $(directory) ]
-        {
-            Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
-            InstallFile $(PT_INSTALL_BINDIR) : $(file) ;
-        }
+        InstallFile $(PT_INSTALL_BINDIR) : $(file:BS) ;
     }
-
-    for local directory in [ Prebuilt-LibDir $(pkg) ]
+    else
     {
-        SubDir PT_TOP $(directory) ;
-
-        for local file in [ Prebuilt-Runtime-Lib $(pkg) : $(directory) ]
-        {
-            Pt-CopyFile $(PT_OUTPUT_TARGET) : $(file) ;
-            InstallFile $(PT_INSTALL_LIBDIR) : $(file) ;
-        }
+        InstallFile $(PT_INSTALL_LIBDIR) : $(file:BS) ;
     }
 }
-
-} # PT_PREBUILT_ROOT
 
 #############################################################################
 # Pt Header Files
@@ -230,42 +219,42 @@ if $(WITH_BUILTIN_SKIA)
 	SubInclude PT_TOP src skia src ;
 }
 
-if [ Package-Target zlib ]
+if [ Package-Targets zlib ]
 {
     Builtin-Set zlib : OUTPUT_TARGET : $(PT_OUTPUT_TARGET) ;
     Builtin-Set zlib : OUTPUT_OBJECT : $(PT_OUTPUT_OBJECT) ;
     Builtin-SubInclude zlib ;
 }
 
-if [ Package-Target libpng ]
+if [ Package-Targets libpng ]
 {
     Builtin-Set libpng : OUTPUT_TARGET : $(PT_OUTPUT_TARGET) ;
     Builtin-Set libpng : OUTPUT_OBJECT : $(PT_OUTPUT_OBJECT) ;
     Builtin-SubInclude libpng ;
 }
 
-if [ Package-Target libjpeg ]
+if [ Package-Targets libjpeg ]
 {
     Builtin-Set libjpeg : OUTPUT_TARGET : $(PT_OUTPUT_TARGET) ;
     Builtin-Set libjpeg : OUTPUT_OBJECT : $(PT_OUTPUT_OBJECT) ;
     Builtin-SubInclude libjpeg ;
 }
 
-if [ Package-Target freetype ]
+if [ Package-Targets freetype ]
 {
     Builtin-Set freetype : OUTPUT_TARGET : $(PT_OUTPUT_TARGET) ;
     Builtin-Set freetype : OUTPUT_OBJECT : $(PT_OUTPUT_OBJECT) ;
     Builtin-SubInclude freetype ;
 }
 
-if [ Package-Target mbedtls ]
+if [ Package-Targets mbedtls ]
 {
     Builtin-Set mbedtls : OUTPUT_TARGET : $(PT_OUTPUT_TARGET) ;
     Builtin-Set mbedtls : OUTPUT_OBJECT : $(PT_OUTPUT_OBJECT) ;
     Builtin-SubInclude mbedtls ;
 }
 
-if [ Package-Target openssl ]
+if [ Package-Targets openssl ]
 {
     Builtin-Set openssl : OUTPUT_TARGET : $(PT_OUTPUT_TARGET) ;
     Builtin-Set openssl : OUTPUT_OBJECT : $(PT_OUTPUT_OBJECT) ;

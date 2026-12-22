@@ -1,7 +1,7 @@
 SubDir openssl.TOP ;
 
 SubDirHdrs [ Builtin-Top openssl ] ;
-SubDirHdrs [ Package-Includes openssl ] ;
+SubDirHdrs [ Package-Includes-Of openssl.archive ] ;
 SubDirHdrs [ FDirName [ Builtin-Top openssl ] crypto ] ;
 SubDirHdrs [ FDirName [ Builtin-Top openssl ] crypto asn1 ] ;
 SubDirHdrs [ FDirName [ Builtin-Top openssl ] crypto evp ] ;

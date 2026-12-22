@@ -7,6 +7,7 @@ if ! $(PRELIB)
     target = libz ;
 }
 
-Package-SetIncludes zlib : [ Builtin-Top zlib ] ;
-Package-SetTarget zlib : $(target) ;
-Package-SetLinkDepends zlib : ;
+Package-SetComponents zlib : zlib ;
+Package-SetType-Of zlib : archive ;
+Package-SetIncludes-Of zlib : [ Builtin-Top zlib ] ;
+Package-SetTarget-Of zlib : $(target) ;

@@ -62,6 +62,11 @@ switch $(TARGET_OS:L)
 Configure OPENSSL_CFLAGS ;
 EchoOption OPENSSL_CFLAGS : "OpenSSL CFLAGS" ;
 
-Package-SetIncludes openssl : [ FDirName $(top) include ] ;
-Package-SetTarget openssl : Pt-Ssl-openssl ;
-Package-SetLinkDepends openssl : ;
+Package-SetComponents openssl : ssl crypto archive ;
+Package-SetType-Of openssl.ssl : interface ;
+Package-SetType-Of openssl.crypto : interface ;
+Package-SetType-Of openssl.archive : archive ;
+Package-SetIncludes-Of openssl.archive : [ FDirName $(top) include ] ;
+Package-SetTarget-Of openssl.archive : Pt-Ssl-openssl ;
+Package-SetRequires-Of openssl.ssl : openssl.crypto ;
+Package-SetRequires-Of openssl.crypto : openssl.archive ;

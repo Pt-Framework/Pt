@@ -3,10 +3,10 @@ JAMBASE_PREBUILT_JAM_INCLUDED = true ;
 
 # prebuilt.jam
 #
-# Maps a prebuilt bundle onto the common package variables. Loaded on
-# demand by Jamconfigure and the root Jamfile. Fetch, identity, Prebuilt-Has,
-# Prebuilt-BinDir and Prebuilt-LibDir live here. Prebuilt-Import root binds the
-# bundle. Prebuilt-Enable pkg fills still-empty pkg.* flag variables.
+# Maps a prebuilt bundle onto the common package and component variables.
+# Loaded on demand by Jamconfigure. Prebuilt-Import root binds the bundle.
+# Prebuilt-Enable pkg fills still-empty metadata and component properties.
+# Provider selection and compiler/linker probes remain in Jamconfigure.
 
 Load fetch.jam ;
 Load package.jam ;
@@ -141,8 +141,6 @@ rule Prebuilt-Fetch-Url ( url : root : headers * )
 #
 rule Prebuilt-Import ( root )
 {
-    prebuilt.ROOT = $(root) ;
-
     local format = [ FILE_GET_CONTENTS [ FDirName $(root) meta format ] ] ;
     if $(format) != 1
     {
@@ -151,7 +149,7 @@ rule Prebuilt-Import ( root )
 
     if ! $(prebuilt.VERSION)
     {
-        local jamfile = [ FDirName $(prebuilt.ROOT) prebuilt.jam ] ;
+        local jamfile = [ FDirName $(root) prebuilt.jam ] ;
 
         include $(jamfile) ;
 
@@ -159,99 +157,19 @@ rule Prebuilt-Import ( root )
         {
             Exit "Error: unsupported prebuilt.VERSION:" $(prebuilt.VERSION) ;
         }
+
     }
+
+    prebuilt.ROOT = $(root) ;
 }
 
-# Prebuilt-Enable <pkg>
+# Prebuilt-Packages
 #
-# Returns <pkg> when the loaded bundle lists it, empty otherwise. On
-# success fills still-empty own usage and DEPENDS, and publishes LINKDEPENDS
-# for this package and its
-# bundle dependencies. Selected providers and -s overrides are left unchanged.
-# Does not set TARGET or FOUND; the package Configure rule validates the hints.
+# Names of all packages exported by the prefix.
 #
-rule Prebuilt-Enable ( pkg )
+rule Prebuilt-Packages
 {
-    local result ;
-
-    if $(pkg) in $(prebuilt.PACKAGES)
-    {
-        for local package in [ Prebuilt-Depends $(pkg) ]
-        {
-            if ! [ Package-Target $(package) ] && ! [ Package-Avail $(package) ]
-            {
-                if ! [ Package-Includes $(package) ]
-                {
-                    Package-SetIncludes $(package) : [ Prebuilt-IncludeDir $(package) ] ;
-                }
-
-                if ! [ Package-Defines $(package) ]
-                {
-                    Package-SetDefines $(package) : [ Prebuilt-Defines $(package) ] ;
-                }
-
-                if ! [ Package-LinkLibs $(package) ]
-                {
-                    Package-SetLinkLibs $(package) : [ Prebuilt-LinkLibs $(package) ] ;
-                }
-
-                if ! [ Package-LibDir $(package) ]
-                {
-                    Package-SetLibDir $(package) : [ Prebuilt-LibDir $(package) ] ;
-                }
-
-                if ! [ Package-LinkFlags $(package) ]
-                {
-                    Package-SetLinkFlags $(package) : [ Prebuilt-LinkFlags $(package) ] ;
-                }
-
-                if ! [ Package-Depends $(package) ]
-                {
-                    Package-SetDepends $(package) : $(prebuilt.$(package).DEPENDS) ;
-                }
-
-                if ! [ Package-LinkDepends $(package) ]
-                {
-                    Package-SetLinkDepends $(package) : $(prebuilt.$(package).LINKDEPENDS) ;
-                }
-            }
-        }
-
-        result = $(pkg) ;
-    }
-
-    return $(result) ;
-}
-
-# Prebuilt-Depends <packages>
-#
-# Uses prebuilt.$(pkg).DEPENDS for a unique dependency walk.
-# Named packages are first, dependencies last. Small-N list membership; not a
-# solver.
-#
-rule Prebuilt-Depends ( packages + )
-{
-    local result ;
-    local pending = $(packages) ;
-
-    while $(pending)
-    {
-        local pkg = $(pending[1]) ;
-        pending = $(pending[2-]) ;
-
-        if ! $(pkg) in $(result)
-        {
-            if ! $(pkg) in $(prebuilt.PACKAGES)
-            {
-                Exit "Error: unknown prebuilt package:" $(pkg) ;
-            }
-
-            result += $(pkg) ;
-            pending += $(prebuilt.$(pkg).DEPENDS) ;
-        }
-    }
-
-    return $(result) ;
+    return $(prebuilt.PACKAGES) ;
 }
 
 # Resolves a canonical bundle-relative path to a native path.
@@ -278,240 +196,94 @@ rule Prebuilt-Path ( path )
     return $(result) ;
 }
 
-# Prebuilt-Paths <packages> : <field>
+# Converts bundle-relative paths to native paths.
 #
-# Explicit own directories of the named packages, without implicit defaults.
-#
-rule Prebuilt-Paths ( packages + : field )
+rule Prebuilt-Paths ( paths * )
 {
     local result ;
 
-    for local pkg in $(packages)
+    for local path in $(paths)
     {
-        if ! $(pkg) in $(prebuilt.PACKAGES)
-        {
-            Exit "Error: unknown prebuilt package:" $(pkg) ;
-        }
+        result += [ Prebuilt-Path $(path) ] ;
+    }
 
-        for local path in $(prebuilt.$(pkg).$(field))
+    return $(result) ;
+}
+
+# Prebuilt-Enable <pkg>
+#
+# Returns <pkg> when the loaded bundle lists it, empty otherwise. Fills
+# still-empty package metadata and component properties for the package and
+# its dependencies. Already selected providers and nonempty -s overrides
+# are left unchanged. Only bundle-supplied paths are rebased below the root.
+# Does not set TARGET or FOUND; the package Configure rule validates the hints.
+#
+rule Prebuilt-Enable ( pkg )
+{
+    local result ;
+    local pending = $(pkg) ;
+    local seen ;
+
+    while $(pending)
+    {
+        local package = $(pending[1]) ;
+        pending = $(pending[2-]) ;
+
+        if $(package) in $(prebuilt.PACKAGES) && ! $(package) in $(seen)
         {
-            local directory = [ Prebuilt-Path $(path) ] ;
-            if ! $(directory) in $(result)
+            seen += $(package) ;
+            if ! [ Package-Avail $(package) ]
             {
-                result += $(directory) ;
+                $(package).VERSION ?= $(prebuilt.$(package).VERSION) ;
+                $(package).COMPONENTS ?= $(prebuilt.$(package).COMPONENTS) ;
+                $(package).DEPENDS ?= $(prebuilt.$(package).DEPENDS) ;
+
+                for local component in [ Package-Components $(package) ]
+                {
+                    $(component).TYPE ?= $(prebuilt.$(component).TYPE) ;
+                    $(component).DEFINITIONS ?= $(prebuilt.$(component).DEFINITIONS) ;
+                    $(component).COMPILE_FLAGS ?= $(prebuilt.$(component).COMPILE_FLAGS) ;
+                    $(component).REQUIRES ?= $(prebuilt.$(component).REQUIRES) ;
+                    $(component).DYLD_REQUIRES ?= $(prebuilt.$(component).DYLD_REQUIRES) ;
+                    $(component).LINK_FLAGS ?= $(prebuilt.$(component).LINK_FLAGS) ;
+                    $(component).LINK_LANGUAGES ?= $(prebuilt.$(component).LINK_LANGUAGES) ;
+
+                    if ! [ Package-Files-Of $(component) ]
+                    {
+                        $(component).LOCATION =
+                            [ Prebuilt-Paths $(prebuilt.$(component).LOCATION) ] ;
+                    }
+
+                    if ! [ Package-LinkFiles-Of $(component) ]
+                    {
+                        $(component).LINK_LOCATION =
+                            [ Prebuilt-Paths $(prebuilt.$(component).LINK_LOCATION) ] ;
+                    }
+
+                    if ! [ Package-Includes-Of $(component) ]
+                    {
+                        Package-SetIncludes-Of $(component) :
+                            [ Prebuilt-Paths $(prebuilt.$(component).INCLUDES) ] ;
+                    }
+
+                    if ! [ Package-LinkLibs-Of $(component) ]
+                    {
+                        Package-SetLinkLibs-Of $(component) :
+                            [ Prebuilt-Paths $(prebuilt.$(component).LINK_LIBRARIES) ] ;
+                    }
+                }
+            }
+
+            pending += [ Package-Depends $(package) ] ;
+
+            if $(package) = $(pkg)
+            {
+                result = $(pkg) ;
             }
         }
     }
 
     return $(result) ;
-}
-
-# Prebuilt-IncludeDir <packages>
-#
-# Own include directories of the named packages only.
-#
-rule Prebuilt-IncludeDir ( packages + )
-{
-    return [ Prebuilt-Paths $(packages) : INCLUDES ] ;
-}
-
-# Prebuilt-LibDir <packages>
-#
-# Explicit own library paths of the named packages.
-#
-rule Prebuilt-LibDir ( packages + )
-{
-    return [ Prebuilt-Paths $(packages) : LIBDIR ] ;
-}
-
-# Prebuilt-BinDir <packages>
-#
-# Explicit binary directories of the named packages. Does not resolve package
-# dependencies.
-#
-rule Prebuilt-BinDir ( packages + )
-{
-    return [ Prebuilt-Paths $(packages) : BINDIR ] ;
-}
-
-# Prebuilt-Defines <packages>
-#
-# [ FDefines ... ] from prebuilt.$(pkg).DEFINES for the named
-# packages only.
-#
-rule Prebuilt-Defines ( packages + )
-{
-    local result ;
-
-    for local pkg in $(packages)
-    {
-        if $(prebuilt.$(pkg).DEFINES)
-        {
-            result += [ FDefines $(prebuilt.$(pkg).DEFINES) ] ;
-        }
-    }
-
-    return $(result) ;
-}
-
-# Prebuilt-LinkLibs <packages>
-#
-# prebuilt.$(pkg).LIBS, prebuilt.$(pkg).SYSLIBS and
-# prebuilt.$(pkg).FRAMEWORKS of the named packages only. Named packages
-# first. Frameworks are appended as -framework <name>. Dependency libraries
-# belong to their own entries, not to this package's LIBS.
-#
-rule Prebuilt-LinkLibs ( packages + )
-{
-    local result ;
-
-    for local pkg in $(packages)
-    {
-        result += [ FLinkLibs $(prebuilt.$(pkg).LIBS)
-                              $(prebuilt.$(pkg).SYSLIBS) ] ;
-
-        for local fw in $(prebuilt.$(pkg).FRAMEWORKS)
-        {
-            result += -framework $(fw) ;
-        }
-    }
-
-    return $(result) ;
-}
-
-# Prebuilt-LinkFlags <packages>
-#
-# Extra linker flags from prebuilt.$(pkg).LINKFLAGS of the named
-# packages only. Never FLibPath: the caller adds it from LIBDIR.
-#
-rule Prebuilt-LinkFlags ( packages + )
-{
-    local result ;
-
-    for local pkg in $(packages)
-    {
-        result += $(prebuilt.$(pkg).LINKFLAGS) ;
-    }
-
-    return $(result) ;
-}
-
-# Prebuilt-Packages
-#
-# Names of all packages exported by the prefix.
-#
-rule Prebuilt-Packages
-{
-    return $(prebuilt.PACKAGES) ;
-}
-
-# Prebuilt-Has <pkg>
-#
-# Returns <pkg> when it is in prebuilt.PACKAGES, empty otherwise.
-#
-rule Prebuilt-Has ( pkg )
-{
-    local result ;
-
-    if $(pkg) in $(prebuilt.PACKAGES)
-    {
-        result = $(pkg) ;
-    }
-
-    return $(result) ;
-}
-
-# Prebuilt-Files <directory>
-#
-# Recursively returns all files below directory as native paths relative to
-# directory. Directories are not returned.
-#
-rule Prebuilt-Files ( directory )
-{
-    local result ;
-
-    for local entry in [ GLOB $(directory) : * ]
-    {
-        if [ FILE_IS_DIR $(entry) ]
-        {
-            for local file in [ Prebuilt-Files $(entry) ]
-            {
-                result += [ FDirName $(entry:BS) $(file) ] ;
-            }
-        }
-        else
-        {
-            result += $(entry:BS) ;
-        }
-    }
-
-    return $(result) ;
-}
-
-# Prebuilt-Files-Bin <pkg> : <directory>
-#
-# All files relative to one declared binary directory.
-#
-rule Prebuilt-Files-Bin ( pkg : directory )
-{
-    return [ Prebuilt-Files $(directory) ] ;
-}
-
-# Prebuilt-Files-Lib <pkg> : <directory>
-#
-# All files relative to one declared library directory.
-#
-rule Prebuilt-Files-Lib ( pkg : directory )
-{
-    return [ Prebuilt-Files $(directory) ] ;
-}
-
-# Prebuilt-Runtime-Role <pkg> : <directory> : <field>
-#
-# Runtime entries below one declared source directory, relative to it.
-#
-rule Prebuilt-Runtime-Role ( pkg : directory : field )
-{
-    local result ;
-    local base = [ REPLACE $(directory) : "\\" : "/" ] ;
-    local directoryParts = [ SPLIT_BY_CHARACTERS $(base) : "/" ] ;
-
-    for local entry in $(prebuilt.$(pkg).$(field))
-    {
-        local full = [ REPLACE [ Prebuilt-Path $(entry) ] : "\\" : "/" ] ;
-        local parts = [ SPLIT_BY_CHARACTERS $(full) : "/" ] ;
-        local prefix = $(directoryParts) ;
-
-        while $(prefix) && $(parts) && $(prefix[1]) = $(parts[1])
-        {
-            prefix = $(prefix[2-]) ;
-            parts = $(parts[2-]) ;
-        }
-        if ! $(prefix) && $(parts)
-        {
-            result += [ FDirName $(parts) ] ;
-        }
-    }
-
-    return $(result) ;
-}
-
-# Prebuilt-Runtime-Bin <pkg> : <directory>
-#
-# Required runtime libraries relative to one declared binary directory.
-#
-rule Prebuilt-Runtime-Bin ( pkg : directory )
-{
-    return [ Prebuilt-Runtime-Role $(pkg) : $(directory) : RUNTIME_BIN ] ;
-}
-
-# Prebuilt-Runtime-Lib <pkg> : <directory>
-#
-# Required runtime libraries relative to one declared library directory.
-#
-rule Prebuilt-Runtime-Lib ( pkg : directory )
-{
-    return [ Prebuilt-Runtime-Role $(pkg) : $(directory) : RUNTIME_LIB ] ;
 }
 
 } # JAMBASE_PREBUILT_JAM_INCLUDED

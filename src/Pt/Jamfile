@@ -3,17 +3,11 @@ SubDirHdrs $(PT_TOP)/include ;
 SubDirC++Flags [ FDefines PT_API_EXPORT ] [ FDefines $(PT_ATOMICS_DEFINES) ] ;
 SubDirObjects $(PT_OUTPUT_OBJECT) Pt ;
 
-local deps = [ Package-LinkDependencies zlib ] ;
+local deps = [ Package-Requirements-Of zlib ] ;
 
-if [ Package-Includes $(deps) ]
-{
-    SubDirHdrs [ Package-Includes $(deps) ] ;
-}
-
-if [ Package-Defines $(deps) ]
-{
-    SubDirC++Flags [ Package-Defines $(deps) ] ;
-}
+SubDirHdrs [ Package-Includes-Of $(deps) ] ;
+SubDirC++Flags [ FDefines [ Package-Defines-Of $(deps) ] ]
+               [ Package-CFlags-Of $(deps) ] ;
 
 SharedLibrary Pt : Atomicity.cpp
                    Connection.cpp
@@ -51,13 +45,8 @@ SharedLibrary Pt : Atomicity.cpp
 MakeLocate Pt : $(PT_OUTPUT_TARGET) ;
 MakeInstall Pt : $(PT_INSTALL_LIBDIR) ;
 
-if [ Package-Target $(deps) ]
-{
-    LinkLibraries Pt : [ Package-Target $(deps) ] ;
-}
-
-LinkLibs Pt : [ Package-LinkLibs $(deps) ] ;
-LinkFlags Pt : [ FLibPath [ Package-LibDir $(deps) ] ]
-               [ Package-LinkFlags $(deps) ] ;
+LinkLibraries Pt : [ Package-Libraries-Of $(deps) ] ;
+LinkSharedLibraries Pt : [ Package-SharedLibraries-Of $(deps) ] ;
+LinkLibs Pt : [ Package-LinkArguments-Of $(deps) ] ;
 
 SubInclude PT_TOP src Pt tests ;

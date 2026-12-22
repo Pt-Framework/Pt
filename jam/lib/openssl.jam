@@ -6,20 +6,20 @@ OPENSSL_CHECK_CODE = "#include <openssl/ssl.h>"
                      "OPENSSL_init_ssl(0, 0);"
                      "return 0; }" ;
 
-rule OpenSsl-Probe ( includes * : defines * : linklibs * : libdir * : linkflags * )
+rule OpenSsl-Probe ( includes * : cflags * : linklibs * : libdir * : linkflags * )
 {
     return [ CheckBuildC++ $(OPENSSL_CHECK_CODE)
-                          : $(defines) [ FIncludes $(includes) ]
+                          : $(cflags) [ FIncludes $(includes) ]
                           : $(linklibs) [ FLibPath $(libdir) ] $(linkflags) ] ;
 }
 
-rule OpenSsl-ConfigureLink ( includes * : defines * : linklibs * : libdir * : linkflags * )
+rule OpenSsl-ConfigureLink ( includes * : cflags * : linklibs * : libdir * : linkflags * )
 {
     local result ;
 
     if ! $(result) && $(linklibs)
     {
-        if [ OpenSsl-Probe $(includes) : $(defines) : $(linklibs) : $(libdir) : $(linkflags) ]
+        if [ OpenSsl-Probe $(includes) : $(cflags) : $(linklibs) : $(libdir) : $(linkflags) ]
         {
             result = $(linklibs) ;
         }
@@ -28,7 +28,7 @@ rule OpenSsl-ConfigureLink ( includes * : defines * : linklibs * : libdir * : li
     if ! $(result)
     {
         local _linklibs = [ FLinkLibs ssl crypto ] ;
-        if [ OpenSsl-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]
+        if [ OpenSsl-Probe $(includes) : $(cflags) : $(_linklibs) : $(libdir) : $(linkflags) ]
         {
             result = $(_linklibs) ;
         }
@@ -37,7 +37,7 @@ rule OpenSsl-ConfigureLink ( includes * : defines * : linklibs * : libdir * : li
     if ! $(result)
     {
         local _linklibs = [ FLinkLibs libssl libcrypto ] ;
-        if [ OpenSsl-Probe $(includes) : $(defines) : $(_linklibs) : $(libdir) : $(linkflags) ]
+        if [ OpenSsl-Probe $(includes) : $(cflags) : $(_linklibs) : $(libdir) : $(linkflags) ]
         {
             result = $(_linklibs) ;
         }
@@ -48,43 +48,45 @@ rule OpenSsl-ConfigureLink ( includes * : defines * : linklibs * : libdir * : li
 
 # OpenSsl-Configure pkg
 #
-# Reads pkg.* as hints. Probes for a system OpenSSL installation by
-# trying pkg-config first (if no hints have been provided), then falling
-# back to compile-probes with toolset-neutral library flags.
+# Reads usage from ssl and crypto. Calls pkg-config only when neither a
+# package nor explicit usage is supplied. Tests supplied link libraries,
+# then the default library names through OpenSsl-ConfigureLink.
 #
-# On success writes the five flag variables unmerged through Package-Set*,
-# persists them with Package-Configure, and returns pkg. On failure
-# returns empty and leaves the variables unchanged. Does not set
-# pkg.TARGET.
+# Only after success, declares missing ssl interface metadata and persists
+# with Package-Configure. Requirements are used for probing, not flattened.
+# Explicit linker arguments are already quoted by the caller and remain
+# in LINK_FLAGS. On failure returns empty without changing package properties.
 
 rule OpenSsl-Configure ( pkg )
 {
+    local components = $(pkg).ssl $(pkg).crypto ;
+
+    local includes = [ Package-Includes-Of $(components) ] ;
+    local defines = [ Package-Defines-Of $(components) ] ;
+    local cflags = [ Package-CFlags-Of $(components) ] ;
+    local linklibs = [ Package-LinkLibs-Of $(components) ] ;
+    local linkflags = [ Package-LinkFlags-Of $(components) ] ;
+    local requires = [ Package-Requires-Of $(components) ] ;
+
     local result ;
-    local includes  = [ Package-Includes $(pkg) ] ;
-    local defines   = [ Package-Defines $(pkg) ] ;
-    local linklibs  = [ Package-LinkLibs $(pkg) ] ;
-    local libdir    = [ Package-LibDir $(pkg) ] ;
-    local linkflags = [ Package-LinkFlags $(pkg) ] ;
 
-    local depends = [ Package-Depends $(pkg) ] ;
-
-    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines)
-       && ! $(linkflags) && ! $(depends)
+    if ! $(includes) && ! $(defines) && ! $(cflags) && ! $(linklibs) &&
+       ! $(linkflags) && ! [ Package-Components $(pkg) ] && ! $(requires)
     {
         Load pkgconfig.jam ;
 
         if [ PkgConfig-Exists openssl ]
         {
             local _includes = [ PkgConfig-Includes openssl ] ;
-            local _defines = [ PkgConfig-CFlags openssl ] ;
+            local _cflags = [ PkgConfig-CFlags openssl ] ;
             local _linklibs = [ PkgConfig-LinkLibs openssl ] ;
             local _linkflags = [ PkgConfig-LinkFlags openssl ] ;
 
-            if [ OpenSsl-Probe $(_includes) : $(_defines)
+            if [ OpenSsl-Probe $(_includes) : $(_cflags)
                               : $(_linklibs) : : $(_linkflags) ]
             {
                 includes = $(_includes) ;
-                defines = $(_defines) ;
+                cflags = $(_cflags) ;
                 linklibs = $(_linklibs) ;
                 linkflags = $(_linkflags) ;
                 result = $(pkg) ;
@@ -92,21 +94,30 @@ rule OpenSsl-Configure ( pkg )
         }
     }
 
-    if ! $(result)
-    {
-        local dependencies = [ Package-Dependencies $(depends) ] ;
-        local _includes = $(includes) [ Package-Includes $(dependencies) ] ;
-        local _defines = $(defines) [ Package-Defines $(dependencies) ] ;
-        local _linkflags = $(linkflags) ;
-        _linkflags += [ Package-LinkLibs $(dependencies) ] ;
-        _linkflags += [ FLibPath [ Package-LibDir $(dependencies) ] ] ;
-        _linkflags += [ Package-LinkFlags $(dependencies) ] ;
+    local _components = [ Package-Components $(pkg) ] ;
 
-        if [ OpenSsl-Probe $(_includes) : $(_defines) ]
+    if ! $(result) && $(_components)
+    {
+        local required = [ Package-Requirements-Of $(_components) ] ;
+
+        local _includes = [ Package-Includes-Of $(required) ] ;
+        local _cflags = [ FDefines [ Package-Defines-Of $(required) ] ]
+                        [ Package-CFlags-Of $(required) ] ;
+        local _linklibs = [ Package-LinkArguments-Of $(required) ] ;
+
+        if [ OpenSsl-Probe $(_includes) : $(_cflags) : $(_linklibs) : : ]
         {
-            local _linklibs = [ OpenSsl-ConfigureLink $(_includes) : $(_defines)
-                                                    : $(linklibs) : $(libdir)
-                                                    : $(_linkflags) ] ;
+            result = $(pkg) ;
+        }
+    }
+
+    if ! $(result) && ! $(_components)
+    {
+        if [ OpenSsl-Probe $(includes) : [ FDefines $(defines) ] $(cflags) ]
+        {
+            local _linklibs = [ OpenSsl-ConfigureLink $(includes) :
+                                                      [ FDefines $(defines) ] $(cflags) :
+                                                      $(linklibs) : : $(linkflags) ] ;
             if $(_linklibs)
             {
                 linklibs = $(_linklibs) ;
@@ -117,11 +128,18 @@ rule OpenSsl-Configure ( pkg )
 
     if $(result)
     {
-        Package-SetIncludes $(pkg) : $(includes) ;
-        Package-SetDefines $(pkg) : $(defines) ;
-        Package-SetLinkLibs $(pkg) : $(linklibs) ;
-        Package-SetLibDir $(pkg) : $(libdir) ;
-        Package-SetLinkFlags $(pkg) : $(linkflags) ;
+        if ! $(_components)
+        {
+            Package-SetComponents $(pkg) : ssl ;
+            Package-SetType-Of $(pkg).ssl : interface ;
+            Package-SetIncludes-Of $(pkg).ssl : $(includes) ;
+            Package-SetDefines-Of $(pkg).ssl : $(defines) ;
+            Package-SetCFlags-Of $(pkg).ssl : $(cflags) ;
+            Package-SetLinkLibs-Of $(pkg).ssl : ;
+            Package-SetLinkFlags-Of $(pkg).ssl : $(linklibs) $(linkflags) ;
+            Package-SetRequires-Of $(pkg).ssl : $(requires) ;
+        }
+
         Package-Configure $(pkg) ;
     }
 

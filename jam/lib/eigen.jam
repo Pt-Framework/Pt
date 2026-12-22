@@ -14,44 +14,63 @@ rule Eigen-Probe ( includes * : defines * )
 
 # Eigen-Configure pkg
 #
-# Reads pkg.* as hints. Probes for a system Eigen installation by trying
-# pkg-config (eigen3) first (if no hints have been provided), then falling
-# back to a compile-probe with the given hints. Eigen is header-only, so
-# no link libraries are probed.
+# Uses pkg-config (eigen3) only without a package or explicit component usage.
+# Tests declared components with their public requirements, otherwise supplied
+# usage. Eigen is header-only, so no link libraries are probed.
 #
-# On success writes the five flag variables unmerged through Package-Set*,
-# persists them with Package-Configure, and returns pkg. On failure
-# returns empty and leaves the variables unchanged. Does not set
-# pkg.TARGET.
+# On success preserves declared components or publishes a new interface
+# component, then persists with Package-Configure and returns pkg.
+# On failure returns empty and leaves the properties unchanged.
 
 rule Eigen-Configure ( pkg )
 {
-    local result ;
-    local includes  = [ Package-Includes $(pkg) ] ;
-    local defines   = [ Package-Defines $(pkg) ] ;
-    local linklibs  = [ Package-LinkLibs $(pkg) ] ;
-    local libdir    = [ Package-LibDir $(pkg) ] ;
-    local linkflags = [ Package-LinkFlags $(pkg) ] ;
+    local component = $(pkg) ;
 
-    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines) && ! $(linkflags)
+    local includes = [ Package-Includes-Of $(component) ] ;
+    local defines = [ Package-Defines-Of $(component) ] ;
+    local cflags = [ Package-CFlags-Of $(component) ] ;
+    local requires = [ Package-Requires-Of $(component) ] ;
+
+    local result ;
+
+    if ! $(includes) && ! $(defines) && ! $(cflags) &&
+       ! [ Package-Components $(pkg) ] && ! $(requires)
     {
         Load pkgconfig.jam ;
 
         if [ PkgConfig-Exists eigen3 ]
         {
-            includes  = [ PkgConfig-Includes eigen3 ] ;
-            defines   = [ PkgConfig-CFlags eigen3 ] ;
+            local _includes = [ PkgConfig-Includes eigen3 ] ;
+            local _cflags = [ PkgConfig-CFlags eigen3 ] ;
 
-            if [ Eigen-Probe $(includes) : $(defines) ]
+            if [ Eigen-Probe $(_includes) : $(_cflags) ]
             {
+                includes = $(_includes) ;
+                cflags = $(_cflags) ;
                 result = $(pkg) ;
             }
         }
     }
 
-    if ! $(result)
+    local _components = [ Package-Components $(pkg) ] ;
+
+    if ! $(result) && $(_components)
     {
-        if [ Eigen-Probe $(includes) : $(defines) ]
+        local required = [ Package-Requirements-Of $(_components) ] ;
+
+        local _includes = [ Package-Includes-Of $(required) ] ;
+        local _cflags = [ FDefines [ Package-Defines-Of $(required) ] ]
+                        [ Package-CFlags-Of $(required) ] ;
+
+        if [ Eigen-Probe $(_includes) : $(_cflags) ]
+        {
+            result = $(pkg) ;
+        }
+    }
+
+    if ! $(result) && ! $(_components)
+    {
+        if [ Eigen-Probe $(includes) : [ FDefines $(defines) ] $(cflags) ]
         {
             result = $(pkg) ;
         }
@@ -59,11 +78,16 @@ rule Eigen-Configure ( pkg )
 
     if $(result)
     {
-        Package-SetIncludes $(pkg) : $(includes) ;
-        Package-SetDefines $(pkg) : $(defines) ;
-        Package-SetLinkLibs $(pkg) : $(linklibs) ;
-        Package-SetLibDir $(pkg) : $(libdir) ;
-        Package-SetLinkFlags $(pkg) : $(linkflags) ;
+        if ! $(_components)
+        {
+            Package-SetComponents $(pkg) : $(pkg) ;
+            Package-SetType-Of $(component) : interface ;
+            Package-SetIncludes-Of $(component) : $(includes) ;
+            Package-SetDefines-Of $(component) : $(defines) ;
+            Package-SetCFlags-Of $(component) : $(cflags) ;
+            Package-SetRequires-Of $(component) : $(requires) ;
+        }
+
         Package-Configure $(pkg) ;
     }
 

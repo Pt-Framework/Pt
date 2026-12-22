@@ -59,43 +59,44 @@ rule Jpeg-ConfigureLink ( includes * : defines * : linklibs * : libdir * : linkf
 
 # Jpeg-Configure pkg
 #
-# Reads pkg.* as hints. Probes for a system libjpeg installation by trying
-# pkg-config first (if no hints have been provided), then falling back
-# to compile-probes with toolset-neutral library flags.
+# Uses pkg-config only without a package or explicit component usage.
+# Tests declared components and their public requirements without fallback.
+# Otherwise tests supplied usage and default libraries with Jpeg-ConfigureLink.
 #
-# On success writes the five flag variables unmerged through Package-Set*,
-# persists them with Package-Configure, and returns pkg. On failure
-# returns empty and leaves the variables unchanged. Does not set
-# pkg.TARGET.
+# On success preserves declared components or publishes a new interface
+# component, then persists with Package-Configure and returns pkg.
+# On failure returns empty and leaves the properties unchanged.
 
 rule Jpeg-Configure ( pkg )
 {
+    local component = $(pkg) ;
+
+    local includes = [ Package-Includes-Of $(component) ] ;
+    local defines = [ Package-Defines-Of $(component) ] ;
+    local cflags = [ Package-CFlags-Of $(component) ] ;
+    local linklibs = [ Package-LinkLibs-Of $(component) ] ;
+    local linkflags = [ Package-LinkFlags-Of $(component) ] ;
+    local requires = [ Package-Requires-Of $(component) ] ;
+
     local result ;
-    local includes  = [ Package-Includes $(pkg) ] ;
-    local defines   = [ Package-Defines $(pkg) ] ;
-    local linklibs  = [ Package-LinkLibs $(pkg) ] ;
-    local libdir    = [ Package-LibDir $(pkg) ] ;
-    local linkflags = [ Package-LinkFlags $(pkg) ] ;
 
-    local depends = [ Package-Depends $(pkg) ] ;
-
-    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines)
-       && ! $(linkflags) && ! $(depends)
+    if ! $(includes) && ! $(defines) && ! $(cflags) && ! $(linklibs) &&
+       ! $(linkflags) && ! [ Package-Components $(pkg) ] && ! $(requires)
     {
         Load pkgconfig.jam ;
 
         if [ PkgConfig-Exists libjpeg ]
         {
             local _includes = [ PkgConfig-Includes libjpeg ] ;
-            local _defines = [ PkgConfig-CFlags libjpeg ] ;
+            local _cflags = [ PkgConfig-CFlags libjpeg ] ;
             local _linklibs = [ PkgConfig-LinkLibs libjpeg ] ;
             local _linkflags = [ PkgConfig-LinkFlags libjpeg ] ;
 
-            if [ Jpeg-Probe $(_includes) : $(_defines)
+            if [ Jpeg-Probe $(_includes) : $(_cflags)
                            : $(_linklibs) : : $(_linkflags) ]
             {
                 includes = $(_includes) ;
-                defines = $(_defines) ;
+                cflags = $(_cflags) ;
                 linklibs = $(_linklibs) ;
                 linkflags = $(_linkflags) ;
                 result = $(pkg) ;
@@ -103,21 +104,30 @@ rule Jpeg-Configure ( pkg )
         }
     }
 
-    if ! $(result)
-    {
-        local dependencies = [ Package-Dependencies $(depends) ] ;
-        local _includes = $(includes) [ Package-Includes $(dependencies) ] ;
-        local _defines = $(defines) [ Package-Defines $(dependencies) ] ;
-        local _linkflags = $(linkflags) ;
-        _linkflags += [ Package-LinkLibs $(dependencies) ] ;
-        _linkflags += [ FLibPath [ Package-LibDir $(dependencies) ] ] ;
-        _linkflags += [ Package-LinkFlags $(dependencies) ] ;
+    local _components = [ Package-Components $(pkg) ] ;
 
-        if [ Jpeg-Probe $(_includes) : $(_defines) ]
+    if ! $(result) && $(_components)
+    {
+        local required = [ Package-Requirements-Of $(_components) ] ;
+
+        local _includes = [ Package-Includes-Of $(required) ] ;
+        local _cflags = [ FDefines [ Package-Defines-Of $(required) ] ]
+                        [ Package-CFlags-Of $(required) ] ;
+        local _linklibs = [ Package-LinkArguments-Of $(required) ] ;
+
+        if [ Jpeg-Probe $(_includes) : $(_cflags) : $(_linklibs) : : ]
         {
-            local _linklibs = [ Jpeg-ConfigureLink $(_includes) : $(_defines)
-                                                 : $(linklibs) : $(libdir)
-                                                 : $(_linkflags) ] ;
+            result = $(pkg) ;
+        }
+    }
+
+    if ! $(result) && ! $(_components)
+    {
+        if [ Jpeg-Probe $(includes) : [ FDefines $(defines) ] $(cflags) ]
+        {
+            local _linklibs = [ Jpeg-ConfigureLink $(includes)
+                                                 : [ FDefines $(defines) ] $(cflags)
+                                                 : $(linklibs) : : $(linkflags) ] ;
             if $(_linklibs)
             {
                 linklibs = $(_linklibs) ;
@@ -128,11 +138,18 @@ rule Jpeg-Configure ( pkg )
 
     if $(result)
     {
-        Package-SetIncludes $(pkg) : $(includes) ;
-        Package-SetDefines $(pkg) : $(defines) ;
-        Package-SetLinkLibs $(pkg) : $(linklibs) ;
-        Package-SetLibDir $(pkg) : $(libdir) ;
-        Package-SetLinkFlags $(pkg) : $(linkflags) ;
+        if ! $(_components)
+        {
+            Package-SetComponents $(pkg) : $(pkg) ;
+            Package-SetType-Of $(component) : interface ;
+            Package-SetIncludes-Of $(component) : $(includes) ;
+            Package-SetDefines-Of $(component) : $(defines) ;
+            Package-SetCFlags-Of $(component) : $(cflags) ;
+            Package-SetLinkLibs-Of $(component) : ;
+            Package-SetLinkFlags-Of $(component) : $(linklibs) $(linkflags) ;
+            Package-SetRequires-Of $(component) : $(requires) ;
+        }
+
         Package-Configure $(pkg) ;
     }
 

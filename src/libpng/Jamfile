@@ -1,8 +1,9 @@
 SubDir libpng.TOP ;
 
-local deps = [ Package-Dependencies libpng ] ;
-SubDirHdrs [ Package-Includes $(deps) ] ;
-SubDirCcFlags [ Package-Defines $(deps) ] ;
+local deps = [ Package-Requirements-Of libpng ] ;
+SubDirHdrs [ Package-Includes-Of $(deps) ] ;
+SubDirCcFlags [ FDefines [ Package-Defines-Of $(deps) ] ]
+              [ Package-CFlags-Of $(deps) ] ;
 SubDirCcFlags [ FDefines _CRT_SECURE_NO_WARNINGS ] ;
 SubDirCcFlags [ FDefines PNG_ARM_NEON_OPT=0 ] ;
 

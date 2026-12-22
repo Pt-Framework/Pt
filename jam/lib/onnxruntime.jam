@@ -40,51 +40,77 @@ rule OnnxRuntime-ConfigureLink ( includes * : defines * : linklibs * : libdir * 
 
 # OnnxRuntime-Configure pkg
 #
-# Reads pkg.* as hints. Probes for a system ONNX Runtime installation by
-# trying pkg-config first (if no hints have been provided), then falling
-# back to compile-probes with toolset-neutral library flags.
+# Uses pkg-config only without a package or explicit component usage.
+# Tests declared components and their public requirements without fallback.
+# Otherwise tests supplied usage and default libraries with OnnxRuntime-ConfigureLink.
 #
-# On success writes the five flag variables unmerged through Package-Set*,
-# persists them with Package-Configure, and returns pkg. On failure
-# returns empty and leaves the variables unchanged. Does not set
-# pkg.TARGET.
+# On success preserves declared components or publishes a new interface
+# component, then persists with Package-Configure and returns pkg.
+# On failure returns empty and leaves the properties unchanged.
 
 rule OnnxRuntime-Configure ( pkg )
 {
-    local result ;
-    local includes  = [ Package-Includes $(pkg) ] ;
-    local defines   = [ Package-Defines $(pkg) ] ;
-    local linklibs  = [ Package-LinkLibs $(pkg) ] ;
-    local libdir    = [ Package-LibDir $(pkg) ] ;
-    local linkflags = [ Package-LinkFlags $(pkg) ] ;
+    local component = $(pkg) ;
 
-    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines) && ! $(linkflags)
+    local includes = [ Package-Includes-Of $(component) ] ;
+    local defines = [ Package-Defines-Of $(component) ] ;
+    local cflags = [ Package-CFlags-Of $(component) ] ;
+    local linklibs = [ Package-LinkLibs-Of $(component) ] ;
+    local linkflags = [ Package-LinkFlags-Of $(component) ] ;
+    local requires = [ Package-Requires-Of $(component) ] ;
+
+    local result ;
+
+    if ! $(includes) && ! $(defines) && ! $(cflags) && ! $(linklibs) &&
+       ! $(linkflags) && ! [ Package-Components $(pkg) ] && ! $(requires)
     {
         Load pkgconfig.jam ;
 
         if [ PkgConfig-Exists libonnxruntime ]
         {
-            includes  = [ PkgConfig-Includes libonnxruntime ] ;
-            defines   = [ PkgConfig-CFlags libonnxruntime ] ;
-            linklibs  = [ PkgConfig-LinkLibs libonnxruntime ] ;
-            linkflags = [ PkgConfig-LinkFlags libonnxruntime ] ;
+            local _includes = [ PkgConfig-Includes libonnxruntime ] ;
+            local _cflags = [ PkgConfig-CFlags libonnxruntime ] ;
+            local _linklibs = [ PkgConfig-LinkLibs libonnxruntime ] ;
+            local _linkflags = [ PkgConfig-LinkFlags libonnxruntime ] ;
 
-            if [ OnnxRuntime-Probe $(includes) : $(defines) : $(linklibs) : : $(linkflags) ]
+            if [ OnnxRuntime-Probe $(_includes) : $(_cflags) : $(_linklibs) : : $(_linkflags) ]
             {
+                includes = $(_includes) ;
+                cflags = $(_cflags) ;
+                linklibs = $(_linklibs) ;
+                linkflags = $(_linkflags) ;
                 result = $(pkg) ;
             }
         }
     }
 
-    if ! $(result)
+    local _components = [ Package-Components $(pkg) ] ;
+
+    if ! $(result) && $(_components)
     {
-        if [ OnnxRuntime-Probe $(includes) : $(defines) ]
+        local required = [ Package-Requirements-Of $(_components) ] ;
+
+        local _includes = [ Package-Includes-Of $(required) ] ;
+        local _cflags = [ FDefines [ Package-Defines-Of $(required) ] ]
+                        [ Package-CFlags-Of $(required) ] ;
+        local _linklibs = [ Package-LinkArguments-Of $(required) ] ;
+
+        if [ OnnxRuntime-Probe $(_includes) : $(_cflags) : $(_linklibs) : : ]
         {
-            local used = [ OnnxRuntime-ConfigureLink $(includes) : $(defines)
-                                                   : $(linklibs) : $(libdir) : $(linkflags) ] ;
-            if $(used)
+            result = $(pkg) ;
+        }
+    }
+
+    if ! $(result) && ! $(_components)
+    {
+        if [ OnnxRuntime-Probe $(includes) : [ FDefines $(defines) ] $(cflags) ]
+        {
+            local _linklibs = [ OnnxRuntime-ConfigureLink $(includes)
+                                                        : [ FDefines $(defines) ] $(cflags)
+                                                        : $(linklibs) : : $(linkflags) ] ;
+            if $(_linklibs)
             {
-                linklibs = $(used) ;
+                linklibs = $(_linklibs) ;
                 result = $(pkg) ;
             }
         }
@@ -92,11 +118,18 @@ rule OnnxRuntime-Configure ( pkg )
 
     if $(result)
     {
-        Package-SetIncludes $(pkg) : $(includes) ;
-        Package-SetDefines $(pkg) : $(defines) ;
-        Package-SetLinkLibs $(pkg) : $(linklibs) ;
-        Package-SetLibDir $(pkg) : $(libdir) ;
-        Package-SetLinkFlags $(pkg) : $(linkflags) ;
+        if ! $(_components)
+        {
+            Package-SetComponents $(pkg) : $(pkg) ;
+            Package-SetType-Of $(component) : interface ;
+            Package-SetIncludes-Of $(component) : $(includes) ;
+            Package-SetDefines-Of $(component) : $(defines) ;
+            Package-SetCFlags-Of $(component) : $(cflags) ;
+            Package-SetLinkLibs-Of $(component) : ;
+            Package-SetLinkFlags-Of $(component) : $(linklibs) $(linkflags) ;
+            Package-SetRequires-Of $(component) : $(requires) ;
+        }
+
         Package-Configure $(pkg) ;
     }
 

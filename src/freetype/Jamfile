@@ -1,8 +1,9 @@
 SubDir freetype.TOP ;
 
-local deps = [ Package-Dependencies freetype ] ;
-SubDirHdrs [ Package-Includes $(deps) ] ;
-SubDirCcFlags [ Package-Defines $(deps) ] ;
+local deps = [ Package-Requirements-Of freetype ] ;
+SubDirHdrs [ Package-Includes-Of $(deps) ] ;
+SubDirCcFlags [ FDefines [ Package-Defines-Of $(deps) ] ]
+              [ Package-CFlags-Of $(deps) ] ;
 SubDirCcFlags [ FDefines FT2_BUILD_LIBRARY ] ;
 SubDirCcFlags [ FDefines FT_CONFIG_OPTION_SYSTEM_ZLIB ] ;
 SubDirCcFlags [ FDefines _CRT_SECURE_NO_WARNINGS ] ;

@@ -1,13 +1,13 @@
 SubDir zlib.TOP ;
 
-SubDirHdrs [ Package-Includes zlib ] ;
+SubDirHdrs [ Package-Includes-Of zlib ] ;
 
 if [ Builtin-Get zlib : OUTPUT_OBJECT ]
 {
     SubDirObjects [ Builtin-Get zlib : OUTPUT_OBJECT ] zlib ;
 }
 
-ZLIB_TARGET = [ Package-Target zlib ] ;
+ZLIB_TARGET = [ Package-Targets-Of zlib ] ;
 
 Library $(ZLIB_TARGET) : adler32.c
                           compress.c

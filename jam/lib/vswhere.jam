@@ -7,6 +7,16 @@ if ! $(VSWHERE)
     local _pf86 = $(ProgramFiles(x86):J=" ") ;
     local _pf = $(ProgramFiles:J=" ") ;
 
+    if ! $(_pf86)
+    {
+        _pf86 = $(PROGRAMFILES(X86):J=" ") ;
+    }
+
+    if ! $(_pf)
+    {
+        _pf = $(PROGRAMFILES:J=" ") ;
+    }
+
     if $(_pf86)
     {
         _candidate = $(_pf86)"\\Microsoft Visual Studio\\Installer\\vswhere.exe" ;

@@ -40,51 +40,82 @@ rule Pt-ConfigureLink ( includes * : defines * : linklibs * : libdir * : linkfla
 
 # Pt-Configure pkg
 #
-# Reads pkg.* as hints. Probes for a Pt installation by trying
-# pkg-config (pt) first (if no hints have been provided), then falling
-# back to compile-probes with toolset-neutral library flags.
+# Uses pkg-config (pt) only without a package or explicit Pt component usage.
+# Tests declared components and their public requirements without fallback.
+# Otherwise tests supplied usage and default libraries with Pt-ConfigureLink.
 #
-# On success writes the five flag variables unmerged through Package-Set*,
-# persists them with Package-Configure, and returns pkg. On failure
-# returns empty and leaves the variables unchanged. Does not set
-# pkg.TARGET.
+# On success preserves declared components or publishes a new Pt interface
+# component, then persists with Package-Configure and returns pkg.
+# On failure returns empty and leaves the properties unchanged.
 
 rule Pt-Configure ( pkg )
 {
-    local result ;
-    local includes  = [ Package-Includes $(pkg) ] ;
-    local defines   = [ Package-Defines $(pkg) ] ;
-    local linklibs  = [ Package-LinkLibs $(pkg) ] ;
-    local libdir    = [ Package-LibDir $(pkg) ] ;
-    local linkflags = [ Package-LinkFlags $(pkg) ] ;
+    local component = $(pkg) ;
 
-    if ! $(includes) && ! $(libdir) && ! $(linklibs) && ! $(defines) && ! $(linkflags)
+    if $(pkg) != Pt
+    {
+        component = $(pkg).Pt ;
+    }
+
+    local includes = [ Package-Includes-Of $(component) ] ;
+    local defines = [ Package-Defines-Of $(component) ] ;
+    local cflags = [ Package-CFlags-Of $(component) ] ;
+    local linklibs = [ Package-LinkLibs-Of $(component) ] ;
+    local linkflags = [ Package-LinkFlags-Of $(component) ] ;
+    local requires = [ Package-Requires-Of $(component) ] ;
+
+    local result ;
+
+    if ! $(includes) && ! $(defines) && ! $(cflags) && ! $(linklibs) &&
+       ! $(linkflags) && ! [ Package-Components $(pkg) ] && ! $(requires)
     {
         Load pkgconfig.jam ;
 
         if [ PkgConfig-Exists pt ]
         {
-            includes  = [ PkgConfig-Includes pt ] ;
-            defines   = [ PkgConfig-CFlags pt ] ;
-            linklibs  = [ PkgConfig-LinkLibs pt ] ;
-            linkflags = [ PkgConfig-LinkFlags pt ] ;
+            local _includes = [ PkgConfig-Includes pt ] ;
+            local _cflags = [ PkgConfig-CFlags pt ] ;
+            local _linklibs = [ PkgConfig-LinkLibs pt ] ;
+            local _linkflags = [ PkgConfig-LinkFlags pt ] ;
 
-            if [ Pt-Probe $(includes) : $(defines) : $(linklibs) : : $(linkflags) ]
+            if [ Pt-Probe $(_includes) : $(_cflags) : $(_linklibs) : : $(_linkflags) ]
             {
+                includes = $(_includes) ;
+                cflags = $(_cflags) ;
+                linklibs = $(_linklibs) ;
+                linkflags = $(_linkflags) ;
                 result = $(pkg) ;
             }
         }
     }
 
-    if ! $(result)
+    local _components = [ Package-Components $(pkg) ] ;
+
+    if ! $(result) && $(_components)
     {
-        if [ Pt-Probe $(includes) : $(defines) ]
+        local required = [ Package-Requirements-Of $(_components) ] ;
+
+        local _includes = [ Package-Includes-Of $(required) ] ;
+        local _cflags = [ FDefines [ Package-Defines-Of $(required) ] ]
+                        [ Package-CFlags-Of $(required) ] ;
+        local _linklibs = [ Package-LinkArguments-Of $(required) ] ;
+
+        if [ Pt-Probe $(_includes) : $(_cflags) : $(_linklibs) : : ]
         {
-            local used = [ Pt-ConfigureLink $(includes) : $(defines)
-                                          : $(linklibs) : $(libdir) : $(linkflags) ] ;
-            if $(used)
+            result = $(pkg) ;
+        }
+    }
+
+    if ! $(result) && ! $(_components)
+    {
+        if [ Pt-Probe $(includes) : [ FDefines $(defines) ] $(cflags) ]
+        {
+            local _linklibs = [ Pt-ConfigureLink $(includes)
+                                               : [ FDefines $(defines) ] $(cflags)
+                                               : $(linklibs) : : $(linkflags) ] ;
+            if $(_linklibs)
             {
-                linklibs = $(used) ;
+                linklibs = $(_linklibs) ;
                 result = $(pkg) ;
             }
         }
@@ -92,11 +123,18 @@ rule Pt-Configure ( pkg )
 
     if $(result)
     {
-        Package-SetIncludes $(pkg) : $(includes) ;
-        Package-SetDefines $(pkg) : $(defines) ;
-        Package-SetLinkLibs $(pkg) : $(linklibs) ;
-        Package-SetLibDir $(pkg) : $(libdir) ;
-        Package-SetLinkFlags $(pkg) : $(linkflags) ;
+        if ! $(_components)
+        {
+            Package-SetComponents $(pkg) : Pt ;
+            Package-SetType-Of $(component) : interface ;
+            Package-SetIncludes-Of $(component) : $(includes) ;
+            Package-SetDefines-Of $(component) : $(defines) ;
+            Package-SetCFlags-Of $(component) : $(cflags) ;
+            Package-SetLinkLibs-Of $(component) : ;
+            Package-SetLinkFlags-Of $(component) : $(linklibs) $(linkflags) ;
+            Package-SetRequires-Of $(component) : $(requires) ;
+        }
+
         Package-Configure $(pkg) ;
     }
 
