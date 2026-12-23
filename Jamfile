@@ -10,24 +10,6 @@ SubDir PT_TOP ;
 #Exit $(props) ;
 
 #############################################################################
-# Qt meta object compiler
-#############################################################################
-QT_MOC ?= moc ;
-
-actions BuildMoc
-{
-    $(QT_MOC) -I$(QT_INCLUDES) $(>) -o $(<)
-}
-
-rule Moc
-{
-    BuildFile $(<) : $(>) : BuildMoc ;
-
-    local _mocFile = [ FGristFiles $(<) ] ;
-    MakeLocate $(_mocFile) : $(LOCATE_OBJECTS) ;
-}
-
-#############################################################################
 # General values and settings
 #############################################################################
 Load unittest.jam ;
@@ -36,6 +18,7 @@ Load win32.jam ;
 Load posix.jam ;
 Load package.jam ;
 Load builtin.jam ;
+Load qt.jam ;
 
 # set default directory to build objects and targets
 # ALL_LOCATE_OBJECTS ?= [ FDirName $(PT_TOP) output ] ;
