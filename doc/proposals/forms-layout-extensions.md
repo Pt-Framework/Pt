@@ -5,16 +5,16 @@ proposal: forms-layout.md
 # Layout Extensions
 
 This document records follow-up layout features that build cleanly on
-the `SizeLimit` and `SizeSpec` foundation once the core migration is
+the `SizeLimit` and `SizePolicy` foundation once the core migration is
 complete. None of these features require changes to `Control`'s core
-measure/layout contract or `SizeSpec`.
+measure/layout contract or `SizePolicy`.
 
 ## Alignment Helpers
 
 Files: `include/Pt/Forms/Alignment.h`, `include/Pt/Forms/Adjustment.h`.
 
 Because different containers have fundamentally different alignment
-semantics, slot alignment is **not** added to `Control` (avoiding
+semantics, cell alignment is **not** added to `Control` (avoiding
 unused state on leaf controls, meaningless properties in `CanvasLayout`
 or `ScrollLayout`, and name collisions with `Label::setAlignment()`).
 
@@ -22,22 +22,22 @@ Instead, share the pure placement math on the existing alignment value
 types so each container exposes only the alignment semantics that match
 its model:
 
-- **`Alignment::align(const Gfx::RectF& slot, const Gfx::SizeF& size) const`**:
-  returns a `Gfx::PointF` placing a box of `size` inside `slot`
+- **`Alignment::align(const Gfx::RectF& cell, const Gfx::SizeF& size) const`**:
+  returns a `Gfx::PointF` placing a box of `size` inside `cell`
   according to the 9-position `Alignment::Mode` (`TopLeft` ..
   `BottomRight`).
-- **`Adjustment::align(double origin, double slotSpan, double itemSpan) const`**:
-  returns a 1D coordinate placing `itemSpan` inside `[origin, origin + slotSpan]`
+- **`Adjustment::align(double origin, double cellSpan, double itemSpan) const`**:
+  returns a 1D coordinate placing `itemSpan` inside `[origin, origin + cellSpan]`
   for `Left` (start), `Center`, and `Right` (end).
 
 ## Container Alignment
 
 Each container applies `Alignment` or `Adjustment` only where a child
-(`Auto` or `Exact`) can be smaller than its allocated slot:
+(`Content` or `Fixed`) can be smaller than its allocated cell:
 
 - **`Form` and `Panel`**: optional `contentAlignment()` /
   `setContentAlignment(Alignment)` (default `Alignment::TopLeft`),
-  placing `_mainControl` / `_content` via `Alignment::align(slotRect, resolvedSize)`.
+  placing `_mainControl` / `_content` via `Alignment::align(cellRect, fittedSize)`.
 - **`StackLayout`**: optional `contentAlignment()` /
   `setContentAlignment(Alignment)` (default `Alignment::TopLeft`) for
   the active page when smaller than the stack area.
@@ -52,13 +52,13 @@ Each container applies `Alignment` or `Adjustment` only where a child
     `Adjustment` for the item group).
   - Cross axis uses 1D `Adjustment` (`crossAlignment()` /
     `setCrossAlignment(Adjustment)`, default `Adjustment::Left` = start
-    of cross axis) for `Auto` or `Exact` children shorter than the cross
+    of cross axis) for `Content` or `Fixed` children shorter than the cross
     extent.
 - **`DockingLayout`**:
   - `Fill` children align in 2D (`Alignment`); edge-docked children
     align only along their free cross-axis (`Adjustment`), leaving the
     docked edge fixed.
-- **`CanvasLayout` and `ScrollLayout`**: no slot alignment (explicit
+- **`CanvasLayout` and `ScrollLayout`**: no cell alignment (explicit
   coordinates / scroll offsets govern position).
 
 ## Container Spacing
@@ -108,13 +108,13 @@ Files: `include/Pt/Forms/TableLayout.h`, `src/Pt-Forms/TableLayout.cpp`,
 
 ### `FlowLayout` Item Weights
 
-Because `Control`'s default `SizeSpec` is `(Fill, Fill)`, `FlowLayout`
-must **not** use `SizeSpec::Fill` on the main axis to trigger leftover
+Because `Control`'s default `SizePolicy` is `(Fill, Fill)`, `FlowLayout`
+must **not** use `SizePolicy::Fill` on the main axis to trigger leftover
 distribution (doing so would unexpectedly stretch ordinary controls
 added to a `FlowLayout`).
 
 - Instead, store optional per-child weights on `FlowLayout` (default
-  `0.0`, meaning intrinsic/exact main-axis size):
+  `0.0`, meaning intrinsic/fixed main-axis size):
   - `void addItem(Control& control, double weight = 0.0);`
   - `void setWeight(Control& control, double weight);`
   - `double weight(const Control& control) const;`
@@ -124,8 +124,8 @@ added to a `FlowLayout`).
      as usual and sum their widths/heights plus margins and spacing.
   2. Distribute remaining bounded space proportionally to each weighted
      child's `weight / totalWeight` and measure weighted children with
-     `SizeLimit::Range::exactly(share - margin)` on the flow axis.
+     `SizeLimit::Extent::exactly(share - margin)` on the flow axis.
 - When the flow axis is unbounded (`! hasMax && min == 0`), weighted
-  children measure with `Range::unbounded()` (intrinsic size) so
+  children measure with `Extent::unbounded()` (intrinsic size) so
   `Window::autoSize()` still wraps cleanly.
 - Clean up stored weight entries in `FlowLayout::onRemoveControl()`.

@@ -11,15 +11,16 @@
 ## Open Tasks
 
 - [size-limit](forms-layout-model.md#size-limit).
-  Add interval-based `SizeLimit` with nested `SizeLimit::Range`
+  Add interval-based `SizeLimit` with nested `SizeLimit::Extent`
   (non-negative `min`, optional finite `max` without `infinity()` or
-  `64000`), `unbounded()`, `atMost()`, `atLeast()`, `range()`,
-  `exactly()`, `clamp()`, `loosen()`, `apply()`, and `deflate()`
-  helpers.
+  `64000`), `unbounded()`, `atMost()`, `atLeast()`, `between()`,
+  `exactly()`, `clamp()`, `shrink()`/`toShrunk()`, and
+  `intersect()`/`toIntersected()` helpers.
 
-- [size-spec](forms-layout-model.md#size-spec).
-  Add flat `SizeSpec` with `SizeSpec::Mode` (`Auto`, `Exact`, `Fill`),
-  stored logical size, and convenience factories without colliding with
+- [size-policy](forms-layout-model.md#size-policy).
+  Redefine `SizePolicy` as a flat per-axis policy with
+  `SizePolicy::Mode` (`Content`, `Fixed`, `Fill`), stored logical size,
+  and convenience factories without colliding with
   `CanvasLayout::LayoutParams`.
 
 - [widget-size-limits](forms-layout-model.md#widget-size-limits).
@@ -30,10 +31,11 @@
   `WorkspaceFrame`) to use native unbounded limits and `clamp()`.
 
 - [control-contract](forms-layout-model.md#control-contract).
-  Replace `SizePolicy` on `Control` with `SizeSpec` and `SizeLimit`,
-  derive effective inner limits via `apply()`, enforce `sizeLimit()`,
-  add `resolveSize()`, keep `resize()` decoupled from `SizeSpec`, avoid
-  DPI rounding drift in `onRescale()`, and update `MeasureEvent`.
+  Replace the measure-input role of `SizePolicy` on `Control` with
+  `SizeLimit`, redefine `SizePolicy` as sizing intent, derive effective
+  inner limits via `toIntersected()`, enforce `sizeLimit()`, add
+  `fitSize()`, keep `resize()` decoupled from `SizePolicy`, avoid DPI
+  rounding drift in `onRescale()`, and update `MeasureEvent`.
 
 - [top-level-and-windows](forms-layout-containers.md#top-level-and-windows).
   Update `Form::measure()`, `Form::onLayout()`, and `Window::autoSize()`
@@ -50,35 +52,35 @@
 - [layout-containers](forms-layout-containers.md#layout-containers).
   Migrate `FlowLayout`, `DockingLayout`, `TableLayout`, `GridLayout`,
   `StackLayout`, and `CanvasLayout` to `SizeLimit`,
-  `SizeLimit::deflate()`, and `Control::resolveSize()`.
+  `SizeLimit::toShrunk()`, and `Control::fitSize()`.
 
 - [composite-controls](forms-layout-containers.md#composite-controls).
   Migrate `Panel`, `TabView`, `MenuBar`, and `Workspace` to `SizeLimit`
-  and `Control::resolveSize()`.
+  and `Control::fitSize()`.
 
 - [leaf-widgets](forms-layout-widgets.md#leaf-widgets).
   Migrate all leaf widget `onMeasure()` overrides to `SizeLimit`,
   provide non-zero intrinsic widths for input/bar widgets under
   unbounded limits, fix `Label` unbounded wrapping, decouple `onLayout()`
-  from `onMeasure()` side effects, and apply widget default `SizeSpec`s.
+  from `onMeasure()` side effects, and apply widget default `SizePolicy`s.
 
-- [remove-size-policy](forms-layout-widgets.md#remove-size-policy).
-  Migrate gallery, demo, and unit tests, remove `SizePolicy.h` and all
-  references, and update `Pt-Forms` API documentation and instruction
-  indexes.
+- [rework-size-policy](forms-layout-widgets.md#rework-size-policy).
+  Migrate gallery, demo, and unit tests to the redefined `SizePolicy`,
+  drop the former `Preferred`/`Maximum` modes, and update `Pt-Forms` API
+  documentation and instruction indexes.
 
 - [verification](forms-layout-widgets.md#verification).
-  Add unit tests covering `SizeLimit`, `SizeSpec`, `Widget::sizeLimit()`,
-  `Control` resolution and limits, `TableLayout`, `FlowLayout`,
+  Add unit tests covering `SizeLimit`, `SizePolicy`, `Widget::sizeLimit()`,
+  `Control` fitting and limits, `TableLayout`, `FlowLayout`,
   `DockingLayout`, `ScrollLayout`, `ScrollView`, `Form`, and
   `Window::autoSize()`.
 
 - [alignment-helpers](forms-layout-extensions.md#alignment-helpers).
   Add `Alignment::align()` and `Adjustment::align()` geometry helpers
-  without adding slot alignment state onto `Control`.
+  without adding cell alignment state onto `Control`.
 
 - [container-alignment](forms-layout-extensions.md#container-alignment).
-  Add container-appropriate slot alignment to `Form`, `Panel`,
+  Add container-appropriate cell alignment to `Form`, `Panel`,
   `StackLayout`, `GridLayout`, `TableLayout`, `FlowLayout` (cross-axis),
   and `DockingLayout`.
 
@@ -88,17 +90,17 @@
 
 - [proportional-weights](forms-layout-extensions.md#proportional-weights).
   Add weighted `Fill` tracks to `TableLayout` and optional container
-  weights to `FlowLayout` without coupling them to `SizeSpec::Fill`.
+  weights to `FlowLayout` without coupling them to `SizePolicy::Fill`.
 
 ## Priority
 
-1. Core types (`SizeLimit`, `SizeSpec`), `Widget::sizeLimit()` with
+1. Core types (`SizeLimit`, `SizePolicy`), `Widget::sizeLimit()` with
    platform backends, and `Control` contract (`forms-layout-model.md`).
 2. Top-level (`Form`, `Window`), scroll containers (including two-step
    `ScrollView` measure), layouts, and composite controls
    (`forms-layout-containers.md`).
 3. Leaf widgets, renderer intrinsic fallbacks, tests, documentation,
-   and removal of `SizePolicy` (`forms-layout-widgets.md`).
+   and the in-place rework of `SizePolicy` (`forms-layout-widgets.md`).
 4. Follow-up layout extensions: alignment helpers, container-specific
    alignment, spacing/gap, and proportional weights
    (`forms-layout-extensions.md`).

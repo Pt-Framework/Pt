@@ -25,7 +25,7 @@ into a single value or enum:
   input that mutates the child's sizing intent.
 
 Merging bounds with sizing intent into one policy destroys information:
-a parent offering an exact slot becomes indistinguishable from a parent
+a parent offering an exact cell becomes indistinguishable from a parent
 overriding a child's explicit size, and a layout assigning geometry
 becomes indistinguishable from an explicit user size. Keeping pure
 min/max bounds separate from sizing intent avoids that confusion while
@@ -44,7 +44,7 @@ Layouting runs in two passes within one update cycle:
    then resolves a preferred size along each axis, clamps to its size
    limits, aligns to the physical pixel grid, and caches the result.
 2. **Layout (top-down placement)**: given the final rectangle, each
-   container computes slots for its visible children and assigns
+   container computes cells for its visible children and assigns
    positions and sizes. Layout placement must respect each child's
    sizing intent and size limits so that layout does not undo what
    measure resolved.
@@ -82,10 +82,10 @@ upper bound, all common layout regimes follow from one uniform model:
   ceiling (for example, an auto-sized window with minimum and maximum
   bounds). Fill intent clamps intrinsic size into `[min, max]`;
   intrinsic intent ignores the floor and caps at the ceiling.
-- **Exact slot (`[s, s]`)**: the parent allocates a definite slot (for
+- **Exact cell (`[s, s]`)**: the parent allocates a definite cell (for
   example, a window client area, a fill track in a table, or the
   remaining area of a docking container). Fill intent expands to the
-  slot; intrinsic intent stays at content size capped by the slot;
+  cell; intrinsic intent stays at content size capped by the cell;
   explicit intent keeps its declared logical size.
 
 Across all five regimes: explicit intent ignores the parent interval,
@@ -117,13 +117,13 @@ cumulative rounding drift.
 ## Boundaries and Extension Points
 
 - **Container-specific placement** (dock edge, table row and column,
-  canvas coordinates, slot alignment, inter-item spacing/gap, or
+  canvas coordinates, cell alignment, inter-item spacing/gap, or
   proportional weights) belongs to the concrete container rather than
   to the base control or core limit/spec types. Not all containers share
   the same alignment model (a canvas has explicit coordinates, a flow has
   1D cross-axis alignment and group alignment on its main axis, a
   docking edge constrains one axis, and tables or panels align inside
-  2D slots), so keeping alignment on the containers avoids forcing an
+  2D cells), so keeping alignment on the containers avoids forcing an
   ill-fitting abstraction onto every control.
 - **Scroll-bar feedback during measurement**: when adding a scroll bar
   narrows a bounded viewport (and may trigger wrapping or the opposite
@@ -135,7 +135,7 @@ cumulative rounding drift.
   with explicit sizing intent retains its declared size under any parent
   limit, and a container without an automatic layout pass leaves child
   positions untouched.
-- **Future extensions** such as container-level slot alignment helpers,
+- **Future extensions** such as container-level cell alignment helpers,
   inter-item spacing, weighted tracks, anchors, or high-level auto-size
   helpers layer directly on top of this contract without changing the
   measure/layout protocol.

@@ -4,10 +4,11 @@ proposal: forms-layout.md
 
 # Core Model and Control Contract
 
-This document defines the replacement of `SizePolicy` and `Widget`'s
-`64000` maximum-size sentinel with `SizeLimit` and `SizeSpec`, and
-specifies the measurement, caching, limit clamping, scaling, and
-layout-resolution rules on `Widget` and `Control`.
+This document defines the redesign of `SizePolicy` as a pure per-axis
+sizing intent, the replacement of `Widget`'s `64000` maximum-size
+sentinel with `SizeLimit`, and specifies the measurement, caching,
+limit clamping, scaling, and layout fitting rules on `Widget` and
+`Control`.
 
 See [Forms Layout Concept](../concepts/forms-layout.md) for the
 underlying architectural model.
@@ -17,12 +18,12 @@ underlying architectural model.
 Header: `include/Pt/Forms/SizeLimit.h`
 
 `SizeLimit` represents combined min/max bounds along the horizontal and
-vertical axes. Each axis is a `SizeLimit::Range` storing a non-negative
+vertical axes. Each axis is a `SizeLimit::Extent` storing a non-negative
 lower bound `_min` and an optional finite upper bound (`_max` guarded by
 `_hasMax`).
 
 Because `SizeLimit` carries only pure min/max bounds (and no sizing
-intent such as `Auto`/`Exact`/`Fill`), the same type serves both:
+intent such as `Content`/`Fixed`/`Fill`), the same type serves both:
 - the bounds a parent offers a child during `measure()`, and
 - the size limits configured on a `Widget` or native `Window`.
 
@@ -39,16 +40,16 @@ namespace Forms {
 class SizeLimit
 {
     public:
-        class Range
+        class Extent
         {
             public:
-                Range(); // unbounded: min = 0, hasMax = false
+                Extent(); // unbounded: min = 0, hasMax = false
 
-                static Range unbounded();                   // [0, unbounded]
-                static Range atMost(double max);            // [0, max]
-                static Range atLeast(double min);           // [min, unbounded]
-                static Range range(double min, double max); // [min, max]
-                static Range exactly(double value);         // [value, value]
+                static Extent unbounded();                    // [0, unbounded]
+                static Extent atMost(double max);             // [0, max]
+                static Extent atLeast(double min);            // [min, unbounded]
+                static Extent between(double min, double max); // [min, max]
+                static Extent exactly(double value);          // [value, value]
 
                 double min() const;
                 double max() const;         // 0.0 when !hasMax()
@@ -63,12 +64,15 @@ class SizeLimit
                 void clearMax();
 
                 double clamp(double value) const;
-                Range deflate(double inset) const;
-                Range loosen() const;       // [0, max] (or unbounded)
-                Range apply(const Range& limit) const;
 
-                bool operator==(const Range& other) const;
-                bool operator!=(const Range& other) const;
+                void shrink(double inset);
+                Extent toShrunk(double inset) const;
+
+                void intersect(const Extent& other);
+                Extent toIntersected(const Extent& other) const;
+
+                bool operator==(const Extent& other) const;
+                bool operator!=(const Extent& other) const;
 
             private:
                 double _min;
@@ -78,23 +82,23 @@ class SizeLimit
 
     public:
         SizeLimit(); // unbounded x unbounded
-        SizeLimit(const Range& horizontal, const Range& vertical);
+        SizeLimit(const Extent& horizontal, const Extent& vertical);
 
         static SizeLimit unbounded();
         static SizeLimit atMost(const Gfx::SizeF& max);
         static SizeLimit atMost(double maxWidth, double maxHeight);
         static SizeLimit atLeast(const Gfx::SizeF& min);
         static SizeLimit atLeast(double minWidth, double minHeight);
-        static SizeLimit range(const Gfx::SizeF& min,
-                               const Gfx::SizeF& max);
+        static SizeLimit between(const Gfx::SizeF& min,
+                                 const Gfx::SizeF& max);
         static SizeLimit exactly(const Gfx::SizeF& size);
         static SizeLimit exactly(double width, double height);
 
-        const Range& horizontal() const;
-        void setHorizontal(const Range& range);
+        const Extent& horizontal() const;
+        void setHorizontal(const Extent& extent);
 
-        const Range& vertical() const;
-        void setVertical(const Range& range);
+        const Extent& vertical() const;
+        void setVertical(const Extent& extent);
 
         double minWidth() const;
         double minHeight() const;
@@ -107,20 +111,20 @@ class SizeLimit
         bool isExactHeight() const;
 
         Gfx::SizeF clamp(const Gfx::SizeF& size) const;
-        SizeLimit deflate(double horizontal, double vertical) const;
-        SizeLimit deflate(const Spacing& spacing) const;
-        SizeLimit loosen() const;
-        SizeLimit apply(const SizeLimit& limit) const;
+        void shrink(double horizontal, double vertical);
+        void shrink(const Spacing& spacing);
+        SizeLimit toShrunk(double horizontal, double vertical) const;
+        SizeLimit toShrunk(const Spacing& spacing) const;
 
-        SizeLimit withHorizontal(const Range& range) const;
-        SizeLimit withVertical(const Range& range) const;
+        void intersect(const SizeLimit& other);
+        SizeLimit toIntersected(const SizeLimit& other) const;
 
         bool operator==(const SizeLimit& other) const;
         bool operator!=(const SizeLimit& other) const;
 
     private:
-        Range _horizontal;
-        Range _vertical;
+        Extent _horizontal;
+        Extent _vertical;
 };
 
 } // namespace
@@ -128,7 +132,7 @@ class SizeLimit
 } // namespace
 ```
 
-### Canonicalization and `Range` Operations
+### Canonicalization and `Extent` Operations
 
 - **Invariants** (enforced by every factory, constructor, and setter):
   - `_min >= 0.0` (negative inputs clamp to `0.0`).
@@ -137,7 +141,7 @@ class SizeLimit
     `_max = _min`).
 - **`operator==`**: compares `_hasMax`, `std::abs(_min - other._min) <= eps`,
   and when `_hasMax`, `std::abs(_max - other._max) <= eps`. Because
-  unbounded ranges always store `_max = 0.0`, equal limits never miss
+  unbounded extents always store `_max = 0.0`, equal limits never miss
   the measure cache.
 - **`clamp(double value)`**:
   ```cpp
@@ -146,37 +150,51 @@ class SizeLimit
   ```
   `SizeLimit::clamp(const Gfx::SizeF& s)` clamps width against
   `_horizontal` and height against `_vertical`.
-- **`deflate(double inset)`**:
-  subtracts `inset` from `_min` (clamped to `>= 0.0`); if `_hasMax`,
-  subtracts `inset` from `_max` (clamped to `>= 0.0`). Unbounded ranges
-  remain unbounded (`_hasMax = false`, `_max = 0.0`).
-  `SizeLimit::deflate(const Spacing& s)` delegates to
-  `deflate(s.leftRight(), s.topBottom())`.
-- **`loosen()`**: returns `Range(0.0, _max, _hasMax)` (clears `_min`
-  while preserving any upper bound).
-- **`apply(const Range& ownLimit)`**: combines this (parent) range with
-  a widget's own `ownLimit` so that `ownLimit` bounds the range
-  consistently with `resolveAxis`:
-  1. `double clampedMin = ownLimit.clamp(_min);`
-  2. `bool newHasMax = _hasMax || ownLimit._hasMax;`
-  3. If `_hasMax && ownLimit._hasMax`: `newMax = std::min(_max, ownLimit._max);`
+- **`shrink(double inset)`** / **`toShrunk(double inset)`**:
+  subtract `inset` from `_min` (clamped to `>= 0.0`); if `_hasMax`,
+  subtract `inset` from `_max` (clamped to `>= 0.0`). Unbounded extents
+  remain unbounded (`_hasMax = false`, `_max = 0.0`). `shrink()` modifies
+  the extent, `toShrunk()` returns the shrunk copy.
+  `SizeLimit::shrink(const Spacing& s)` and
+  `SizeLimit::toShrunk(const Spacing& s)` delegate to the two-value
+  overloads with `s.leftRight()` and `s.topBottom()`.
+- **Clearing the minimum**: there is no dedicated operation. Callers that
+  must ignore a parent floor (see `Content` in
+  [Step 1](#step-1-deriving-the-effective-inner-limit)) copy the extent
+  and call `setMin(0.0)`, which preserves any upper bound.
+- **`intersect(const Extent& other)`** / **`toIntersected(const Extent& other)`**:
+  intersect this (parent) extent with a widget's `other` (own limit) so
+  that `other` always bounds the result, consistently with the axis
+  resolution in `Control::measure()`. The operation is deliberately not
+  commutative: when the intersection would be empty, the bound of `other`
+  wins.
+  1. `double newMin = other.clamp(_min);`
+  2. `bool newHasMax = _hasMax || other._hasMax;`
+  3. If `_hasMax && other._hasMax`: `newMax = std::min(_max, other._max);`
      else if `_hasMax`: `newMax = _max;`
-     else if `ownLimit._hasMax`: `newMax = ownLimit._max;`
-  4. If `newHasMax`: `newMax = std::max(newMax, clampedMin);`
-  5. Return `Range(clampedMin, newHasMax ? newMax : 0.0, newHasMax)`.
-  `SizeLimit::apply(const SizeLimit& ownLimit)` applies each axis.
+     else if `other._hasMax`: `newMax = other._max;`
+  4. If `newHasMax`: `newMax = std::max(newMax, newMin);`
+  5. The result is `(newMin, newHasMax ? newMax : 0.0, newHasMax)`.
 
-## Size Spec
+  For example, `atLeast(600)` intersected with an own limit of
+  `atMost(500)` yields `exactly(500)`.
+  `SizeLimit::intersect()` and `SizeLimit::toIntersected()` apply the
+  operation to each axis.
 
-Header: `include/Pt/Forms/SizeSpec.h`
+## Size Policy
 
-`SizeSpec` represents only a control's own sizing intent along each axis.
-The type is named `SizeSpec` rather than `LayoutParams` to avoid
-shadowing `CanvasLayout::LayoutParams` and to distinguish a control's
-intrinsic/explicit/fill sizing intent from container-specific placement
+Header: `include/Pt/Forms/SizePolicy.h`
+
+`SizePolicy` represents only a control's own sizing intent along each
+axis. It replaces the existing `SizePolicy` (modes `Fixed`, `Preferred`,
+`Maximum`, which also served as the parent-to-child measure input) in
+place; the parent-to-child input is now `SizeLimit`. The type is named
+`SizePolicy` rather than `LayoutParams` to avoid shadowing
+`CanvasLayout::LayoutParams` and to distinguish a control's
+content/explicit/fill sizing intent from container-specific placement
 attributes (`DockingOption`, table coordinates, canvas positions).
 
-Because only `Exact` carries a numeric dimension, `SizeSpec` stays flat
+Because only `Fixed` carries a numeric dimension, `SizePolicy` stays flat
 with a nested `enum Mode` (no nested 1D helper type and no 4-argument
 constructor requiring dummy zero values).
 
@@ -185,29 +203,29 @@ namespace Pt {
 
 namespace Forms {
 
-class SizeSpec
+class SizePolicy
 {
     public:
         enum Mode
         {
-            Auto  = 0,
-            Exact = 1,
-            Fill  = 2
+            Content = 0,
+            Fixed   = 1,
+            Fill    = 2
         };
 
     public:
-        SizeSpec(); // horizontal = Fill, vertical = Fill, size = (0, 0)
-        SizeSpec(Mode horizontal, Mode vertical);
-        SizeSpec(Mode horizontal, Mode vertical, const Gfx::SizeF& size);
+        SizePolicy(); // horizontal = Fill, vertical = Fill, size = (0, 0)
+        SizePolicy(Mode horizontal, Mode vertical);
+        SizePolicy(Mode horizontal, Mode vertical, const Gfx::SizeF& size);
 
-        static SizeSpec fill();
-        static SizeSpec autoSize();
-        static SizeSpec exact(const Gfx::SizeF& size);
-        static SizeSpec exact(double width, double height);
-        static SizeSpec exactWidth(double width, Mode vertical = Fill);
-        static SizeSpec exactHeight(double height, Mode horizontal = Fill);
-        static SizeSpec autoWidth(Mode vertical = Fill);
-        static SizeSpec autoHeight(Mode horizontal = Fill);
+        static SizePolicy fill();
+        static SizePolicy content();
+        static SizePolicy fixed(const Gfx::SizeF& size);
+        static SizePolicy fixed(double width, double height);
+        static SizePolicy fixedWidth(double width, Mode vertical = Fill);
+        static SizePolicy fixedHeight(double height, Mode horizontal = Fill);
+        static SizePolicy contentWidth(Mode vertical = Fill);
+        static SizePolicy contentHeight(Mode horizontal = Fill);
 
         Mode horizontal() const;
         void setHorizontal(Mode mode);
@@ -227,8 +245,8 @@ class SizeSpec
         double height() const;
         void setHeight(double height);
 
-        bool operator==(const SizeSpec& other) const;
-        bool operator!=(const SizeSpec& other) const;
+        bool operator==(const SizePolicy& other) const;
+        bool operator!=(const SizePolicy& other) const;
 
     private:
         Mode       _horizontal;
@@ -241,9 +259,9 @@ class SizeSpec
 } // namespace
 ```
 
-### Design Rules for `SizeSpec`
+### Design Rules for `SizePolicy`
 
-- **Default**: `SizeSpec()` initializes `_horizontal = Fill`,
+- **Default**: `SizePolicy()` initializes `_horizontal = Fill`,
   `_vertical = Fill`, `_size = (0, 0)`.
   - Under `SizeLimit::exactly(...)` or `atLeast(...)`, a default
     control expands to satisfy the parent floor (preserving current
@@ -255,18 +273,18 @@ class SizeSpec
     intrinsic size without inflating (preserving `Window::autoSize()`,
     `Menu`, `ComboBox` popups, `GridLayout`, `FlowLayout` main axis,
     `DockingLayout` edges, and `TableLayout` preferred tracks).
-  - A control with `Exact` keeps its declared logical size under every
+  - A control with `Fixed` keeps its declared logical size under every
     parent limit (enabling WYSIWYG designers and fixed-size panes
     without a global design-mode default that collapses normal UIs to
     `(0, 0)`).
-- **Preserved stored size on mode toggle**: calling `setHorizontal(Auto)`
+- **Preserved stored size on mode toggle**: calling `setHorizontal(Content)`
   or `setVertical(Fill)` preserves `_size` so higher-level tools (such as
-  an `AutoSize` toggle in a visual designer) can switch between `Exact`
-  and `Auto` without losing the previous explicit dimensions.
+  a content-sizing toggle in a visual designer) can switch between `Fixed`
+  and `Content` without losing the previous explicit dimensions.
 - **Negative input clamping**: `setSize`, `setWidth`, `setHeight`, and
   constructors clamp negative dimensions to `0.0`.
 - **Equality**: `operator==` compares modes and compares `_size` on every
-  axis whose mode is `Exact` (ignoring unused dimensions on `Auto`/`Fill`
+  axis whose mode is `Fixed` (ignoring unused dimensions on `Content`/`Fill`
   axes so changing an unused size does not trigger spurious relayouts).
 
 ## Widget Size Limits
@@ -323,73 +341,74 @@ Files: `include/Pt/Forms/Control.h`, `src/Pt-Forms/Control.cpp`,
 
 ### API Changes on `Control`
 
+`Control` keeps `SizePolicy _sizePolicy`, `sizePolicy()`, and
+`setSizePolicy(const SizePolicy&)`, but `SizePolicy` now describes only
+the control's own sizing intent (see [Size Policy](#size-policy)).
+
 | Old | New |
 |---|---|
-| `SizePolicy _sizePolicy` | `SizeSpec _sizeSpec` |
 | `SizePolicy _lastPolicy` | `SizeLimit _lastLimit` |
-| `const SizePolicy& sizePolicy() const` | `const SizeSpec& sizeSpec() const` |
-| `void setSizePolicy(const SizePolicy&)` | `void setSizeSpec(const SizeSpec&)` |
 | `Gfx::SizeF measure(const SizePolicy&)` | `Gfx::SizeF measure(const SizeLimit&)` |
 | `virtual Gfx::SizeF onMeasure(const SizePolicy&)` | `virtual Gfx::SizeF onMeasure(const SizeLimit&)` |
 | `virtual void onSetSizeLimits(const Gfx::SizeF&, const Gfx::SizeF&)` | `virtual void onSetSizeLimits(const SizeLimit&)` |
-| (none) | `Gfx::SizeF resolveSize(const Gfx::SizeF& slot) const` |
+| (none) | `Gfx::SizeF fitSize(const Gfx::SizeF& cell) const` |
 
-### `setSizeSpec`
+### `setSizePolicy`
 
 ```cpp
-void Control::setSizeSpec(const SizeSpec& spec)
+void Control::setSizePolicy(const SizePolicy& policy)
 {
-    if(_sizeSpec == spec)
+    if(_sizePolicy == policy)
         return;
 
-    _sizeSpec = spec;
+    _sizePolicy = policy;
     relayout();
 }
 ```
 
-`_sizeSpec` stores the unaligned logical size. `setSizeSpec` must not
-overwrite `_sizeSpec` with `scaling().align(...)`. Pixel alignment is
-applied only to derived outputs (`_preferredSize`, `resolveSize()`, and
+`_sizePolicy` stores the unaligned logical size. `setSizePolicy` must not
+overwrite `_sizePolicy` with `scaling().align(...)`. Pixel alignment is
+applied only to derived outputs (`_preferredSize`, `fitSize()`, and
 layout geometry).
 
-### Decoupling `resize()` from `SizeSpec`
+### Decoupling `resize()` from `SizePolicy`
 
 `Control::onRequestResize(const Gfx::SizeF& size)` must **not** modify
-`_sizeSpec`. All layouts call `child->resize(...)` during `onLayout()`.
-Writing arranged sizes back into `_sizeSpec` would corrupt explicit
+`_sizePolicy`. All layouts call `child->resize(...)` during `onLayout()`.
+Writing arranged sizes back into `_sizePolicy` would corrupt explicit
 sizes, break shrinking when a window narrows, and conflate layout output
 with measure input.
 
-- `setSizeSpec()` / `sizeSpec()` is the input to `measure()`.
+- `setSizePolicy()` / `sizePolicy()` is the input to `measure()`.
 - `resize()` / `size()` is the current geometry assigned by a layout or
   explicitly placed inside a non-layout container.
 
 ### Step 1: Deriving the Effective Inner Limit
 
 Before calling `onMeasure()`, `Control::measure(const SizeLimit& limit)`
-derives `SizeLimit inner` per axis via `deriveInnerRange(parentRange,
-specMode, specVal, ownRange)` (where `ownRange` is
+derives `SizeLimit inner` per axis via `deriveInnerExtent(parentExtent,
+mode, modeValue, ownExtent)` (where `ownExtent` is
 `sizeLimit().horizontal()` / `sizeLimit().vertical()`) so that
 containers and wrapping widgets measure their children or text for the
-control's actual inner bounds (for example, a `Panel` with `Exact(220)`
-width, a wrapping `Label` with `Exact(120)` width and `Auto` height, or
+control's actual inner bounds (for example, a `Panel` with `Fixed(220)`
+width, a wrapping `Label` with `Fixed(120)` width and `Content` height, or
 a `Control` with `setMaximumWidth(200)` under an unbounded parent):
 
-| Child `SizeSpec::Mode` | Derived `inner` `SizeLimit::Range` |
+| Child `SizePolicy::Mode` | Derived `inner` `SizeLimit::Extent` |
 |---|---|
-| `Exact(v)` | `Range::exactly(ownRange.clamp(v))` |
-| `Auto` | `parentRange.loosen().apply(ownRange)` |
-| `Fill` | `parentRange.apply(ownRange)` |
+| `Fixed(v)` | `Extent::exactly(ownExtent.clamp(v))` |
+| `Content` | `parentExtent` with `setMin(0.0)`, then `toIntersected(ownExtent)` |
+| `Fill` | `parentExtent.toIntersected(ownExtent)` |
 
 Note how compact and uniform this is:
-- `Auto` calls `loosen()` first so an `Auto` container under
-  `Range::exactly(800)` or `Range::atLeast(300)` clears the parent floor
-  and passes `atMost(800)` (or `unbounded()`) to its children, while
-  still honoring its own `ownRange`.
-- `Fill` applies its own `ownRange` on top of the full parent range (so
-  `Range::exactly(800)` with `maximumWidth(500)` becomes
-  `Range::exactly(500)`, and `Range::atLeast(300)` with no upper limit
-  stays `Range::atLeast(300)`).
+- `Content` clears the parent floor first (copy the extent and call
+  `setMin(0.0)`) so a `Content` container under `Extent::exactly(800)` or
+  `Extent::atLeast(300)` passes `atMost(800)` (or `unbounded()`) to its
+  children, while still honoring its own `ownExtent`.
+- `Fill` intersects its own `ownExtent` with the full parent extent (so
+  `Extent::exactly(800)` with `maximumWidth(500)` becomes
+  `Extent::exactly(500)`, and `Extent::atLeast(300)` with no upper limit
+  stays `Extent::atLeast(300)`).
 
 ### Step 2: Calling `onMeasure` and Resolving Axes
 
@@ -399,53 +418,55 @@ Note how compact and uniform this is:
 3. Compute `SizeLimit inner = deriveInnerLimit(limit)`.
 4. Compute `Gfx::SizeF intrinsic = onMeasure(inner)`.
    - `Control::measure()` does **not** skip `onMeasure()` solely because
-     both axes are `Exact`. Containers with `Exact` dimensions still need
+     both axes are `Fixed`. Containers with `Fixed` dimensions still need
      to measure their children for `inner`, and leaf widgets may still
      rely on `onMeasure()` until all widget layout passes are decoupled.
      The cache check in step 1 avoids redundant work when nothing
      changed.
-5. Resolve each axis against `parentRange` (`p`) and `ownRange`:
+5. Resolve each axis against `parentExtent` (`p`) and `ownExtent`. For
+   `Content`, `pc` is a copy of `p` with `setMin(0.0)`:
 
-| Child `SizeSpec::Mode` | Unclamped resolved length (`raw`) | Behavior across all 5 parent `Range` forms |
+| Child `SizePolicy::Mode` | Unclamped resolved length (`raw`) | Behavior across all 5 parent `Extent` forms |
 |---|---|---|
-| `Exact(v)` | `v` | Parent range never overrides `Exact`. |
-| `Auto` | `p.loosen().clamp(intrinsicVal)` | Ignores `p.min`; caps at `p.max` when `p.hasMax()`. |
-| `Fill` | `p.clamp(intrinsicVal)` | `unbounded`: `intrinsic`; `atMost(m)`: `min(intrinsic, m)`; `atLeast(n)`: `max(intrinsic, n)`; `range(n, m)`: `clamp(intrinsic, n, m)`; `exactly(s)`: `s`. |
+| `Fixed(v)` | `v` | Parent extent never overrides `Fixed`. |
+| `Content` | `pc.clamp(intrinsicVal)` | Ignores `p.min`; caps at `p.max` when `p.hasMax()`. |
+| `Fill` | `p.clamp(intrinsicVal)` | `unbounded`: `intrinsic`; `atMost(m)`: `min(intrinsic, m)`; `atLeast(n)`: `max(intrinsic, n)`; `between(n, m)`: `clamp(intrinsic, n, m)`; `exactly(s)`: `s`. |
 
-6. Clamp each axis with `ownRange.clamp(raw)` and align to the physical
+6. Clamp each axis with `ownExtent.clamp(raw)` and align to the physical
    pixel grid via `scaling().align(...)`.
 7. Store `_preferredSize`, clear `_isMeasureInvalid`, set
    `_isLayoutInvalid = true`, and return `_preferredSize`.
 
 Default `Control::onMeasure(const SizeLimit&)` returns
-`Gfx::SizeF(0, 0)`. A plain `Control` with `Exact(80, 24)` still
-measures `(80, 24)` because `resolveAxis` selects `specVal` for `Exact`
-axes.
+`Gfx::SizeF(0, 0)`. A plain `Control` with `Fixed(80, 24)` still
+measures `(80, 24)` because the axis resolution selects the stored size
+for `Fixed` axes.
 
-### Layout-Pass Slot Resolution (`Control::resolveSize`)
+### Layout-Pass Fitting (`Control::fitSize`)
 
-During `onLayout(const Gfx::RectF& rect)`, containers compute a slot
-`Gfx::SizeF slot` for each visible child and call
-`child->resolveSize(slot)` instead of blindly calling
-`child->resize(slot)`:
+During `onLayout(const Gfx::RectF& rect)`, containers compute a cell
+`Gfx::SizeF cell` for each visible child and call
+`child->fitSize(cell)` instead of blindly calling
+`child->resize(cell)`. `fitSize()` only computes the size; it does not
+change the control:
 
-- Axis `Exact`: returns `_preferredSize` on that axis (already clamped
-  and aligned; parent slot never overrides `Exact`).
-- Axis `Auto`: returns
-  `scaling().align(ownRange.clamp(std::min(_preferredSize, slot)))`
-  so an `Auto` child never stretches beyond its intrinsic size, while
+- Axis `Fixed`: returns `_preferredSize` on that axis (already clamped
+  and aligned; the parent cell never overrides `Fixed`).
+- Axis `Content`: returns
+  `scaling().align(ownExtent.clamp(std::min(_preferredSize, cell)))`
+  so a `Content` child never stretches beyond its intrinsic size, while
   still shrinking cleanly if the layout rect is tighter than the last
   measure.
-- Axis `Fill`: returns `scaling().align(ownRange.clamp(slot))`.
+- Axis `Fill`: returns `scaling().align(ownExtent.clamp(cell))`.
 
 This guarantees measure and layout agree for every combination of
-`Exact`, `Auto`, and `Fill`.
+`Fixed`, `Content`, and `Fill`.
 
 ### Rescale Handling (`Control::onRescale`)
 
 In `Control::onRescale(double scaleFactor)`:
 - Remove `_sizePolicy.setSize(scaling.align(_sizePolicy.size()))`.
-  `_sizeSpec` stays in unaligned logical coordinates, preventing
+  `_sizePolicy` stays in unaligned logical coordinates, preventing
   cumulative DPI drift across repeated scale changes.
 - Keep `invalidate()` and `relayout()` so `_preferredSize` is recomputed
   and aligned under the new scale factor.
@@ -453,7 +474,7 @@ In `Control::onRescale(double scaleFactor)`:
 ### `MeasureEvent`
 
 In `include/Pt/Forms/LayoutEvent.h`, update `MeasureEvent` to carry
-`SizeLimit` instead of `SizePolicy`:
+`SizeLimit` instead of the old `SizePolicy`:
 - Replace `#include <Pt/Forms/SizePolicy.h>` with
   `#include <Pt/Forms/SizeLimit.h>`.
 - Replace `sizePolicy()` / `setSizePolicy()` with
@@ -465,7 +486,10 @@ In `include/Pt/Forms/LayoutEvent.h`, update `MeasureEvent` to carry
   `Gfx::SizeF _maximumSize(64000, 64000)`, passing `64000` into native
   window APIs on Win32, X11, Wayland, and Cocoa and duplicating resize
   clamping across four `WindowImpl`/`WorkspaceFrame` implementations.
-- `Control` stores `SizePolicy _sizePolicy` and `SizePolicy _lastPolicy`.
+- `Control` stores the current `SizePolicy _sizePolicy` and
+  `SizePolicy _lastPolicy`, where `SizePolicy` has the modes `Fixed`,
+  `Preferred`, and `Maximum`, and is used both as the control's own
+  intent and as the parent-to-child measure input.
 - `Control::measure(const SizePolicy&)` merges parent and child policies
   by taking the numerically stricter `Mode` and letting parent `Fixed`
   override child `Fixed`, losing child explicit dimensions.
