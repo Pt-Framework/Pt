@@ -58,10 +58,12 @@ foreach ($package in $Packages) {
 # A consumer loads a macOS library by its install name. Jam copies only the
 # LOCATION file, so that file has to carry the install name.
 if ($IsMacOS) {
-    foreach ($line in ($rules | Where-Object { $_ -match '\.LOCATION \?= "(.+)" ;' })) {
-        $null = $line -match '\.LOCATION \?= "(.+)" ;'
+    foreach ($line in ($rules | Where-Object { $_ -match '\.LOCATION \?= "(.+\.dylib)" ;' })) {
+        $null = $line -match '\.LOCATION \?= "(.+\.dylib)" ;'
         $file = $Matches[1].Replace('\\', '/')
-        $installName = (otool -D $file | Select-Object -Last 1).Trim()
+        $output = otool -D $file
+        if ($LASTEXITCODE -ne 0) { throw "otool failed for $file" }
+        $installName = ($output | Select-Object -Last 1).Trim()
         if ((Split-Path -Leaf $installName) -ne (Split-Path -Leaf $file)) {
             throw "Install name $installName of $file differs from the file name"
         }

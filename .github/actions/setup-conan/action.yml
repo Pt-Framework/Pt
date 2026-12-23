@@ -3,8 +3,12 @@ description: Install Conan, the build tools, the Conan cache and the Pt Conan ex
 
 inputs:
   cache-key:
-    description: Cache key prefix. Include a hash of the recipes, profiles and lockfiles, so that the cache is saved again when they change.
+    description: Stable cache key prefix, for example per runner OS and bundle identity.
     required: true
+  cache-hash:
+    description: Hash of the files that select the cached content, for example the recipe, lockfile and profile of one platform. A change saves a new cache that starts from the latest cache of the prefix.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -38,7 +42,7 @@ runs:
       uses: actions/cache@v5
       with:
         path: ${{ env.CONAN_HOME }}
-        key: ${{ inputs.cache-key }}-${{ hashFiles('conan/extensions/**') }}
+        key: ${{ inputs.cache-key }}-${{ inputs.cache-hash }}-${{ hashFiles('conan/extensions/**') }}
         restore-keys: |
           ${{ inputs.cache-key }}-
 

@@ -23,6 +23,7 @@ because Conan registers every public class of this file as a generator.
 import json
 import os
 import re
+import struct
 from pathlib import Path as _Path
 
 from conan.errors import ConanException as _ConanException
@@ -163,6 +164,33 @@ def _windows_dll(package, library, link, directories):
     return matches[0]
 
 
+def _macho_install_name(path):
+    """Returns the install name (LC_ID_DYLIB) of a Mach-O library, or None."""
+    data = path.read_bytes()
+    base = 0
+    if struct.unpack(">I", data[:4])[0] == 0xCAFEBABE:
+        # Universal file: use the first slice.
+        if struct.unpack(">I", data[4:8])[0] == 0:
+            return None
+        base = struct.unpack(">I", data[16:20])[0]
+    magic = struct.unpack("<I", data[base:base + 4])[0]
+    if magic == 0xFEEDFACF:
+        position = base + 32
+    elif magic == 0xFEEDFACE:
+        position = base + 28
+    else:
+        return None
+    count = struct.unpack("<I", data[base + 16:base + 20])[0]
+    for _ in range(count):
+        command, size = struct.unpack("<II", data[position:position + 8])
+        if command == 0xD:
+            offset = struct.unpack("<I", data[position + 8:position + 12])[0]
+            name = data[position + offset:position + size].split(b"\0")[0]
+            return name.decode("utf-8", "replace")
+        position += size
+    return None
+
+
 def _locate(package, library, libdirs, bindirs):
     """Returns (location, link_location) of one library of a package."""
     system = package.settings["os"]
@@ -179,7 +207,18 @@ def _locate(package, library, libdirs, bindirs):
         suffix = ".dylib" if system in ("Macos", "iOS", "tvOS", "watchOS") else ".so"
     else:
         suffix = ".a"
-    return _find(libdirs, ["lib" + library + suffix, library + suffix]), None
+    found = _find(libdirs, ["lib" + library + suffix, library + suffix])
+    if shared and suffix == ".dylib" and found is not None:
+        # Consumers load the library by its install name. The unversioned file
+        # is only the link-time name, usually a symlink.
+        install_name = _macho_install_name(found)
+        if install_name and _Path(install_name).name != found.name:
+            runtime = _find(libdirs + bindirs, [_Path(install_name).name])
+            if runtime is None:
+                raise _ConanException("Missing {} (install name of {}) in {}".format(
+                    install_name, found.name, package.conan_name))
+            return runtime, found
+    return found, None
 
 
 def _free_name(name, used):

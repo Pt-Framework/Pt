@@ -38,13 +38,13 @@ verified for Windows with MSVC and the dynamic runtime only. The dependencies
 workflow also builds the macOS bundles (`macos-arm64-clang`, `macos-x64-clang`),
 which have not run yet. Open points there:
 
-- Versioned shared libraries. The generator takes `lib<name>.dylib` as
-  `LOCATION`, usually a symlink to the versioned file that carries the install
-  name. Jam copies only that one file at deployment, so a consumer may fail to
-  load it at run time. The location has to name the file that matches the
-  install name (or soname on Linux). On macOS the smoke test compares the
-  install name of every `LOCATION` file with its file name and fails on a
-  mismatch.
+- Versioned shared libraries. Jam copies only the `LOCATION` file at
+  deployment and a consumer loads the library by its install name, so that file
+  must carry the install name. On macOS the generator reads the install name
+  (`LC_ID_DYLIB`) of `lib<name>.dylib` and sets `LOCATION` to the file of that
+  name and `LINK_LOCATION` to `lib<name>.dylib`. The smoke test compares the
+  install name of every `LOCATION` file with its file name. Neither has run on
+  macOS yet. Linux needs the same with the ELF soname.
 - The Pt recipe, the Pt release workflow and the platform flags of its Jam
   configure call are Windows only.
 - Linux has no profile and no workflow entry.

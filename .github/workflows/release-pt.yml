@@ -97,7 +97,8 @@ jobs:
 
       - uses: ./.github/actions/setup-conan
         with:
-          cache-key: conan-pt-v3-${{ runner.os }}-${{ matrix.prebuilt_id }}-${{ hashFiles('conan/conanfile.py', 'conan/profiles/**') }}
+          cache-key: conan-pt-v3-${{ runner.os }}-${{ matrix.prebuilt_id }}
+          cache-hash: ${{ hashFiles('conan/conanfile.py', matrix.profile) }}
 
       - name: Build Pt
         shell: pwsh

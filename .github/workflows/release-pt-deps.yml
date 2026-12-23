@@ -106,7 +106,8 @@ jobs:
 
       - uses: ./.github/actions/setup-conan
         with:
-          cache-key: conan-deps-v3-${{ runner.os }}-${{ matrix.prebuilt_id }}-${{ hashFiles('conan/deps/**', 'conan/profiles/**') }}
+          cache-key: conan-deps-v3-${{ runner.os }}-${{ matrix.prebuilt_id }}
+          cache-hash: ${{ hashFiles('conan/deps/conanfile.py', format('conan/deps/{0}.conan.lock', matrix.prebuilt_id), matrix.profile) }}
 
       - name: Install and deploy dependencies
         shell: pwsh
