@@ -54,3 +54,16 @@ foreach ($package in $Packages) {
     $match = $rules | Where-Object { $_ -match $pattern -and $_ -match 'prebuilt' }
     if (-not $match) { throw "Package $package was not taken from the prebuilt bundle" }
 }
+
+# A consumer loads a macOS library by its install name. Jam copies only the
+# LOCATION file, so that file has to carry the install name.
+if ($IsMacOS) {
+    foreach ($line in ($rules | Where-Object { $_ -match '\.LOCATION \?= "(.+)" ;' })) {
+        $null = $line -match '\.LOCATION \?= "(.+)" ;'
+        $file = $Matches[1].Replace('\\', '/')
+        $installName = (otool -D $file | Select-Object -Last 1).Trim()
+        if ((Split-Path -Leaf $installName) -ne (Split-Path -Leaf $file)) {
+            throw "Install name $installName of $file differs from the file name"
+        }
+    }
+}

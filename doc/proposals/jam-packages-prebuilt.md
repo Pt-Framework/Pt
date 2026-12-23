@@ -42,7 +42,9 @@ which have not run yet. Open points there:
   `LOCATION`, usually a symlink to the versioned file that carries the install
   name. Jam copies only that one file at deployment, so a consumer may fail to
   load it at run time. The location has to name the file that matches the
-  install name (or soname on Linux).
+  install name (or soname on Linux). On macOS the smoke test compares the
+  install name of every `LOCATION` file with its file name and fails on a
+  mismatch.
 - The Pt recipe, the Pt release workflow and the platform flags of its Jam
   configure call are Windows only.
 - Linux has no profile and no workflow entry.

@@ -3,7 +3,7 @@ description: Install Conan, the build tools, the Conan cache and the Pt Conan ex
 
 inputs:
   cache-key:
-    description: Cache key prefix, combined with the hash of the Conan extensions.
+    description: Cache key prefix. Include a hash of the recipes, profiles and lockfiles, so that the cache is saved again when they change.
     required: true
 
 runs:
@@ -27,10 +27,12 @@ runs:
         choco install nasm strawberryperl --no-progress -y
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    - name: Install build tools (macOS)
-      if: runner.os == 'macOS'
+    - name: Install NASM (macOS x64)
+      if: runner.os == 'macOS' && runner.arch == 'X64'
       shell: bash
-      run: brew install nasm perl
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: '1'
+      run: brew install nasm
 
     - name: Cache Conan
       uses: actions/cache@v5

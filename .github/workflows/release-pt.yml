@@ -97,7 +97,7 @@ jobs:
 
       - uses: ./.github/actions/setup-conan
         with:
-          cache-key: conan-pt-v3-${{ runner.os }}-${{ matrix.prebuilt_id }}
+          cache-key: conan-pt-v3-${{ runner.os }}-${{ matrix.prebuilt_id }}-${{ hashFiles('conan/conanfile.py', 'conan/profiles/**') }}
 
       - name: Build Pt
         shell: pwsh
@@ -108,9 +108,7 @@ jobs:
           )
           $settings = @(
             "-s:h", "build_type=${{ matrix.build_type }}",
-            "-s:b", "build_type=${{ matrix.build_type }}",
-            "-s:h", "compiler.runtime_type=${{ matrix.runtime_type }}",
-            "-s:b", "compiler.runtime_type=${{ matrix.runtime_type }}"
+            "-s:h", "compiler.runtime_type=${{ matrix.runtime_type }}"
           )
           $arguments = @("create", "conan", "--version=${{ env.PT_VERSION }}") + $profiles + $settings + @(
             "--build=missing",
@@ -129,9 +127,7 @@ jobs:
           )
           $settings = @(
             "-s:h", "build_type=${{ matrix.build_type }}",
-            "-s:b", "build_type=${{ matrix.build_type }}",
-            "-s:h", "compiler.runtime_type=${{ matrix.runtime_type }}",
-            "-s:b", "compiler.runtime_type=${{ matrix.runtime_type }}"
+            "-s:h", "compiler.runtime_type=${{ matrix.runtime_type }}"
           )
           $arguments = @("install", "--requires=pt/${{ env.PT_VERSION }}") + $profiles + $settings + @(
             "--lockfile=${{ env.LOCKFILE }}",

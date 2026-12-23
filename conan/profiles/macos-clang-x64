@@ -3,8 +3,8 @@ os=Macos
 os.version=13.0
 arch=x86_64
 compiler=apple-clang
-compiler.cppstd=17
+compiler.cppstd=20
 compiler.libcxx=libc++
 
 [tool_requires]
-*: cmake/[>=3.31]
+!&: cmake/[>=3.31]
