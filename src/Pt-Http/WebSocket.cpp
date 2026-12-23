@@ -396,6 +396,7 @@ void WebSocket::onShutdownReady()
 
 void WebSocket::onPeerClosed()
 {
+    close();
     _closed.send(*this);
 }
 

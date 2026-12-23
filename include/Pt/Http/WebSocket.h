@@ -128,8 +128,9 @@ class WebSocketChannel;
     the handshake request finishes sending. A subsequent timeout or
     connection loss before a reply arrives leaves these defaults.
     Only a failure while sending can leave an earlier client reply
-    visible.
-    Another request on the same client replaces it.
+    visible. After a rejected handshake, status and headers remain
+    readable until the next request on the same client finishes
+    sending. Redirects are not followed.
     %addProtocol() offers one Sec-WebSocket-Protocol name before
     %beginConnect(). Several calls offer several names, in order.
     The names remain until %clearProtocols(). After a finished
@@ -159,6 +160,9 @@ class WebSocketChannel;
     independent: a receive started before or during a shutdown still
     delivers what the peer sent before that reply.
 
+    Incoming data, received pings and received pongs restart the idle
+    timeout and keepalive interval. Sending restarts neither.
+
     Applications using the idle timeout, keepalive interval or ping
     timeout must maintain a receive loop, even when they only send
     messages. Complete each receive with %endReceive(), consume or
@@ -174,8 +178,20 @@ class WebSocketChannel;
     observation window after application processing, at the cost of
     delaying detection of an unresponsive peer on each renewal. It
     neither starts a new ping wait nor changes the keepalive interval
-    or close timeout. Sending renews neither observation window. A
-    receive cannot revive a protocol that a timeout has already ended.
+    or close timeout. A receive cannot revive a protocol that a timeout
+    has already ended.
+
+    %setPingInterval() writes an empty keepalive ping after inbound
+    silence. It does not emit %pingReady(). No further ping is written
+    while a ping operation or timed pong wait is outstanding.
+    %setPingTimeout() bounds the pong wait for both keepalive and
+    manual pings. The wait starts at %beginPing() or at a keepalive
+    ping. A processed pong stops it; an incoming ping does not.
+    With a zero ping timeout, periodic pings can continue after
+    preceding writes complete, even without receives or replies.
+    They establish no failure deadline; an enabled idle timeout
+    still applies. Interval, ping and idle default to zero on this
+    type.
 
     Ping, pong, shutdown and close are socket operations, not
     messages.
@@ -198,23 +214,21 @@ class WebSocketChannel;
     signal to observe an error. A peer that never starts a receive
     never replies, so %setCloseTimeout() bounds that wait. It
     defaults to ten seconds. Zero leaves the wait unbounded.
-    %setPingInterval() writes a keepalive ping after inbound silence.
-    %setPingTimeout() bounds that ping and an unanswered %beginPing().
-    Interval, ping and idle default to zero on this type. A
-    received close is answered by the engine. When no local shutdown
+    A received close is answered by the engine. When no local shutdown
     is outstanding, %closed() reports that the protocol has ended.
-    The stream stays bound. Call %close() from that signal. An
-    outstanding shutdown completes through %shutdownReady(); call
-    %endShutdown() and then %close(). %beginReceive() and
-    %beginShutdown() then throw. %closeCode() and %closeReason()
-    report the close frame received from the peer; the code and reason
-    passed to %beginShutdown() are only sent. No close frame leaves
-    the code at 1006 and the reason empty. %close() releases the stream and writes no
-    frame. It does not block and emits nothing. The destructor calls
-    it. A later %beginConnect() starts a new handshake on this
-    socket. Destruction of the stream detaches the channel. The
-    owner deletes this socket. Destroying it from a ready slot is
-    safe.
+    The stream is already released when that signal is emitted.
+    %beginReceive() and %beginShutdown() then throw. Calling %close()
+    is optional. An outstanding shutdown completes through
+    %shutdownReady(); call %endShutdown() and then %close().
+    %closeCode() and %closeReason() report the close frame received
+    from the peer and remain readable after the stream is released.
+    The code and reason passed to %beginShutdown() are only sent.
+    No close frame leaves the code at 1006 and the reason empty.
+    %close() releases the stream and writes no frame. It does not
+    block and emits nothing. The destructor calls it. A later
+    %beginConnect() starts a new handshake on this socket. Destruction
+    of the stream detaches the channel. The owner deletes this socket.
+    Destroying it from a ready slot is safe.
 
     On the server the application does not construct this type. The
     server facade is %WebSocketSession, which exposes the same
@@ -254,18 +268,8 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
 
         /** @brief Returns the reply of the client's handshake.
 
-            The reply belongs to the client and is not copied by the
-            socket. It is the reply of this handshake once
-            %connected() reports a finished receive; read the status
-            and header fields there, also after %endConnect() threw.
-            The client's reply is reset to status 200 with an empty
-            header when the handshake request finishes sending. A
-            failure before a reply arrives leaves these defaults;
-            only a failure while sending can leave an earlier client
-            reply visible. After a rejected
-            handshake, status and headers remain readable until the
-            next request on the same client finishes sending.
-            Redirects are not followed.
+            Read status and headers from the %connected() slot,
+            also if %endConnect() throws.
         */
         const Reply& reply() const;
 
@@ -281,8 +285,9 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
             request body. A nonempty @a origin replaces an existing
             Origin header. Upgrade fields and the protocol offer are
             set by the socket; body-framing fields are reset for the
-            empty GET. After a finished handshake call %close()
-            before this.
+            empty GET. Call %close() first if a stream is still bound.
+            %closed() releases the stream before emitting, so no
+            %close() is required afterward.
 
             @throw %std::logic_error if a handshake is still pending
             or a stream is still bound, or if ws is used with a secure
@@ -327,9 +332,7 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
             upgrade, no Sec-WebSocket-Extensions, and the
             Sec-WebSocket-Accept value for the key sent by this
             socket. A rejected response does not open a WebSocket
-            stream. Its status and headers remain in %reply() until
-            the next request finishes sending. Redirects are not
-            followed.
+            stream.
 
             Rethrows the original asynchronous handshake error. The
             error remains available until the next %beginConnect().
@@ -380,11 +383,7 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
         /** @brief Begins receiving into %incoming().
 
             Starts processing incoming frames. Frames received before
-            this call stay in the stream. Before shutdown, a successful
-            start restarts the idle timeout and an already running ping
-            timeout. It does not start a ping wait, change the keepalive
-            interval or extend the close timeout. Timers do not pause
-            between receives.
+            this call stay in the stream.
 
             @throw %std::logic_error if a receive is outstanding,
             the handshake is not finished, or the stream has ended.
@@ -503,8 +502,9 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
 
         /** @brief Returns the signal emitted when the engine has ended the protocol.
 
-            No local shutdown is outstanding. The stream stays bound.
-            Call %close() from the signal.
+            No local shutdown is outstanding. The stream is already
+            released when the signal is emitted. %closeCode() and
+            %closeReason() remain readable; calling %close() is optional.
         */
         Pt::Signal<WebSocket&>& closed()
         { return _closed; }
@@ -529,49 +529,25 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
 
         /** @brief Sets the inbound idle timeout to @a ms.
 
-            Zero disables the idle timeout. Incoming data, a received
-            ping, and a received pong restart it. Before shutdown, each
-            successful %beginReceive() also restarts it. Sending does
-            not. The timer keeps running without an outstanding receive.
+            Zero disables the idle timeout.
         */
         void setIdleTimeout(std::size_t ms);
 
-        /** @brief Writes a keepalive ping after @a ms without an incoming frame.
+        /** @brief Sets the keepalive interval to @a ms.
 
-            Zero disables the interval. Incoming data, a received ping,
-            and a received pong restart it. Neither sending nor starting
-            a receive restarts the interval. The engine writes an empty
-            ping even without an outstanding receive. That ping does
-            not emit %pingReady(). No further ping is written while a
-            ping operation or timed pong wait is outstanding.
-
-            With a zero ping timeout, periodic pings can continue after
-            preceding ping writes complete, even without receives or
-            replies. They establish no failure deadline; an enabled idle
-            timeout still applies. With a nonzero ping timeout,
-            %setPingTimeout() bounds the pong wait. Keep a receive
-            outstanding to process the reply.
+            Zero disables the interval.
         */
         void setPingInterval(std::size_t ms);
 
         /** @brief Closes the stream if a ping is unanswered for @a ms.
 
-            Zero disables the ping timeout. The wait starts at
-            %beginPing() and at a keepalive ping. Before shutdown, each
-            successful %beginReceive() renews an already running wait
-            for another @a ms. This can delay detection of a silent peer.
-            A receive alone does not start a wait.
-
-            A processed pong stops the wait; an incoming ping does not.
-            Without an outstanding receive, a pong remains unread and
-            the timeout keeps running, even if the peer has replied.
+            Zero disables the ping timeout.
         */
         void setPingTimeout(std::size_t ms);
 
         /** @brief Closes the stream if a close handshake is unanswered for @a ms.
 
-            Zero leaves the wait unbounded. The default is ten seconds.
-            The wait starts at %beginShutdown().
+            Zero leaves the wait unbounded.
         */
         void setCloseTimeout(std::size_t ms);
 
