@@ -1,0 +1,206 @@
+---
+proposal: forms-layout.md
+---
+
+# Widgets, Migration, and Verification
+
+This document covers leaf-widget measurement contracts, renderer
+intrinsic fallbacks under unbounded limits, decoupling of `onMeasure()`
+side effects, default `SizeSpec` assignments, removal of `SizePolicy`,
+and verification criteria.
+
+## Leaf Widgets
+
+Every `onMeasure(const SizePolicy&)` override becomes
+`onMeasure(const SizeLimit&)`. The contract of `onMeasure()` is:
+
+- Return the **intrinsic** logical content + padding + chrome size for
+  the given effective `SizeLimit`.
+- Do not implement `Exact` or `Fill` resolution inside `onMeasure()`;
+  `Control::measure()` handles mode resolution, `sizeLimit()` clamping,
+  and pixel alignment.
+- Only read `limit.maxWidth()` when `limit.hasMaxWidth()` is true, and
+  only read `limit.maxHeight()` when `limit.hasMaxHeight()` is true.
+
+### Default `SizeSpec` per Widget Category
+
+| Widget(s) | Default `SizeSpec` | Rationale |
+|---|---|---|
+| `Control`, all `Layout`s, `Panel`, `TabView`, `ListBox`, `ScrollView`, `Workspace` | `(Fill, Fill)` | Fills definite (`exactly`) and lower-bounded (`atLeast`) slots; shrinks to content under `atMost` / `unbounded`. |
+| `PushButton`, `CheckBox`, `Label`, `ListBoxItem`, `MenuItemBase`, `MenuBarItem` | `(Fill, Fill)` | Preserves current fill in `TabView`, `DockingLayout::Fill`, `TableLayout::Fill`, and `FlowLayout` cross-axis while measuring intrinsically under `atMost` / `unbounded`. |
+| `MenuBar` | `(Fill, Auto)` | Spans available width while keeping single-row height. |
+| `LineEdit`, `SpinBox`, `ComboBox`, `Slider`, `ProgressBar` | `(Fill, Auto)` | Expands across horizontal slots while keeping natural single-line or bar height. |
+| `ScrollBar` (`Horizontal`) | `(Fill, Auto)` | Expands along track length while keeping renderer thickness. |
+| `ScrollBar` (`Vertical`) | `(Auto, Fill)` | Expands along track length while keeping renderer thickness. |
+
+When `ScrollBar::setOrientation()` changes orientation while the current
+`SizeSpec` still matches the previous orientation default, update it to
+the new orientation default.
+
+### Intrinsic Fallbacks for Widgets Without Natural Width
+
+Several widgets currently pass `policy.width()` directly into
+`_styler.measureFrame(surface(), Gfx::SizeF(policy.width(), 0))`. Under
+an unbounded `SizeLimit`, `limit.maxWidth()` is `0.0`, which would
+collapse these controls when measured in `Window::autoSize()`,
+`FlowLayout(Left)`, or `TableLayout::Preferred`.
+
+Update these widgets and their `PlatinumStyle` renderers so `onMeasure()`
+returns a sensible, style-defined intrinsic default width independent of
+`limit.maxWidth()`:
+
+- **`LineEdit`**: pass a default intrinsic content width (for example,
+  the advance of a representative sample string or a style constant such
+  as `120.0` logical px) to `_styler.measureFrame()` instead of
+  `policy.width()`.
+- **`SpinBox`**: same approach for the numeric entry width (for example,
+  based on min/max formatted digit width or a style default such as
+  `60.0` logical px) plus the step buttons and insets.
+- **`ComboBox`**: measure the widest item text when items exist (or a
+  style default such as `100.0` logical px when empty) plus button and
+  frame chrome.
+- **`Slider`**: `PlatinumSliderRenderer::onMeasureFrame()` returns a
+  sensible default track length (for example `100.0` logical px) when
+  `contentSize.width() == 0`, matching `PlatinumProgressBarRenderer`.
+- **`ProgressBar`**: pass `Gfx::SizeF(0, 0)` to `_styler.measureFrame()`
+  so `PlatinumProgressBarRenderer::onMeasureBar()` supplies its built-in
+  intrinsic width (`100.0`) and height instead of echoing `policy.width()`.
+- **`ScrollBar`**: `PlatinumScrollBarRenderer::onMeasureFrame()` returns
+  `(defaultTrackLength, thickness)` for horizontal bars and
+  `(thickness, defaultTrackLength)` for vertical bars when the track
+  dimension of `contentSize` is `0` (for example `48.0` x `16.0`).
+
+Because all of these widgets use `Fill` on their stretch axis, they
+still expand seamlessly to any `exactly` or `atLeast` slot while
+measuring cleanly under `atMost` and `unbounded`.
+
+### Text Wrapping in `Label`
+
+Files: `include/Pt/Forms/Label.h`, `src/Pt-Forms/Label.cpp`.
+
+In `Label::onMeasure(const SizeLimit& limit)`:
+- Only call `block.setMaxWidth(availableWidth)` when `limit.hasMaxWidth()`
+  is true, where `availableWidth` is `limit.maxWidth()` minus
+  `padding().leftRight()` and frame chrome (clamped to `>= 0.0`).
+- When `! limit.hasMaxWidth()`, leave `TextBlock` unconstrained so
+  single-line text in `Menu` or `Window::autoSize()` is never wrapped
+  word-by-word at width `0`.
+
+### Decoupling `onLayout()` from `onMeasure()` Side Effects
+
+Three existing leaf widgets cache metrics during `onMeasure()` that
+`onLayout()` reads directly:
+- `PushButton`: `_textMetrics`, `_fontMetrics`, `_measuredIconSize`.
+- `Label`: `_measuredIconSize`.
+- `ListBoxItem`: `_fontMetrics`, `_measuredIconSz`, `_measuredTextSz`.
+
+Ensure `onLayout()` in each of these widgets computes or refreshes those
+values when they have not been populated (or computes them directly in
+`onLayout()`), so layout and painting remain valid even if a control is
+resized directly without a prior `onMeasure()` call.
+
+### Remaining Leaf Widgets
+
+- `CheckBox`: update `onMeasure(const SizeLimit&)` signature;
+  already computes pure intrinsic size.
+- `ListBoxItem`: update `onMeasure(const SizeLimit&)` and
+  `onMeasureContent(const SizeLimit&, ...)`.
+- `MenuBarItem` and `MenuItemBase`: update `onMeasure(const SizeLimit&)`
+  signature.
+
+## Remove Size Policy
+
+Once all internal modules, demos, gallery pages, and tests are migrated:
+
+1. Update call sites in:
+   - `src/Pt-Forms/gallery/MainWindow.cpp` (`_navPanel.setSizeSpec(SizeSpec::exactWidth(220))`)
+   - `src/Pt-Forms/gallery/CollectionPages.cpp` (`SizeSpec::exactHeight(36)`, `SizeSpec::autoSize()`)
+   - `src/Pt-Forms/demo/MainWindow.cpp` (`exactHeight(40)`, `exact(100, 40)`, `exact(200, 400)`, `exact(500, 1100)`, `exact(500, 600)`)
+   - `src/Pt-Forms/tests/TableLayoutTest.cpp`
+2. Delete `include/Pt/Forms/SizePolicy.h` and remove every `#include <Pt/Forms/SizePolicy.h>`.
+3. Do not keep a compatibility shim for `SizePolicy`; maintaining both
+   models obscures the contract.
+4. Update Doxygen documentation and instruction indexes:
+   - `include/Pt/Forms/Api-Updating.h`
+   - `include/Pt/Forms/Api-Layouts.h`
+   - `include/Pt/Forms/Widget.h`, `Control.h`, `Window.h`, `Form.h`, `ScrollView.h`, `ScrollLayout.h`
+   - `.github/instructions/pt-forms-api-updating.instructions.md`
+
+## Verification
+
+Add unit tests in `src/Pt-Forms/tests/` (extending `TableLayoutTest.cpp`
+and adding dedicated suites for `SizeLimit`, `SizeSpec`, `Widget`,
+`Control`, `FlowLayout`, `DockingLayout`, `ScrollLayout`, and
+`Form`/`Window`):
+
+1. **Axis resolution matrix**: verify all 15 combinations of
+   `SizeSpec::{Auto, Exact, Fill}` x `SizeLimit::Range::{unbounded,
+   atMost, atLeast, range, exactly}`, specifically confirming:
+   - `Exact(80, 24)` measures `(80, 24)` under every parent range.
+   - `Fill` expands to `exactly(s)`, satisfies `atLeast(n)` while
+     growing beyond `n` when content is larger, clamps into `range(n, m)`,
+     caps at `atMost(m)` without inflating, and uses intrinsic size when
+     `unbounded`.
+   - `Auto` ignores `min` (`atLeast`, `range`, `exactly`) and stays at
+     intrinsic size capped by `max` when `hasMax()`.
+2. **Widget limits and tie-breaking**: verify `setMinimum*()`,
+   `setMaximum*()`, `clearMaximum*()`, `sizeLimit().clamp()`, and
+   `min > max` (minimum wins) across all three `SizeSpec` modes,
+   including `Fill` under `exactly(800)` with `maximumWidth(500)`
+   resolving to `500` in both `inner` and final size, and confirming no
+   `64000` default limit exists.
+3. **Effective inner limit**:
+   - A wrapping control with `Exact(120)` width and `Auto` height inside
+     an `exactly(800, 600)` parent wraps at `120`, not `800`.
+   - An `Auto` container inside an `exactly(800, 600)` parent passes
+     `atMost(800, 600)` (loosened), not `exactly`, to its `Fill` children.
+   - A control with `setMaximumWidth(200)` inside an `unbounded()` parent
+     receives `atMost(200)` in `onMeasure()`.
+4. **Decoupling of `resize()` and `SizeSpec`**: calling `resize()` during
+   layout does not mutate `sizeSpec()`, and narrowing the parent shrinks
+   the control back down without ratcheting.
+5. **DPI rescale invariance**: switching scale factor (`1.0 -> 1.5 ->
+   1.25 -> 1.0`) preserves exact logical `sizeSpec()` values without
+   rounding drift.
+6. **Cache and finite-value invariants**: equal limits hit the cache;
+   changing bounds, `SizeSpec`, `Widget::sizeLimit()`, or calling
+   `relayout()` invalidates it; unbounded ranges always normalize `_max`
+   to `0.0` (never `inf` or `NaN`).
+7. **Containers and top-level**:
+   - `Form::onLayout()` keeps `Exact` and `Auto` root controls at their
+     preferred size and stretches `Fill` root controls.
+   - `ComboBox`-style `autoSize(Range::exactly(w), Range::atMost(maxH))`
+     shrinks for short content and caps for tall content.
+   - `Window::autoSize()` with `setMinimumSize()` and `setMaximumSize()`
+     passes a bounded `[min, max]` range to content.
+   - `ScrollLayout` supports `Unbounded`, `FitViewport`, and `MinViewport`
+     (short content fills viewport; tall content grows and scrolls).
+   - `ScrollView` converges in one measure pass when a vertical scroll
+     bar narrows a wrapping `FitViewport` child (and when adding one
+     scroll bar triggers the perpendicular scroll bar), without relying
+     on stale `size()` or `isVisible()` state, and updates scroll-bar
+     ranges in `onLayout()` against the newly assigned viewport size.
+   - `TableLayout` passes all existing tests plus unbounded measure (no
+     collapse of `Fill` tracks) and `Exact`/`Auto` children inside `Fill`
+     tracks.
+   - `FlowLayout` does not double-count padding, skips invisible
+     children during centered layout, and respects `Exact`/`Auto`
+     children on the cross-axis.
+   - `LineEdit`, `SpinBox`, `ComboBox`, `Slider`, `ProgressBar`, and
+     `ScrollBar` measure non-zero intrinsic sizes under `unbounded()`.
+8. **Full build**: global `jam.bat` build succeeds with zero remaining
+   `SizePolicy` references across `Pt-Forms`, gallery, demo, and tests.
+
+## Baseline
+
+- Leaf widgets override `onMeasure(const SizePolicy&)`.
+- `LineEdit`, `SpinBox`, `ComboBox`, `Slider`, `ProgressBar`, and
+  `ScrollBar` derive intrinsic width from `policy.width()` or
+  `policy.size()`, collapsing to near-zero when `policy.width() == 0`.
+- `Label::onMeasure()` unconditionally calls
+  `block.setMaxWidth(policy.size().width())`, causing word-by-word
+  wrapping when `policy.size().width() == 0`.
+- `PushButton`, `Label`, and `ListBoxItem` rely on member variables
+  populated during `onMeasure()` inside `onLayout()`.
+- `include/Pt/Forms/SizePolicy.h` is referenced across 65 files in
+  `include/Pt/Forms/` and `src/Pt-Forms/`.
