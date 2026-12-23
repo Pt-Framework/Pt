@@ -267,7 +267,7 @@ class SizePolicy
     control expands to satisfy the parent floor (preserving current
     behavior of `Form`, `DockingLayout`, `StackLayout`, `TabView`,
     `TableLayout`, and `FlowLayout` cross-axis, plus enabling
-    `MinViewport` scroll pages).
+    `ScrollLayout::Fill` scroll pages).
   - Under `SizeLimit::atMost(...)` (`min = 0`) or
     `SizeLimit::unbounded()`, `Fill` resolves to the control's
     intrinsic size without inflating (preserving `Window::autoSize()`,

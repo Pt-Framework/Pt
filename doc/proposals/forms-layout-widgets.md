@@ -178,10 +178,10 @@ and adding dedicated suites for `SizeLimit`, `SizePolicy`, `Widget`,
      shrinks for short content and caps for tall content.
    - `Window::autoSize()` with `setMinimumSize()` and `setMaximumSize()`
      passes a bounded `[min, max]` extent to content.
-   - `ScrollLayout` supports `Unbounded`, `FitViewport`, and `MinViewport`
+   - `ScrollLayout` supports the modes `Preferred`, `Fit`, and `Fill`
      (short content fills viewport; tall content grows and scrolls).
    - `ScrollView` converges in one measure pass when a vertical scroll
-     bar narrows a wrapping `FitViewport` child (and when adding one
+     bar narrows a wrapping `Fit` child (and when adding one
      scroll bar triggers the perpendicular scroll bar), without relying
      on stale `size()` or `isVisible()` state, and updates scroll-bar
      ranges in `onLayout()` against the newly assigned viewport size.

@@ -43,8 +43,8 @@
   `MenuBar`, and `ComboBox` popups.
 
 - [scroll-containers](forms-layout-containers.md#scroll-containers).
-  Add `ScrollLayout::ContentMode` (`Unbounded`, `FitViewport`,
-  `MinViewport`), migrate `ScrollLayout`, `ScrollView` (with two-step
+  Add `ScrollLayout::Mode` (`Preferred`, `Fit`, `Fill`) with
+  `setMode()`, migrate `ScrollLayout`, `ScrollView` (with two-step
   scroll-bar measure), and `ListBox`, return intrinsic content sizes
   under unbounded limits, and drop hardcoded scrollbar `SizePolicy`
   overrides.

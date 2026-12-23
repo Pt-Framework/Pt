@@ -65,36 +65,36 @@ Files: `include/Pt/Forms/ScrollLayout.h`, `src/Pt-Forms/ScrollLayout.cpp`,
 
 ### `ScrollLayout`
 
-Add a semantic enum `ScrollLayout::ContentMode` so scrolling policy is
+Add a semantic enum `ScrollLayout::Mode` so scrolling behavior is
 expressed directly instead of reusing a low-level limit enum:
 
 ```cpp
-enum ContentMode
+enum Mode
 {
-    Unbounded   = 0, // child measures [0, unbounded] (free scrolling)
-    FitViewport = 1, // child matches viewport [vp, vp] when bounded
-    MinViewport = 2  // child is at least viewport [vp, unbounded] when bounded
+    Preferred = 0, // child measures [0, unbounded] (free scrolling)
+    Fit       = 1, // child matches viewport [vp, vp] when bounded
+    Fill      = 2  // child is at least viewport [vp, unbounded] when bounded
 };
 ```
 
 - Replace `setContentMode(SizePolicy::Mode, SizePolicy::Mode)` with
-  `setContentMode(ContentMode horizontal, ContentMode vertical)`.
-- Default content modes:
-  `_hmode = Unbounded`, `_vmode = Unbounded`.
+  `setMode(Mode horizontal, Mode vertical)`.
+- Default modes:
+  `_hmode = Preferred`, `_vmode = Preferred`.
 - In `ScrollLayout::onMeasure(const SizeLimit& limit)`:
-  - For each axis, derive the child `Extent` from content mode and `limit`:
-    - `Unbounded`: `Extent::unbounded()`.
-    - `FitViewport`: `e.hasMax()` -> `Extent::exactly(e.max())`, else
+  - For each axis, derive the child `Extent` from the mode and `limit`:
+    - `Preferred`: `Extent::unbounded()`.
+    - `Fit`: `e.hasMax()` -> `Extent::exactly(e.max())`, else
       `Extent::unbounded()`.
-    - `MinViewport`: `e.hasMax()` -> `Extent::atLeast(e.max())`, else
+    - `Fill`:  `e.hasMax()` -> `Extent::atLeast(e.max())`, else
       `Extent::atLeast(e.min())`. This allows a scrollable page (for
       example, a `DockingLayout` with a bottom footer) to fill the
       viewport when content is short and scroll naturally when content
       exceeds the viewport.
   - Compute `_maxX` and `_maxY` from child positions, preferred sizes,
     and scroll offsets as today, clamping `_maxX`/`_maxY` to the
-    viewport extent only when `_hmode == FitViewport` (and `limit.hasMaxWidth()`)
-    or `_vmode == FitViewport` (and `limit.hasMaxHeight()`).
+    viewport extent only when `_hmode == Fit` (and `limit.hasMaxWidth()`)
+    or `_vmode == Fit` (and `limit.hasMaxHeight()`).
   - Return `Gfx::SizeF(_maxX, _maxY)` as the intrinsic content size
     (not `limit`'s size, which would be `(0, 0)` when unbounded).
     `Control::measure()` clamps to `limit`'s `[min, max]` interval.
@@ -104,7 +104,8 @@ enum ContentMode
 ### `ScrollView`
 
 - Replace `ScrollView::setContentMode(SizePolicy::Mode, SizePolicy::Mode)`
-  with `setContentMode(ScrollLayout::ContentMode, ScrollLayout::ContentMode)`.
+  with `setScrollMode(ScrollLayout::Mode, ScrollLayout::Mode)`, forwarding
+  to `ScrollLayout::setMode()`.
 - Remove the hardcoded `SizePolicy` setup for `_scrollBarX` and
   `_scrollBarY` from `ScrollView::ScrollView()` (rely on `ScrollBar`'s
   default `SizePolicy` and renderer thickness).
@@ -129,7 +130,7 @@ enum ContentMode
      - If either scroll bar is needed, compute
        `viewportLimit = limit.toShrunk(needY ? barW : 0.0, needX ? barH : 0.0)`
        and re-measure `_scrollLayout` with `viewportLimit` (so
-       `FitViewport` / `MinViewport` wrapping content re-measures for
+       `Fit` / `Fill` wrapping content re-measures for
        the final viewport width/height in the same pass).
      - Re-measure active scroll bars to their final track lengths:
        `_scrollBarX` with
@@ -157,7 +158,7 @@ enum ContentMode
 ### `ListBox`
 
 - In `ListBox::ListBox()`, call
-  `_scrollView.setContentMode(ScrollLayout::FitViewport, ScrollLayout::Unbounded)`.
+  `_scrollView.setScrollMode(ScrollLayout::Fit, ScrollLayout::Preferred)`.
 - In `ListBox::onMeasure(const SizeLimit& limit)`:
   - Compute `hspace` and `vspace` from padding, `_scrollView.margin()`,
     and optional frame chrome.
