@@ -27,6 +27,11 @@ runs:
         choco install nasm strawberryperl --no-progress -y
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+    - name: Install build tools (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: brew install nasm perl
+
     - name: Cache Conan
       uses: actions/cache@v5
       with:

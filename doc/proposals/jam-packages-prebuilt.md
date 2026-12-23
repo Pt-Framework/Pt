@@ -33,10 +33,19 @@ decisions behind it and the work that remains.
 
 ### Other platforms {#platforms}
 
-The `pt` recipe, the release workflows and the generator's library lookup are
-verified for Windows with MSVC and the dynamic runtime only. Linux and macOS
-need the recipe validation, the platform flags of the Jam configure call, the
-workflow matrix and the smoke test.
+The `pt` recipe, the Pt release workflow and the generator's library lookup are
+verified for Windows with MSVC and the dynamic runtime only. The dependencies
+workflow also builds the macOS bundles (`macos-arm64-clang`, `macos-x64-clang`),
+which have not run yet. Open points there:
+
+- Versioned shared libraries. The generator takes `lib<name>.dylib` as
+  `LOCATION`, usually a symlink to the versioned file that carries the install
+  name. Jam copies only that one file at deployment, so a consumer may fail to
+  load it at run time. The location has to name the file that matches the
+  install name (or soname on Linux).
+- The Pt recipe, the Pt release workflow and the platform flags of its Jam
+  configure call are Windows only.
+- Linux has no profile and no workflow entry.
 
 ### Lockfiles {#lockfiles}
 

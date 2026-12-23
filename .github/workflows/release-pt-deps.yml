@@ -75,6 +75,16 @@ jobs:
             prebuilt_id: windows-x64-msvc-mdd
             build_type: Debug
             runtime_type: Debug
+          - os: macos-26
+            profile: conan/profiles/macos-clang-arm64
+            prebuilt_id: macos-arm64-clang
+            build_type: Release
+            runtime_type: ""
+          - os: macos-26-intel
+            profile: conan/profiles/macos-clang-x64
+            prebuilt_id: macos-x64-clang
+            build_type: Release
+            runtime_type: ""
 
     runs-on: ${{ matrix.os }}
     permissions:
@@ -105,10 +115,12 @@ jobs:
           )
           $settings = @(
             "-s:h", "build_type=${{ matrix.build_type }}",
-            "-s:b", "build_type=${{ matrix.build_type }}",
-            "-s:h", "compiler.runtime_type=${{ matrix.runtime_type }}",
-            "-s:b", "compiler.runtime_type=${{ matrix.runtime_type }}"
+            "-s:b", "build_type=${{ matrix.build_type }}"
           )
+          $runtime = "${{ matrix.runtime_type }}"
+          if ($runtime -ne "") {
+            $settings += @("-s:h", "compiler.runtime_type=$runtime", "-s:b", "compiler.runtime_type=$runtime")
+          }
           if (-not (Test-Path "${{ env.LOCKFILE }}")) {
             $arguments = @("lock", "create", "conan/deps") + $profiles + $settings + @("--lockfile-out=${{ env.LOCKFILE }}")
             & conan @arguments
