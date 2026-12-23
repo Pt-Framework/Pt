@@ -128,23 +128,19 @@ rule ConfigurePlatformSDK
 # Configuration rules
 ##########################################################################
 
-rule TryBuild
+rule TryBuild ( cc + : src + : cflags * : libs * : libpath * )
 {
-    local _cc = [ FCommandAnd $(TOOLSET_SET_PATH) : $(1) ] ;
+    local _cc = [ FCommandAnd $(TOOLSET_SET_PATH) : $(cc) ] ;
     local _link = [ FCommandAnd $(TOOLSET_SET_PATH) $(LINK) ] ;
-    local _src = $(2) ;
-    local _cflags = $(3) ;
-    local _l = $(4) ;
-    local _L = $(5) ;
-    local _obj = $(_src:S=$(SUFOBJ))  ;
-    local _out = $(_src:S=$(SUFDLL))  ;
+    local _obj = $(src:S=$(SUFOBJ)) ;
+    local _out = $(src:S=$(SUFDLL)) ;
 
-    local _cmd = $(_cc) $(_cflags) /c /Fo$(_obj) /I$(STDHDRS) /Tp $(_src) ;
+    local _cmd = $(_cc) $(cflags) /c /Fo$(_obj) /I$(STDHDRS) /Tp $(src) ;
     local _r = [ TryCommand $(_cmd) ] ;
 
-    if $(_r) && $(4)
+    if $(_r) && $(libs)
     {
-        _cmd = $(_link) /dll $(LINKFLAGS) /out:$(_out) $(_obj) /LIBPATH:$(5) $(LINKLIBS) $(4) ;
+        _cmd = $(_link) /dll $(LINKFLAGS) /out:$(_out) $(_obj) /LIBPATH:$(libpath) $(LINKLIBS) $(libs) ;
         _r = [ TryCommand $(_cmd) ] ;
         TryCommand $(RM) $(_out) ;
         TryCommand $(RM) $(_out).manifest ;
@@ -158,17 +154,15 @@ rule TryBuild
 }
 
 
-rule TryBuildCc
+rule TryBuildCc ( src + : cflags * : libs * : libpath * )
 {
-    local _cflags = $(CCFLAGS) $(2) ;
-    return [ TryBuild $(CC) : $(1) : $(_cflags) : $(3) : $(4) ] ;
+    return [ TryBuild $(CC) : $(src) : $(CCFLAGS) $(cflags) : $(libs) : $(libpath) ] ;
 }
 
 
-rule TryBuildC++
+rule TryBuildC++ ( src + : cflags * : libs * : libpath * )
 {
-    local _cflags = $(C++FLAGS) $(2) ;
-    return [ TryBuild $(C++) : $(1) : $(_cflags) : $(3) : $(4) ] ;
+    return [ TryBuild $(C++) : $(src) : $(C++FLAGS) $(cflags) : $(libs) : $(libpath) ] ;
 }
 
 

@@ -62,10 +62,8 @@ The platform folder name is @c os-arch-toolset, with an extra suffix on
 Windows. Jam builds it from @c TARGET_OS, @c TARGET_OSPLAT and @c TOOLSET:
 
 - @c nt / @c win32 become @c windows; @c macosx becomes @c macos
-- @c x86_64 / @c amd64 become @c x64; @c aarch64 becomes @c arm64, and @c arm
-  becomes @c arm64 on macOS
-- Visual Studio toolsets @c vc* become @c msvc; the default toolset @c gcc
-  becomes @c clang on macOS
+- @c x86_64 / @c amd64 become @c x64; @c aarch64 becomes @c arm64
+- Visual Studio toolsets @c vc* become @c msvc
 
 Examples:
 

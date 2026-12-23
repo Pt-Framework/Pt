@@ -655,9 +655,9 @@ rule ConfigureC++
         EchoOption C++ : "C++ compiler" : $(C++) ;
         EchoOption LINK++ : "C++ Linker" : $(LINK++) ;
 
+        EchoOption STDC++ : "C++ Standard" : $(STDC++:E="(compiler default)") ;
         if $(STDC++)
         {
-            EchoOption STDC++ : "C++ Standard" ;
             Configure STDC++ ;
         }
 
@@ -706,42 +706,36 @@ rule CheckBuild
 }
 
 
-rule CheckBuildCc
+rule CheckBuildCc ( src + : cflags * : libs * : libpath * )
 {
     ConfigureLog "\n[ CheckBuildCc ]" ;
-
-    local _src = $(1) ;
-    ConfigureLog $(_src) ;
+    ConfigureLog $(src) ;
 
     local _line ;
-    for _line in $(_src)
+    for _line in $(src)
     {
         WriteFile check.cpp : $(_line) ;
     }
 
-    local _r = [ TryBuildCc check.cpp : $(2) : $(3) : $(4) : $(5) ] ;
+    local _r = [ TryBuildCc check.cpp : $(cflags) : $(libs) : $(libpath) ] ;
 
     TryCommand $(RM) check.cpp ;
     return $(_r) ;
 }
 
-#!
-#! CheckBuildC++ src : cflags : linkflags : libpath ;
-#!
-rule CheckBuildC++
+
+rule CheckBuildC++ ( src + : cflags * : libs * : libpath * )
 {
     ConfigureLog "\n[ CheckBuildC++ ]" ;
-
-    local _src = $(1) ;
-    ConfigureLog $(_src) ;
+    ConfigureLog $(src) ;
 
     local _line ;
-    for _line in $(_src)
+    for _line in $(src)
     {
         WriteFile check.cpp : $(_line) ;
     }
 
-    local _r = [ TryBuildC++ check.cpp : $(2) : $(3) : $(4) : $(5) ] ;
+    local _r = [ TryBuildC++ check.cpp : $(cflags) : $(libs) : $(libpath) ] ;
 
     TryCommand $(RM) check.cpp ;
     return $(_r) ;

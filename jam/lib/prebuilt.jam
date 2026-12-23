@@ -32,17 +32,12 @@ rule Prebuilt-Id ( abi ? )
         case x86_64  : arch = x64 ;
         case amd64   : arch = x64 ;
         case aarch64 : arch = arm64 ;
-        # The host executable reports every ARM CPU as arm. macOS runs on
-        # 64-bit ARM only.
-        case arm     : if $(os) = macos { arch = arm64 ; }
     }
 
     local toolset = $(TOOLSET:L) ;
     switch $(toolset)
     {
-        case vc*  : toolset = msvc ;
-        # The default toolset on macOS is the Apple clang driver.
-        case gcc  : if $(os) = macos { toolset = clang ; }
+        case vc* : toolset = msvc ;
     }
 
     local id = $(os)-$(arch)-$(toolset) ;

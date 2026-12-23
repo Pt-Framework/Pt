@@ -749,14 +749,12 @@ rule MainFromObjects
     LINKFLAGS on $(_t) += $(LINKFLAGS) $(MAIN_LINKFLAGS) ;
 
     # TODO:  move this to Objects rule
-    switch $(>:S)
+    local _suffixes = $(>:S) ;
+    if .C in $(_suffixes) || .cc in $(_suffixes) || .cpp in $(_suffixes) ||
+       .cxx in $(_suffixes) || .mm in $(_suffixes)
     {
-        case .C :   LINK on $(_t) = $(LINK++) ;
-                    LINKFLAGS on $(_t) += $(C++LINKFLAGS) ;
-        case .cc :  LINK on $(_t) = $(LINK++) ;
-                    LINKFLAGS on $(_t) += $(C++LINKFLAGS) ;
-        case .cpp : LINK on $(_t) = $(LINK++) ;
-                    LINKFLAGS on $(_t) += $(C++LINKFLAGS) ;
+        LINK on $(_t) = $(LINK++) ;
+        LINKFLAGS on $(_t) += $(C++LINKFLAGS) ;
     }
 
     # build objects from source files

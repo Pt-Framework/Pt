@@ -2,49 +2,46 @@
 # Configuration rules
 ##############################################################################
 
-rule TryBuild
+rule TryBuild ( cc + : src + : cflags * : libs * : libpath * )
 {
-    local _cc = [ FCommandAnd $(TOOLSET_SET_PATH) : $(1) ] ;
-    local _src = $(2) ;
-    local _cflags = $(3) ;
-    local _l = $(4) ;
-    local _L = $(5) ;
+    local _cc = [ FCommandAnd $(TOOLSET_SET_PATH) : $(cc) ] ;
     local _out = a.out ;
     local _cmd ;
 
-    if link$(4)
+    if link$(libs)
     {
-        _cmd = $(_cc) $(LINKFLAGS) -o $(_out) $(_cflags) -I$(STDHDRS) -L$(5) $(_src) $(4) ;
+        _cmd = $(_cc) $(LINKFLAGS) -o $(_out) $(cflags) -I$(STDHDRS) -L$(libpath) $(src) $(libs) ;
     }
     else
     {
-        _cmd = $(_cc) -c -o $(_out) $(_cflags) -I$(STDHDRS) $(_src) ;
+        _cmd = $(_cc) -c -o $(_out) $(cflags) -I$(STDHDRS) $(src) ;
     }
 
     local _r = [ TryCommand $(_cmd) ] ;
 
     TryCommand $(RM) $(_out) ;
+    if [ FILE_IS_DIR $(_out).dSYM ]
+    {
+        TryCommand rm -rf $(_out).dSYM ;
+    }
     return $(_r) ;
 }
 
 
-rule TryBuildCc
+rule TryBuildCc ( src + : cflags * : libs * : libpath * )
 {
-    local _cflags = $(CCFLAGS) $(2) ;
-    return [ TryBuild $(CC) : $(1) : $(2) : $(3) : $(4) ] ;
+    return [ TryBuild $(CC) : $(src) : $(CCFLAGS) $(cflags) : $(libs) : $(libpath) ] ;
 }
 
 
-rule TryBuildC++
+rule TryBuildC++ ( src + : cflags * : libs * : libpath * )
 {
-    local _cflags = $(C++FLAGS) $(2) ;
-    return [ TryBuild $(C++) : $(1) : $(2) : $(3) : $(4) ] ;
+    return [ TryBuild $(C++) : $(src) : $(C++FLAGS) $(cflags) : $(libs) : $(libpath) ] ;
 }
 
 
 rule CheckCc
 {
-    TOOLSET_ROOT ?= "" ;
     AS           ?= $(TOOLSET_PREFIX)as ;
     CC           ?= $(TOOLSET_PREFIX)clang ;
     RANLIB       ?= $(TOOLSET_PREFIX)ranlib ;
@@ -116,10 +113,12 @@ rule CheckCc
 
     WARN ?= -Wall ;
 
+    Configure STDHDRS ;
     Configure CCFLAGS ;
     Configure WARN ;
     Configure OPTIM ;
     Configure LINKFLAGS ;
+    Configure LINKLIBS ;
     Configure DLL_LINKFLAGS ;
     Configure MAIN_LINKFLAGS ;
     Configure RPATH_LINKFLAGS ;
@@ -131,8 +130,6 @@ rule CheckCc
 rule CheckC++
 {
     ConfigureCc ;
-
-    TOOLSET_ROOT ?= "" ;
 
     C++ ?= $(TOOLSET_PREFIX)clang++ ;
     Configure C++ ;
@@ -172,6 +169,7 @@ rule CheckC++
     }
 
     Configure C++FLAGS ;
+    Configure C++LINKFLAGS ;
 }
 
 ##############################################################################
@@ -227,12 +225,16 @@ rule SharedLibrary-Build
         LINKFLAGS on $(_target) += -install_name $(_target:D=$(INSTALL_PATH)) ;
     }
 
-    switch $(>:S)
+    local _suffixes = $(>:S) ;
+    if .C in $(_suffixes) || .cc in $(_suffixes) || .cpp in $(_suffixes) ||
+       .cxx in $(_suffixes) || .mm in $(_suffixes)
     {
-        case .C :   LINK on $(_target) = $(C++) ;
-        case .cc :  LINK on $(_target) = $(C++) ;
-        case .cpp : LINK on $(_target) = $(C++) ;
-        case * :    LINK on $(_target) = $(CC) ;
+        LINK on $(_target) = $(LINK++) ;
+        LINKFLAGS on $(_target) += $(C++LINKFLAGS) ;
+    }
+    else
+    {
+        LINK on $(_target) = $(CC) ;
     }
 }
 
@@ -285,6 +287,6 @@ rule SharedLibrary-LinkSharedLibraries
 
 actions Link bind NEEDLIBS SHLIBS RPATHLIBS
 {
-  $(TOOLSET_SET_PATH)
-  $(LINK) $(LINKFLAGS) $(RPATH_LINKFLAGS)$(SPACE)$(RPATHLIBS:P) -L$(SHLIBS:P) $(WARN) -o $(<) $(UNDEFS) $(>) $(GCC_START_GROUP) -l$(LINKSHLIBS:B) $(LINKLIBS) $(NEEDLIBS) $(GCC_END_GROUP)
+    $(TOOLSET_SET_PATH)
+    $(LINK) $(LINKFLAGS) $(RPATH_LINKFLAGS),$(RPATHLIBS:P) -L$(SHLIBS:P) $(WARN) -o $(<) $(UNDEFS) $(>) $(GCC_START_GROUP) -l$(LINKSHLIBS:B) $(LINKLIBS) $(NEEDLIBS) $(GCC_END_GROUP)
 }

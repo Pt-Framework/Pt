@@ -414,8 +414,13 @@
     #define OSPLAT "OSPLAT=MIPS"
 #endif
 
-#if defined( __arm__ ) || \
-    defined( __aarch64__ )
+/* Pt extension: distinguish 64-bit ARM from 32-bit ARM */
+#if defined( __aarch64__ ) || \
+    defined( __arm64__   ) || \
+    defined( _M_ARM64    )
+    #define OSPLAT "OSPLAT=ARM64"
+#elif defined( __arm__ ) || \
+      defined( _M_ARM  )
     #define OSPLAT "OSPLAT=ARM"
 #endif
 

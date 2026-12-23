@@ -183,9 +183,11 @@ if $(JAM_SWITCH) || $(JAM_CONFIGURE)
         EchoOption --debug-info : "Debug information" : $(WITH_DEBUG_INFO:E="no") ;
     }
 
-    STDC++ ?= [ GetOption --stdc++ ] ;
-
-    EchoOption --stdc++ : "C++ Standard" : $(STDC++:E="(compiler default)") ;
+    local _stdc++ = [ GetOption --stdc++ ] ;
+    if $(_stdc++)
+    {
+        STDC++ = $(_stdc++) ;
+    }
 
     # configure build
     ConfigureLog "[ Configure ]" ;
