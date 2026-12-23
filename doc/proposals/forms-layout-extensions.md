@@ -33,7 +33,7 @@ its model:
 ## Container Alignment
 
 Each container applies `Alignment` or `Adjustment` only where a child
-(`Content` or `Fixed`) can be smaller than its allocated cell:
+(`Preferred` or `Fixed`) can be smaller than its allocated cell:
 
 - **`Form` and `Panel`**: optional `contentAlignment()` /
   `setContentAlignment(Alignment)` (default `Alignment::TopLeft`),
@@ -52,7 +52,7 @@ Each container applies `Alignment` or `Adjustment` only where a child
     `Adjustment` for the item group).
   - Cross axis uses 1D `Adjustment` (`crossAlignment()` /
     `setCrossAlignment(Adjustment)`, default `Adjustment::Left` = start
-    of cross axis) for `Content` or `Fixed` children shorter than the cross
+    of cross axis) for `Preferred` or `Fixed` children shorter than the cross
     extent.
 - **`DockingLayout`**:
   - `Fill` children align in 2D (`Alignment`); edge-docked children

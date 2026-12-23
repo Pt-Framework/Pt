@@ -19,14 +19,14 @@
 
 - [size-policy](forms-layout-model.md#size-policy).
   Redefine `SizePolicy` as a flat per-axis policy with
-  `SizePolicy::Mode` (`Content`, `Fixed`, `Fill`), stored logical size,
+  `SizePolicy::Mode` (`Preferred`, `Fixed`, `Fill`), stored logical size,
   and convenience factories without colliding with
   `CanvasLayout::LayoutParams`.
 
 - [widget-size-limits](forms-layout-model.md#widget-size-limits).
   Replace `_minimumSize` and `_maximumSize(64000, 64000)` on `Widget`
   with `SizeLimit _sizeLimit`, add `sizeLimit()`, `setSizeLimit()`,
-  `clearMaximum*()`, and `SizeLimit`-based `onSetSizeLimits()`, and
+  `unsetMaximum*()`, and `SizeLimit`-based `onSetSizeLimits()`, and
   update platform backends (`win32`, `x11`, `wayland`, `cocoa`,
   `WorkspaceFrame`) to use native unbounded limits and `clamp()`.
 
@@ -66,7 +66,7 @@
 
 - [rework-size-policy](forms-layout-widgets.md#rework-size-policy).
   Migrate gallery, demo, and unit tests to the redefined `SizePolicy`,
-  drop the former `Preferred`/`Maximum` modes, and update `Pt-Forms` API
+  drop the former `Maximum` mode and the measure-input role, and update `Pt-Forms` API
   documentation and instruction indexes.
 
 - [verification](forms-layout-widgets.md#verification).

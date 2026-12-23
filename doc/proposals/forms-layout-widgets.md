@@ -28,10 +28,10 @@ Every `onMeasure(const SizePolicy&)` override (current `SizePolicy`) becomes
 |---|---|---|
 | `Control`, all `Layout`s, `Panel`, `TabView`, `ListBox`, `ScrollView`, `Workspace` | `(Fill, Fill)` | Fills definite (`exactly`) and lower-bounded (`atLeast`) cells; shrinks to content under `atMost` / `unbounded`. |
 | `PushButton`, `CheckBox`, `Label`, `ListBoxItem`, `MenuItemBase`, `MenuBarItem` | `(Fill, Fill)` | Preserves current fill in `TabView`, `DockingLayout::Fill`, `TableLayout::Fill`, and `FlowLayout` cross-axis while measuring intrinsically under `atMost` / `unbounded`. |
-| `MenuBar` | `(Fill, Content)` | Spans available width while keeping single-row height. |
-| `LineEdit`, `SpinBox`, `ComboBox`, `Slider`, `ProgressBar` | `(Fill, Content)` | Expands across horizontal cells while keeping natural single-line or bar height. |
-| `ScrollBar` (`Horizontal`) | `(Fill, Content)` | Expands along track length while keeping renderer thickness. |
-| `ScrollBar` (`Vertical`) | `(Content, Fill)` | Expands along track length while keeping renderer thickness. |
+| `MenuBar` | `(Fill, Preferred)` | Spans available width while keeping single-row height. |
+| `LineEdit`, `SpinBox`, `ComboBox`, `Slider`, `ProgressBar` | `(Fill, Preferred)` | Expands across horizontal cells while keeping natural single-line or bar height. |
+| `ScrollBar` (`Horizontal`) | `(Fill, Preferred)` | Expands along track length while keeping renderer thickness. |
+| `ScrollBar` (`Vertical`) | `(Preferred, Fill)` | Expands along track length while keeping renderer thickness. |
 
 When `ScrollBar::setOrientation()` changes orientation while the current
 `SizePolicy` still matches the previous orientation default, update it to
@@ -113,14 +113,14 @@ resized directly without a prior `onMeasure()` call.
 Once all internal modules, demos, gallery pages, and tests are migrated:
 
 1. Redefine `include/Pt/Forms/SizePolicy.h` in place as the per-axis
-   `Content`/`Fixed`/`Fill` policy described in
+   `Preferred`/`Fixed`/`Fill` policy described in
    [forms-layout-model.md](forms-layout-model.md#size-policy). The former
-   `Fixed`/`Preferred`/`Maximum` modes, the stored size, and the use as
+   `Fixed`/`Preferred`/`Maximum` modes (`Fixed` and `Preferred` stay with new meaning, `Maximum` is removed), the stored size as measure input, and the use as
    measure input are removed; `SizeLimit` is the measure input.
 2. Update call sites in:
-   - `src/Pt-Forms/gallery/MainWindow.cpp` (`_navPanel.setSizePolicy(SizePolicy::fixedWidth(220))`)
-   - `src/Pt-Forms/gallery/CollectionPages.cpp` (`SizePolicy::fixedHeight(36)`, `SizePolicy::content()`)
-   - `src/Pt-Forms/demo/MainWindow.cpp` (`fixedHeight(40)`, `fixed(100, 40)`, `fixed(200, 400)`, `fixed(500, 1100)`, `fixed(500, 600)`)
+   - `src/Pt-Forms/gallery/MainWindow.cpp` (`_navPanel.setSizePolicy(...)` with a width-only `Fixed` policy via `setHorizontal(SizePolicy::Fixed, 220)`)
+   - `src/Pt-Forms/gallery/CollectionPages.cpp` (height-only `Fixed` policy via `setVertical(SizePolicy::Fixed, 36)`, `SizePolicy::preferred()`)
+   - `src/Pt-Forms/demo/MainWindow.cpp` (height-only `Fixed` policy via `setVertical(SizePolicy::Fixed, 40)`, `fixed(100, 40)`, `fixed(200, 400)`, `fixed(500, 1100)`, `fixed(500, 600)`)
    - `src/Pt-Forms/tests/TableLayoutTest.cpp`
 3. Do not keep a compatibility shim for the old `SizePolicy` modes;
    maintaining both models obscures the contract.
@@ -138,25 +138,25 @@ and adding dedicated suites for `SizeLimit`, `SizePolicy`, `Widget`,
 `Form`/`Window`):
 
 1. **Axis resolution matrix**: verify all 15 combinations of
-   `SizePolicy::{Content, Fixed, Fill}` x `SizeLimit::Extent::{unbounded,
+   `SizePolicy::{Preferred, Fixed, Fill}` x `SizeLimit::Extent::{unbounded,
    atMost, atLeast, between, exactly}`, specifically confirming:
    - `Fixed(80, 24)` measures `(80, 24)` under every parent extent.
    - `Fill` expands to `exactly(s)`, satisfies `atLeast(n)` while
      growing beyond `n` when content is larger, clamps into `between(n, m)`,
      caps at `atMost(m)` without inflating, and uses intrinsic size when
      `unbounded`.
-   - `Content` ignores `min` (`atLeast`, `between`, `exactly`) and stays at
+   - `Preferred` ignores `min` (`atLeast`, `between`, `exactly`) and stays at
      intrinsic size capped by `max` when `hasMax()`.
 2. **Widget limits and tie-breaking**: verify `setMinimum*()`,
-   `setMaximum*()`, `clearMaximum*()`, `sizeLimit().clamp()`, and
+   `setMaximum*()`, `unsetMaximum*()`, `sizeLimit().clamp()`, and
    `min > max` (minimum wins) across all three `SizePolicy` modes,
    including `Fill` under `exactly(800)` with `maximumWidth(500)`
    resolving to `500` in both `inner` and final size, and confirming no
    `64000` default limit exists.
 3. **Effective inner limit**:
-   - A wrapping control with `Fixed(120)` width and `Content` height inside
+   - A wrapping control with `Fixed(120)` width and `Preferred` height inside
      an `exactly(800, 600)` parent wraps at `120`, not `800`.
-   - A `Content` container inside an `exactly(800, 600)` parent passes
+   - A `Preferred` container inside an `exactly(800, 600)` parent passes
      `atMost(800, 600)` (minimum cleared with `setMin(0.0)`), not
      `exactly`, to its `Fill` children.
    - A control with `setMaximumWidth(200)` inside an `unbounded()` parent
@@ -172,9 +172,9 @@ and adding dedicated suites for `SizeLimit`, `SizePolicy`, `Widget`,
    `relayout()` invalidates it; unbounded extents always normalize `_max`
    to `0.0` (never `inf` or `NaN`).
 7. **Containers and top-level**:
-   - `Form::onLayout()` keeps `Fixed` and `Content` root controls at their
+   - `Form::onLayout()` keeps `Fixed` and `Preferred` root controls at their
      preferred size and stretches `Fill` root controls.
-   - `ComboBox`-style `content(Extent::exactly(w), Extent::atMost(maxH))`
+   - `ComboBox`-style `Window::autoSize(SizeLimit(Extent::exactly(w), Extent::atMost(maxH)))`
      shrinks for short content and caps for tall content.
    - `Window::autoSize()` with `setMinimumSize()` and `setMaximumSize()`
      passes a bounded `[min, max]` extent to content.
@@ -186,10 +186,10 @@ and adding dedicated suites for `SizeLimit`, `SizePolicy`, `Widget`,
      on stale `size()` or `isVisible()` state, and updates scroll-bar
      ranges in `onLayout()` against the newly assigned viewport size.
    - `TableLayout` passes all existing tests plus unbounded measure (no
-     collapse of `Fill` tracks) and `Fixed`/`Content` children inside `Fill`
+     collapse of `Fill` tracks) and `Fixed`/`Preferred` children inside `Fill`
      tracks.
    - `FlowLayout` does not double-count padding, skips invisible
-     children during centered layout, and respects `Fixed`/`Content`
+     children during centered layout, and respects `Fixed`/`Preferred`
      children on the cross-axis.
    - `LineEdit`, `SpinBox`, `ComboBox`, `Slider`, `ProgressBar`, and
      `ScrollBar` measure non-zero intrinsic sizes under `unbounded()`.

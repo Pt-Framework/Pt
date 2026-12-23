@@ -28,7 +28,7 @@ Files: `include/Pt/Forms/Form.h`, `src/Pt-Forms/Form.cpp`,
 - `Form::onLayout(const Gfx::RectF& rect)` places `_mainControl` at
   `(0, 0)` with `_mainControl->fitSize(rect.size())`:
   - A default `(Fill, Fill)` root layout fills the client area.
-  - A `Fixed(80, 24)` or `Content` root control keeps its preferred size
+  - A `Fixed(80, 24)` or `Preferred` root control keeps its preferred size
     instead of being forcibly stretched.
 
 ### `Window::autoSize`
@@ -224,7 +224,7 @@ Files: `include/Pt/Forms/DockingLayout.h`, `src/Pt-Forms/DockingLayout.cpp`.
     `padding()`.
 - In `DockingLayout::onLayout(const Gfx::RectF& rect)`:
   - Compute the edge or fill cell `cell` as today, and assign
-    `child->resize(child->fitSize(cell))` so `Fixed` and `Content`
+    `child->resize(child->fitSize(cell))` so `Fixed` and `Preferred`
     children keep their fitted dimensions while `Fill` children expand
     to the cell.
 
@@ -336,7 +336,7 @@ Files: `include/Pt/Forms/TabView.h`, `src/Pt-Forms/TabView.cpp`.
 
 Files: `include/Pt/Forms/MenuBar.h`, `src/Pt-Forms/MenuBar.cpp`.
 
-- Default `SizePolicy`: `(Fill, Content)` (fills bar width, stays single-row
+- Default `SizePolicy`: `(Fill, Preferred)` (fills bar width, stays single-row
   height).
 - In `MenuBar::onMeasure(const SizeLimit& limit)`:
   - Measure `_layout` with
