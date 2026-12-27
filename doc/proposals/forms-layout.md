@@ -12,10 +12,11 @@
 
 - [size-limit](forms-layout-model.md#size-limit).
   Add interval-based `SizeLimit` with nested `SizeLimit::Extent`
-  (non-negative `min`, finite `max` using `std::numeric_limits<double>::max()`
-  for unbounded without `infinity()` or `64000`), `unbounded()`, `atMost()`,
-  `atLeast()`, `bounded()`, `exactly()`, `isBounded()`/`hasBounded*()`,
-  `isExact()`/`hasExact*()`, axis setters, and `inset()`.
+  (non-negative `min`, finite `max` using `-1.0` internally for unbounded
+  with `max()` returning `0.0`, without `infinity()` or `64000`),
+  `unbounded()`, `atMost()`, `atLeast()`, `bounded()`, `exactly()`,
+  `isBounded()`/`hasBounded*()`, `isExact()`/`hasExact*()`, axis setters,
+  and `inset()`.
 
 - [size-policy](forms-layout-model.md#size-policy).
   Redefine `SizePolicy` as a flat per-axis policy with
@@ -35,7 +36,7 @@
   Replace the measure-input role of `SizePolicy` on `Control` with
   `SizeLimit`, redefine `SizePolicy` as sizing intent, derive effective
   inner limits via `Widget::boundedLimit()`, enforce `sizeLimit()` via
-  `Widget::boundedSize()`, add `fitSize()`, keep `resize()` decoupled
+  `Widget::boundedSize()`, add `layoutSize()`, keep `resize()` decoupled
   from `SizePolicy`, avoid DPI rounding drift in `onRescale()`, and
   update `MeasureEvent`.
 
@@ -54,11 +55,11 @@
 - [layout-containers](forms-layout-containers.md#layout-containers).
   Migrate `FlowLayout`, `DockingLayout`, `TableLayout`, `GridLayout`,
   `StackLayout`, and `CanvasLayout` to `SizeLimit`,
-  `SizeLimit::inset()`, and `Control::fitSize()`.
+  `SizeLimit::inset()`, and `Control::layoutSize()`.
 
 - [composite-controls](forms-layout-containers.md#composite-controls).
   Migrate `Panel`, `TabView`, `MenuBar`, and `Workspace` to `SizeLimit`
-  and `Control::fitSize()`.
+  and `Control::layoutSize()`.
 
 - [leaf-widgets](forms-layout-widgets.md#leaf-widgets).
   Migrate all leaf widget `onMeasure()` overrides to `SizeLimit`,

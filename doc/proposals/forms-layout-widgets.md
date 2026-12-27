@@ -19,9 +19,8 @@ Every `onMeasure(const SizePolicy&)` override (current `SizePolicy`) becomes
 - Do not implement `Fixed` or `Fill` resolution inside `onMeasure()`;
   `Control::measure()` handles mode resolution, `sizeLimit()` clamping,
   and pixel alignment.
-- Only use `limit.maxWidth()` for arithmetic, scaling, or wrapping when
-  `limit.hasBoundedWidth()` is true, and `limit.maxHeight()` when
-  `limit.hasBoundedHeight()` is true.
+- Only read `limit.maxWidth()` when `limit.hasBoundedWidth()` is true, and
+  only read `limit.maxHeight()` when `limit.hasBoundedHeight()` is true.
 
 ### Default `SizePolicy` per Widget Category
 
@@ -42,11 +41,10 @@ the new orientation default.
 
 Several widgets currently pass `policy.width()` directly into
 `_styler.measureFrame(surface(), Gfx::SizeF(policy.width(), 0))`. Under
-an unbounded `SizeLimit`, `limit.hasBoundedWidth()` is false
-(`limit.maxWidth()` is `std::numeric_limits<double>::max()`), so echoing
-`limit.maxWidth()` into `_styler.measureFrame()` is invalid; input and
-bar widgets must instead return a sensible intrinsic width in
-`Window::autoSize()`, `FlowLayout(Left)`, or `TableLayout::Preferred`.
+an unbounded `SizeLimit`, `limit.hasBoundedWidth()` is false and
+`limit.maxWidth()` is `0.0`, which would collapse these controls when
+measured in `Window::autoSize()`, `FlowLayout(Left)`, or
+`TableLayout::Preferred`.
 
 Update these widgets and their `PlatinumStyle` renderers so `onMeasure()`
 returns a sensible, style-defined intrinsic default width independent of
@@ -87,7 +85,7 @@ In `Label::onMeasure(const SizeLimit& limit)`:
   `padding().leftRight()` and frame chrome (clamped to `>= 0.0`).
 - When `! limit.hasBoundedWidth()`, leave `TextBlock` unconstrained so
   single-line text in `Menu` or `Window::autoSize()` is never wrapped
-  word-by-word at width `0` or shifted by `(_maxWidth - advance) / 2`.
+  word-by-word at width `0`.
 
 ### Decoupling `onLayout()` from `onMeasure()` Side Effects
 
@@ -172,8 +170,10 @@ and adding dedicated suites for `SizeLimit`, `SizePolicy`, `Widget`,
    rounding drift.
 6. **Cache and finite-value invariants**: equal limits hit the cache;
    changing bounds, `SizePolicy`, `Widget::sizeLimit()`, or calling
-   `relayout()` invalidates it; unbounded extents always store
-   `std::numeric_limits<double>::max()` (never `inf` or `NaN`).
+   `relayout()` invalidates it; unbounded extents store `-1.0` internally
+   and return `0.0` from `max()` (never `inf` or `NaN`), and negative
+   inputs to `setMax()` / `atMost()` / `bounded()` clamp to `min >= 0.0`
+   rather than turning an axis unbounded.
 7. **Containers and top-level**:
    - `Form::onLayout()` keeps `Fixed` and `Preferred` root controls at their
      preferred size and stretches `Fill` root controls.

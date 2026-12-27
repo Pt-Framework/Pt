@@ -37,7 +37,8 @@ Each container applies `Alignment` or `Adjustment` only where a child
 
 - **`Form` and `Panel`**: optional `contentAlignment()` /
   `setContentAlignment(Alignment)` (default `Alignment::TopLeft`),
-  placing `_mainControl` / `_content` via `Alignment::align(cellRect, fittedSize)`.
+  placing `_mainControl` / `_content` via `Alignment::align(cellRect, childSize)`
+  where `childSize` is computed with `layoutSize(cellRect.size())`.
 - **`StackLayout`**: optional `contentAlignment()` /
   `setContentAlignment(Alignment)` (default `Alignment::TopLeft`) for
   the active page when smaller than the stack area.

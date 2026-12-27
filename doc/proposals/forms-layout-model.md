@@ -19,22 +19,22 @@ Header: `include/Pt/Forms/SizeLimit.h`
 
 `SizeLimit` represents combined min/max bounds along the horizontal and
 vertical axes. Each axis is a `SizeLimit::Extent` storing a non-negative
-lower bound `_min` and an upper bound `_max`, where
-`std::numeric_limits<double>::max()` represents an unbounded upper limit.
+lower bound `_min` and an upper bound `_max`, using `-1.0` internally to
+represent an unbounded upper limit (since all valid layout bounds are
+non-negative, `0.0` remains a normal bounded maximum).
 
 Because `SizeLimit` carries only pure min/max bounds (and no sizing
 intent such as `Preferred`/`Fixed`/`Fill`), the same type serves both:
 - the bounds a parent offers a child during `measure()`, and
 - the size limits configured on a `Widget` or native `Window`.
 
-Using `std::numeric_limits<double>::max()` instead of
-`std::numeric_limits<double>::infinity()` or the `64000` sentinel keeps
-all coordinates finite and safe for `std::abs(a - b) <= eps` (where
-`inf - inf` produces `NaN`), allows branchless clamping and interval
-bounding, and avoids the `0.0` collapse trap when reading `max()`
-without a guard. Callers that scale, divide, distribute, or pass limits
-to OS window APIs check `isBounded()` / `hasBoundedWidth()` /
-`hasBoundedHeight()` before using `max()`.
+Using `-1.0` internally instead of `std::numeric_limits<double>::infinity()`,
+`std::numeric_limits<double>::max()`, or the `64000` sentinel keeps
+`Extent` compact (two `double`s), keeps all coordinates finite and safe
+under fast-math modes, and avoids `NaN` in equality checks (`inf - inf`)
+and undefined behavior in `lround()` or integer casts. `max()` returns
+`0.0` when `! isBounded()` so `-1.0` remains a private representation
+detail and public getters never expose negative sizes.
 
 ```cpp
 namespace Pt {
@@ -47,7 +47,7 @@ class SizeLimit
         class Extent
         {
             public:
-                Extent(); // unbounded: min = 0, max = numeric_limits<double>::max()
+                Extent(); // unbounded: _min = 0.0, _max = -1.0
 
                 static Extent unbounded();                    // [0, unbounded]
                 static Extent atMost(double max);             // [0, max]
@@ -56,14 +56,14 @@ class SizeLimit
                 static Extent exactly(double value);          // [value, value]
 
                 double min() const;
-                double max() const;         // numeric_limits<double>::max() when ! isBounded()
+                double max() const;         // _max >= 0.0 ? _max : 0.0
 
-                bool isBounded() const;     // _max < numeric_limits<double>::max()
+                bool isBounded() const;     // _max >= 0.0
                 bool isExact() const;       // isBounded() && isEqual(_min, _max)
 
                 void setMin(double min);
                 void setMax(double max);
-                void unsetMax();            // sets max to unbounded, keeps min
+                void unsetMax();            // sets _max = -1.0, keeps min
 
                 bool operator==(const Extent& other) const;
                 bool operator!=(const Extent& other) const;
@@ -132,19 +132,20 @@ class SizeLimit
 
 - **Invariants** (enforced by every factory, constructor, and setter):
   - `_min >= 0.0` (negative inputs clamp to `0.0`).
-  - `_max >= _min` (if `max < min`, `min` wins: `_max = _min`).
-  - Unbounded upper limits always store `std::numeric_limits<double>::max()`
-    (`isBounded()` is `_max < std::numeric_limits<double>::max()`).
+  - When `! isBounded()`, `_max` is always `-1.0` (and `max()` returns `0.0`).
+  - When `isBounded()`, `_max >= _min` (if `max < min`, `min` wins:
+    `_max = _min`; negative arguments to `setMax()`, `atMost()`, or
+    `bounded()` clamp to `_min >= 0.0` and never turn an axis unbounded).
 - **`operator==`**: compares `std::abs(_min - other._min) <= eps` and
-  `std::abs(_max - other._max) <= eps`. Because `_min >= 0.0` and
-  `_max >= 0.0` are always finite, `std::abs(a - b)` never produces `NaN`
-  or overflows, and equal limits always hit the measure cache.
+  `std::abs(_max - other._max) <= eps`. Because unbounded extents always
+  store `_max = -1.0` and bounded extents store `_max >= 0.0`, equal
+  limits never miss the measure cache and bounded vs. unbounded extents
+  are separated by at least `1.0`.
 - **`inset(double horizontal, double vertical)`** / **`inset(const Spacing& spacing)`**:
   returns a copy with `horizontal` subtracted from `_horizontal`'s `_min`
   (clamped to `>= 0.0`) and, if `_horizontal.isBounded()`, from `_max`
   (clamped to `>= 0.0`), and symmetrically `vertical` subtracted from
-  `_vertical`. Unbounded axes remain unbounded
-  (`std::numeric_limits<double>::max()`).
+  `_vertical`. Unbounded axes remain unbounded (`_max = -1.0`).
   `inset(const Spacing& s)` delegates to `inset(s.leftRight(), s.topBottom())`.
 - **Clearing the minimum**: callers that must ignore a parent floor (see
   `Preferred` in [Step 1](#step-1-deriving-the-effective-inner-limit) or
@@ -273,14 +274,18 @@ Files: `include/Pt/Forms/Widget.h`, `src/Pt-Forms/Widget.cpp`,
 - `void setSizeLimit(const SizeLimit& limit);`
 - `Gfx::SizeF boundedSize(const Gfx::SizeF& size) const;` (`public`):
   clamps `size.width()` against `_sizeLimit.horizontal()` and `size.height()`
-  against `_sizeLimit.vertical()` (`std::max(min, std::min(value, max))`).
+  against `_sizeLimit.vertical()` (`std::max(min, isBounded ? std::min(value, max) : value)`).
 - `SizeLimit boundedLimit(const SizeLimit& limit) const;` (`protected`):
   constrains an offered `limit` by this widget's own `_sizeLimit` along each
   axis so that this widget's `_sizeLimit` always bounds the result. When the
   offered interval and `_sizeLimit` do not overlap, `_sizeLimit` wins:
-  1. `double newMin = std::max(own.min(), std::min(offered.min(), own.max()));`
-  2. `double newMax = std::max(newMin, std::min(offered.max(), own.max()));`
-  3. The resulting axis extent is `Extent::bounded(newMin, newMax)`.
+  1. `double newMin = clamp(offered.min(), own);`
+  2. `bool newBounded = offered.isBounded() || own.isBounded();`
+  3. If `offered.isBounded() && own.isBounded()`: `newMax = std::min(offered.max(), own.max());`
+     else if `offered.isBounded()`: `newMax = offered.max();`
+     else if `own.isBounded()`: `newMax = own.max();`
+  4. If `newBounded`: `newMax = std::max(newMax, newMin);`
+  5. The resulting axis extent is `newBounded ? Extent::bounded(newMin, newMax) : Extent::atLeast(newMin)`.
 
   For example, an offered `atLeast(600)` bounded by a widget limit of
   `atMost(500)` yields `exactly(500)`.
@@ -331,7 +336,7 @@ the control's own sizing intent (see [Size Policy](#size-policy)).
 | `Gfx::SizeF measure(const SizePolicy&)` | `Gfx::SizeF measure(const SizeLimit&)` |
 | `virtual Gfx::SizeF onMeasure(const SizePolicy&)` | `virtual Gfx::SizeF onMeasure(const SizeLimit&)` |
 | `virtual void onSetSizeLimits(const Gfx::SizeF&, const Gfx::SizeF&)` | `virtual void onSetSizeLimits(const SizeLimit&)` |
-| (none) | `Gfx::SizeF fitSize(const Gfx::SizeF& cell) const` |
+| (none) | `Gfx::SizeF layoutSize(const Gfx::SizeF& cell) const` |
 
 ### `setSizePolicy`
 
@@ -348,7 +353,7 @@ void Control::setSizePolicy(const SizePolicy& policy)
 
 `_sizePolicy` stores the unaligned logical size. `setSizePolicy` must not
 overwrite `_sizePolicy` with `scaling().align(...)`. Pixel alignment is
-applied only to derived outputs (`_preferredSize`, `fitSize()`, and
+applied only to derived outputs (`_preferredSize`, `layoutSize()`, and
 layout geometry).
 
 ### Decoupling `resize()` from `SizePolicy`
@@ -415,8 +420,8 @@ Note how compact and uniform this is:
 | Child `SizePolicy::Mode` | Unclamped resolved length (`raw`) | Behavior across all 5 parent `Extent` forms |
 |---|---|---|
 | `Fixed(v)` | `v` | Parent extent never overrides `Fixed`. |
-| `Preferred` | `std::min(intrinsicVal, p.max())` | Ignores `p.min`; caps at `p.max` when `p.isBounded()`. |
-| `Fill` | `std::max(p.min(), std::min(intrinsicVal, p.max()))` | `unbounded`: `intrinsic`; `atMost(m)`: `min(intrinsic, m)`; `atLeast(n)`: `max(intrinsic, n)`; `bounded(n, m)`: `clamp(intrinsic, n, m)`; `exactly(s)`: `s`. |
+| `Preferred` | `p.isBounded() ? std::min(intrinsicVal, p.max()) : intrinsicVal` | Ignores `p.min`; caps at `p.max` when `p.isBounded()`. |
+| `Fill` | `std::max(p.min(), p.isBounded() ? std::min(intrinsicVal, p.max()) : intrinsicVal)` | `unbounded`: `intrinsic`; `atMost(m)`: `min(intrinsic, m)`; `atLeast(n)`: `max(intrinsic, n)`; `bounded(n, m)`: `clamp(intrinsic, n, m)`; `exactly(s)`: `s`. |
 
 6. Bound the resolved `(rawWidth, rawHeight)` with `boundedSize(raw)` and
    align to the physical pixel grid via `scaling().align(...)`.
@@ -428,13 +433,13 @@ Default `Control::onMeasure(const SizeLimit&)` returns
 measures `(80, 24)` because the axis resolution selects the stored size
 for `Fixed` axes.
 
-### Layout-Pass Fitting (`Control::fitSize`)
+### Layout-Pass Size Resolution (`Control::layoutSize`)
 
 During `onLayout(const Gfx::RectF& rect)`, containers compute a cell
 `Gfx::SizeF cell` for each visible child and call
-`child->fitSize(cell)` instead of blindly calling
-`child->resize(cell)`. `fitSize()` only computes the size; it does not
-change the control:
+`child->layoutSize(cell)` instead of blindly calling
+`child->resize(cell)`. `layoutSize()` only computes the size; it does
+not change the control:
 
 - Start from the per-axis target:
   - Axis `Fixed`: `_preferredSize` on that axis (already bounded and

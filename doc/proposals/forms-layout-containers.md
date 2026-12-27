@@ -26,7 +26,7 @@ Files: `include/Pt/Forms/Form.h`, `src/Pt-Forms/Form.cpp`,
 - `Form::onMeasure(const SizeLimit& limit)` returns
   `_mainControl ? _mainControl->measure(limit) : Gfx::SizeF(limit.minWidth(), limit.minHeight())`.
 - `Form::onLayout(const Gfx::RectF& rect)` places `_mainControl` at
-  `(0, 0)` with `_mainControl->fitSize(rect.size())`:
+  `(0, 0)` with `_mainControl->layoutSize(rect.size())`:
   - A default `(Fill, Fill)` root layout fills the client area.
   - A `Fixed(80, 24)` or `Preferred` root control keeps its preferred size
     instead of being forcibly stretched.
@@ -188,7 +188,7 @@ Files: `include/Pt/Forms/FlowLayout.h`, `src/Pt-Forms/FlowLayout.cpp`.
   - In `onLayoutLeft` / `onLayoutRight`: skip invisible children in both
     the centering sum and placement loops; the cell for each visible child
     is `(item->preferredSize().width(), availableHeight)`. Assign
-    `item->resize(item->fitSize(cell))`.
+    `item->resize(item->layoutSize(cell))`.
 - Vertical directions (`Top`, `Bottom`):
   - Symmetric: measure each visible child with
     `itemLimit = inner.inset(item->margin())` and
@@ -196,7 +196,7 @@ Files: `include/Pt/Forms/FlowLayout.h`, `src/Pt-Forms/FlowLayout.cpp`.
   - In `onLayoutTop` / `onLayoutBottom`: skip invisible children in both
     the centering sum and placement loops; the cell is
     `(availableWidth, item->preferredSize().height())`. Assign
-    `item->resize(item->fitSize(cell))`.
+    `item->resize(item->layoutSize(cell))`.
 
 ### `DockingLayout`
 
@@ -219,8 +219,8 @@ Files: `include/Pt/Forms/DockingLayout.h`, `src/Pt-Forms/DockingLayout.cpp`.
     `padding()`.
 - In `DockingLayout::onLayout(const Gfx::RectF& rect)`:
   - Compute the edge or fill cell `cell` as today, and assign
-    `child->resize(child->fitSize(cell))` so `Fixed` and `Preferred`
-    children keep their fitted dimensions while `Fill` children expand
+    `child->resize(child->layoutSize(cell))` so `Fixed` and `Preferred`
+    children keep their resolved dimensions while `Fill` children expand
     to the cell.
 
 ### `TableLayout`
@@ -246,7 +246,7 @@ Files: `include/Pt/Forms/TableLayout.h`, `src/Pt-Forms/TableLayout.cpp`.
 - In `TableLayout::onLayout(const Gfx::RectF& rect)`:
   - For each visible cell item, compute the cell
     `(std::max(0.0, columnSize - marginLR), std::max(0.0, rowSize - marginTB))`
-    and assign `item->resize(item->fitSize(cell))`.
+    and assign `item->resize(item->layoutSize(cell))`.
 
 ### `GridLayout`
 
@@ -280,7 +280,7 @@ Files: `include/Pt/Forms/StackLayout.h`, `src/Pt-Forms/StackLayout.cpp`.
 - In `StackLayout::onLayout(const Gfx::RectF& rect)`:
   - Compute the cell `(std::max(0.0, rect.width() - hspace),
     std::max(0.0, rect.height() - vspace))` and assign
-    `control->resize(control->fitSize(cell))`.
+    `control->resize(control->layoutSize(cell))`.
 
 ### `CanvasLayout`
 
@@ -312,7 +312,7 @@ Files: `include/Pt/Forms/Panel.h`, `src/Pt-Forms/Panel.cpp`.
   - Return `_styler.measureFrame(surface(), contentSize)`.
 - In `Panel::onLayout(const Gfx::RectF& rect)`:
   - Compute `_contentRect` and the available cell inside padding and margin,
-    and assign `_content->resize(_content->fitSize(cell))`.
+    and assign `_content->resize(_content->layoutSize(cell))`.
 
 ### `TabView`
 
@@ -350,7 +350,7 @@ Files: `include/Pt/Forms/Workspace.h`, `src/Pt-Forms/Workspace.cpp`.
     and return `_content->preferredSize()` plus insets.
   - Otherwise return `Gfx::SizeF(padding().leftRight(), padding().topBottom())`.
 - In `Workspace::onLayout(const Gfx::RectF& rect)`:
-  - Assign `_content->resize(_content->fitSize(cell))`.
+  - Assign `_content->resize(_content->layoutSize(cell))`.
 
 ## Baseline
 
