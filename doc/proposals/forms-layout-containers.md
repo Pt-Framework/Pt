@@ -84,17 +84,17 @@ enum Mode
 - In `ScrollLayout::onMeasure(const SizeLimit& limit)`:
   - For each axis, derive the child `Extent` from the mode and `limit`:
     - `Preferred`: `Extent::unbounded()`.
-    - `Fit`: `e.hasMax()` -> `Extent::exactly(e.max())`, else
+    - `Fit`: `e.isBounded()` -> `Extent::exactly(e.max())`, else
       `Extent::unbounded()`.
-    - `Fill`:  `e.hasMax()` -> `Extent::atLeast(e.max())`, else
+    - `Fill`:  `e.isBounded()` -> `Extent::atLeast(e.max())`, else
       `Extent::atLeast(e.min())`. This allows a scrollable page (for
       example, a `DockingLayout` with a bottom footer) to fill the
       viewport when content is short and scroll naturally when content
       exceeds the viewport.
   - Compute `_maxX` and `_maxY` from child positions, preferred sizes,
     and scroll offsets as today, clamping `_maxX`/`_maxY` to the
-    viewport extent only when `_hmode == Fit` (and `limit.hasMaxWidth()`)
-    or `_vmode == Fit` (and `limit.hasMaxHeight()`).
+    viewport extent only when `_hmode == Fit` (and `limit.hasBoundedWidth()`)
+    or `_vmode == Fit` (and `limit.hasBoundedHeight()`).
   - Return `Gfx::SizeF(_maxX, _maxY)` as the intrinsic content size
     (not `limit`'s size, which would be `(0, 0)` when unbounded).
     `Control::measure()` clamps to `limit`'s `[min, max]` interval.
@@ -116,8 +116,8 @@ enum Mode
   1. Measure `_scrollLayout` with the full `limit`.
   2. When `_hasScrollBars` and `limit` is bounded on an axis:
      - Determine initial need:
-       `needX = limit.hasMaxWidth() && _scrollLayout.maximumX() > limit.maxWidth()`,
-       `needY = limit.hasMaxHeight() && _scrollLayout.maximumY() > limit.maxHeight()`.
+       `needX = limit.hasBoundedWidth() && _scrollLayout.maximumX() > limit.maxWidth()`,
+       `needY = limit.hasBoundedHeight() && _scrollLayout.maximumY() > limit.maxHeight()`.
      - Measure needed scroll bars to obtain their actual thickness
        (`barH` for `_scrollBarX`, `barW` for `_scrollBarY`) via
        `measure()` rather than `size()`.
@@ -134,10 +134,10 @@ enum Mode
        the final viewport width/height in the same pass).
      - Re-measure active scroll bars to their final track lengths:
        `_scrollBarX` with
-       `(viewportLimit.hasMaxWidth() ? Extent::exactly(viewportLimit.maxWidth()) : Extent::unbounded(),
+       `(viewportLimit.hasBoundedWidth() ? Extent::exactly(viewportLimit.maxWidth()) : Extent::unbounded(),
          limit.vertical() with setMin(0.0))` and `_scrollBarY` with
        `(limit.horizontal() with setMin(0.0),
-         viewportLimit.hasMaxHeight() ? Extent::exactly(viewportLimit.maxHeight()) : Extent::unbounded())`.
+         viewportLimit.hasBoundedHeight() ? Extent::exactly(viewportLimit.maxHeight()) : Extent::unbounded())`.
   3. Record `_needScrollBarX` / `_needScrollBarY` for `onLayout()` and
      return intrinsic content size `(_scrollLayout.maximumX(),
      _scrollLayout.maximumY())` plus needed scroll-bar thickness where
@@ -238,11 +238,11 @@ Files: `include/Pt/Forms/TableLayout.h`, `src/Pt-Forms/TableLayout.cpp`.
 - In `TableLayout::onMeasure(const SizeLimit& limit)`:
   - Keep the 3-pass track algorithm (non-fill columns -> column tracks ->
     fill columns in non-fill rows -> row tracks -> fill rows).
-  - When `! limit.hasMaxWidth()` (unbounded width), compute fill columns
+  - When `! limit.hasBoundedWidth()` (unbounded width), compute fill columns
     from `limit.minWidth()` if `limit.minWidth() > 0` (at least filling
     the floor) or treat `Fill` columns as `Preferred` when
     `limit.minWidth() == 0` instead of collapsing leftover space to
-    `0.0`. Do the same for `Fill` rows when `! limit.hasMaxHeight()`.
+    `0.0`. Do the same for `Fill` rows when `! limit.hasBoundedHeight()`.
 - In `TableLayout::onLayout(const Gfx::RectF& rect)`:
   - For each visible cell item, compute the cell
     `(std::max(0.0, columnSize - marginLR), std::max(0.0, rowSize - marginTB))`
@@ -260,8 +260,8 @@ Files: `include/Pt/Forms/GridLayout.h`, `src/Pt-Forms/GridLayout.cpp`.
     natural or explicit size for uniform cell calculation).
   - Map existing `_span == 0` column/row derivation directly to
     `SizeLimit::Extent`:
-    - `inner.isExactWidth()` -> `cols = maxCols` (or `isExactHeight()` -> `rows = maxRows`),
-    - `inner.hasMaxWidth()` -> `cols = std::min(cols, maxCols)`,
+    - `inner.hasExactWidth()` -> `cols = maxCols` (or `hasExactHeight()` -> `rows = maxRows`),
+    - `inner.hasBoundedWidth()` -> `cols = std::min(cols, maxCols)`,
     - unbounded -> `sqrt(visibleCount)` heuristic.
   - Count visible children consistently instead of using raw
     `controls().size()`.

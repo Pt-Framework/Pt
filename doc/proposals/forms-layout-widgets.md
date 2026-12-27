@@ -19,8 +19,9 @@ Every `onMeasure(const SizePolicy&)` override (current `SizePolicy`) becomes
 - Do not implement `Fixed` or `Fill` resolution inside `onMeasure()`;
   `Control::measure()` handles mode resolution, `sizeLimit()` clamping,
   and pixel alignment.
-- Only read `limit.maxWidth()` when `limit.hasMaxWidth()` is true, and
-  only read `limit.maxHeight()` when `limit.hasMaxHeight()` is true.
+- Only use `limit.maxWidth()` for arithmetic, scaling, or wrapping when
+  `limit.hasBoundedWidth()` is true, and `limit.maxHeight()` when
+  `limit.hasBoundedHeight()` is true.
 
 ### Default `SizePolicy` per Widget Category
 
@@ -41,9 +42,11 @@ the new orientation default.
 
 Several widgets currently pass `policy.width()` directly into
 `_styler.measureFrame(surface(), Gfx::SizeF(policy.width(), 0))`. Under
-an unbounded `SizeLimit`, `limit.maxWidth()` is `0.0`, which would
-collapse these controls when measured in `Window::autoSize()`,
-`FlowLayout(Left)`, or `TableLayout::Preferred`.
+an unbounded `SizeLimit`, `limit.hasBoundedWidth()` is false
+(`limit.maxWidth()` is `std::numeric_limits<double>::max()`), so echoing
+`limit.maxWidth()` into `_styler.measureFrame()` is invalid; input and
+bar widgets must instead return a sensible intrinsic width in
+`Window::autoSize()`, `FlowLayout(Left)`, or `TableLayout::Preferred`.
 
 Update these widgets and their `PlatinumStyle` renderers so `onMeasure()`
 returns a sensible, style-defined intrinsic default width independent of
@@ -79,12 +82,12 @@ measuring cleanly under `atMost` and `unbounded`.
 Files: `include/Pt/Forms/Label.h`, `src/Pt-Forms/Label.cpp`.
 
 In `Label::onMeasure(const SizeLimit& limit)`:
-- Only call `block.setMaxWidth(availableWidth)` when `limit.hasMaxWidth()`
+- Only call `block.setMaxWidth(availableWidth)` when `limit.hasBoundedWidth()`
   is true, where `availableWidth` is `limit.maxWidth()` minus
   `padding().leftRight()` and frame chrome (clamped to `>= 0.0`).
-- When `! limit.hasMaxWidth()`, leave `TextBlock` unconstrained so
+- When `! limit.hasBoundedWidth()`, leave `TextBlock` unconstrained so
   single-line text in `Menu` or `Window::autoSize()` is never wrapped
-  word-by-word at width `0`.
+  word-by-word at width `0` or shifted by `(_maxWidth - advance) / 2`.
 
 ### Decoupling `onLayout()` from `onMeasure()` Side Effects
 
@@ -139,14 +142,14 @@ and adding dedicated suites for `SizeLimit`, `SizePolicy`, `Widget`,
 
 1. **Axis resolution matrix**: verify all 15 combinations of
    `SizePolicy::{Preferred, Fixed, Fill}` x `SizeLimit::Extent::{unbounded,
-   atMost, atLeast, between, exactly}`, specifically confirming:
+   atMost, atLeast, bounded, exactly}`, specifically confirming:
    - `Fixed(80, 24)` measures `(80, 24)` under every parent extent.
    - `Fill` expands to `exactly(s)`, satisfies `atLeast(n)` while
-     growing beyond `n` when content is larger, clamps into `between(n, m)`,
+     growing beyond `n` when content is larger, clamps into `bounded(n, m)`,
      caps at `atMost(m)` without inflating, and uses intrinsic size when
      `unbounded`.
-   - `Preferred` ignores `min` (`atLeast`, `between`, `exactly`) and stays at
-     intrinsic size capped by `max` when `hasMax()`.
+   - `Preferred` ignores `min` (`atLeast`, `bounded`, `exactly`) and stays at
+     intrinsic size capped by `max` when `isBounded()`.
 2. **Widget limits and tie-breaking**: verify `setMinimum*()`,
    `setMaximum*()`, `unsetMaximum*()`, `boundedSize()`, `boundedLimit()`,
    and `min > max` (minimum wins) across all three `SizePolicy` modes,
@@ -169,8 +172,8 @@ and adding dedicated suites for `SizeLimit`, `SizePolicy`, `Widget`,
    rounding drift.
 6. **Cache and finite-value invariants**: equal limits hit the cache;
    changing bounds, `SizePolicy`, `Widget::sizeLimit()`, or calling
-   `relayout()` invalidates it; unbounded extents always normalize `_max`
-   to `0.0` (never `inf` or `NaN`).
+   `relayout()` invalidates it; unbounded extents always store
+   `std::numeric_limits<double>::max()` (never `inf` or `NaN`).
 7. **Containers and top-level**:
    - `Form::onLayout()` keeps `Fixed` and `Preferred` root controls at their
      preferred size and stretches `Fill` root controls.

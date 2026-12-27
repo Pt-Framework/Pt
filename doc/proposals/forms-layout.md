@@ -12,9 +12,10 @@
 
 - [size-limit](forms-layout-model.md#size-limit).
   Add interval-based `SizeLimit` with nested `SizeLimit::Extent`
-  (non-negative `min`, optional finite `max` without `infinity()` or
-  `64000`), `unbounded()`, `atMost()`, `atLeast()`, `between()`,
-  `exactly()`, axis setters, and `inset()`.
+  (non-negative `min`, finite `max` using `std::numeric_limits<double>::max()`
+  for unbounded without `infinity()` or `64000`), `unbounded()`, `atMost()`,
+  `atLeast()`, `bounded()`, `exactly()`, `isBounded()`/`hasBounded*()`,
+  `isExact()`/`hasExact*()`, axis setters, and `inset()`.
 
 - [size-policy](forms-layout-model.md#size-policy).
   Redefine `SizePolicy` as a flat per-axis policy with

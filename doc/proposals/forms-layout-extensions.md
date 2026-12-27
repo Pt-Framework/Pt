@@ -118,14 +118,14 @@ added to a `FlowLayout`).
   - `void addItem(Control& control, double weight = 0.0);`
   - `void setWeight(Control& control, double weight);`
   - `double weight(const Control& control) const;`
-- When the flow axis is bounded (`hasMax` or `min > 0`) and one or more
+- When the flow axis is bounded (`isBounded()` or `min() > 0`) and one or more
   visible children have `weight > 0.0`:
   1. First measure all non-weighted visible children (`weight == 0.0`)
      as usual and sum their widths/heights plus margins and spacing.
   2. Distribute remaining bounded space proportionally to each weighted
      child's `weight / totalWeight` and measure weighted children with
      `SizeLimit::Extent::exactly(share - margin)` on the flow axis.
-- When the flow axis is unbounded (`! hasMax && min == 0`), weighted
+- When the flow axis is unbounded (`! isBounded() && min() == 0`), weighted
   children measure with `Extent::unbounded()` (intrinsic size) so
   `Window::autoSize()` still wraps cleanly.
 - Clean up stored weight entries in `FlowLayout::onRemoveControl()`.
