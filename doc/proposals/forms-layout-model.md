@@ -15,7 +15,9 @@ underlying architectural model.
 
 ## Size Limit
 
-Header: `include/Pt/Forms/SizeLimit.h`
+Header: `include/Pt/Forms/SizeLimit.h` (header-only value type,
+consistent with `SizePolicy`, `Spacing`, `Alignment`, and `Adjustment`;
+add a forward declaration in `include/Pt/Forms/Api.h` if needed).
 
 `SizeLimit` represents combined min/max bounds along the horizontal and
 vertical axes. Each axis is a `SizeLimit::Extent` storing a non-negative
@@ -158,10 +160,10 @@ class SizeLimit
 Header: `include/Pt/Forms/SizePolicy.h`
 
 `SizePolicy` represents only a control's own sizing intent along each
-axis. It replaces the existing `SizePolicy` (modes `Fixed`, `Preferred`,
-`Maximum`, which also served as the parent-to-child measure input) in
-place; the parent-to-child input is now `SizeLimit`. The type is named
-`SizePolicy` rather than `LayoutParams` to avoid shadowing
+axis. It replaces the existing `SizePolicy` (modes `Any`, `Preferred`,
+`Maximum`, `Fixed`, which also served as the parent-to-child measure
+input) in place; the parent-to-child input is now `SizeLimit`. The type
+is named `SizePolicy` rather than `LayoutParams` to avoid shadowing
 `CanvasLayout::LayoutParams` and to distinguish a control's
 preferred/fixed/fill sizing intent from container-specific placement
 attributes (`DockingOption`, table coordinates, canvas positions).
@@ -202,6 +204,8 @@ class SizePolicy
         Mode vertical() const;
         void setVertical(Mode mode);
         void setVertical(Mode mode, double height);
+
+        void setMode(Mode horizontal, Mode vertical);
 
         const Gfx::SizeF& size() const;
         void setSize(const Gfx::SizeF& size);
@@ -245,10 +249,11 @@ class SizePolicy
     parent limit (enabling WYSIWYG designers and fixed-size panes
     without a global design-mode default that collapses normal UIs to
     `(0, 0)`).
-- **Preserved stored size on mode toggle**: calling `setHorizontal(Preferred)`
-  or `setVertical(Fill)` preserves `_size` so higher-level tools (such as
-  a preferred-size toggle in a visual designer) can switch between `Fixed`
-  and `Preferred` without losing the previous explicit dimensions.
+- **Preserved stored size on mode toggle**: calling `setHorizontal(Preferred)`,
+  `setVertical(Fill)`, or `setMode(Preferred, Preferred)` preserves `_size`
+  so higher-level tools (such as a preferred-size toggle in a visual
+  designer) can switch between `Fixed` and `Preferred` without losing the
+  previous explicit dimensions.
 - **Negative input clamping**: `setSize`, `setWidth`, `setHeight`, and
   constructors clamp negative dimensions to `0.0`.
 - **Equality**: `operator==` compares modes and compares `_size` on every
@@ -301,8 +306,9 @@ Files: `include/Pt/Forms/Widget.h`, `src/Pt-Forms/Widget.cpp`,
     `sizeLimit().hasBoundedWidth()` / `sizeLimit().maxWidth()` or call
     `boundedSize(...)`.
 - Hook signature:
-  - `Widget::onSetSizeLimits(const SizeLimit& limit)` (and matching
-    `WindowFrame::onSetSizeLimits(Window&, const SizeLimit& limit)`).
+  - `Widget::onSetSizeLimits(const SizeLimit& limit)`, matching
+    `WindowFrame::onSetSizeLimits(Window&, const SizeLimit& limit)`, and
+    `WorkspaceManager::onSetSizeLimits(WorkspaceFrame&, const SizeLimit& limit)`.
 - Platform backend updates:
   - **Win32** (`WM_GETMINMAXINFO`): set `ptMinTrackSize`; only overwrite
     `ptMaxTrackSize.x` when `limit.hasBoundedWidth()` and `ptMaxTrackSize.y`
@@ -480,9 +486,9 @@ In `include/Pt/Forms/LayoutEvent.h`, update `MeasureEvent` to carry
   window APIs on Win32, X11, Wayland, and Cocoa and duplicating resize
   clamping across four `WindowImpl`/`WorkspaceFrame` implementations.
 - `Control` stores the current `SizePolicy _sizePolicy` and
-  `SizePolicy _lastPolicy`, where `SizePolicy` has the modes `Fixed`,
-  `Preferred`, and `Maximum`, and is used both as the control's own
-  intent and as the parent-to-child measure input.
+  `SizePolicy _lastPolicy`, where `SizePolicy` has the modes `Any`,
+  `Preferred`, `Maximum`, and `Fixed`, and is used both as the control's
+  own intent and as the parent-to-child measure input.
 - `Control::measure(const SizePolicy&)` merges parent and child policies
   by taking the numerically stricter `Mode` and letting parent `Fixed`
   override child `Fixed`, losing child explicit dimensions.

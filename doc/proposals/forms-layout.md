@@ -28,9 +28,10 @@
   Replace `_minimumSize` and `_maximumSize(64000, 64000)` on `Widget`
   with `SizeLimit _sizeLimit`, add `sizeLimit()`, `setSizeLimit()`,
   `boundedSize()`, `boundedLimit()`, `unsetMaximum*()`, and
-  `SizeLimit`-based `onSetSizeLimits()`, and update platform backends
-  (`win32`, `x11`, `wayland`, `cocoa`, `WorkspaceFrame`) to use native
-  unbounded limits and `boundedSize()`.
+  `SizeLimit`-based `onSetSizeLimits()` (including `WindowFrame` and
+  `WorkspaceManager`), and update platform backends (`win32`, `x11`,
+  `wayland`, `cocoa`, `WorkspaceFrame`) to use native unbounded limits
+  and `boundedSize()`.
 
 - [control-contract](forms-layout-model.md#control-contract).
   Replace the measure-input role of `SizePolicy` on `Control` with
@@ -41,16 +42,19 @@
   update `MeasureEvent`.
 
 - [top-level-and-windows](forms-layout-containers.md#top-level-and-windows).
-  Update `Form::measure()`, `Form::onLayout()`, and `Window::autoSize()`
-  to use `SizeLimit` and child sizing intent, including `Menu`,
-  `MenuBar`, and `ComboBox` popups.
+  Update `Form::measure()`, `Form::onProcessLayoutEvent()` (passing
+  `bounds()` instead of measured size), `Form::onLayout()`, and
+  `Window::autoSize()` to use `SizeLimit` and child sizing intent,
+  including `Menu`, `MenuBar`, and `ComboBox` popups.
 
 - [scroll-containers](forms-layout-containers.md#scroll-containers).
   Add `ScrollLayout::Mode` (`Preferred`, `Fit`, `Fill`) with
-  `setMode()`, migrate `ScrollLayout`, `ScrollView` (with two-step
-  scroll-bar measure), and `ListBox`, return intrinsic content sizes
-  under unbounded limits, and drop hardcoded scrollbar `SizePolicy`
-  overrides.
+  `setMode()`, migrate `ScrollLayout`, `ScrollView` (with convergent
+  re-measure before cross-axis scroll-bar checks and on-demand
+  scroll-bar measure in `onLayout()`), and `ListBox` (returning
+  `_scrollView.preferredSize()` plus insets), return intrinsic content
+  sizes under unbounded limits, and drop hardcoded scrollbar
+  `SizePolicy` overrides.
 
 - [layout-containers](forms-layout-containers.md#layout-containers).
   Migrate `FlowLayout`, `DockingLayout`, `TableLayout`, `GridLayout`,
@@ -69,8 +73,8 @@
 
 - [rework-size-policy](forms-layout-widgets.md#rework-size-policy).
   Migrate gallery, demo, and unit tests to the redefined `SizePolicy`,
-  drop the former `Maximum` mode and the measure-input role, and update `Pt-Forms` API
-  documentation and instruction indexes.
+  drop the former `Any` and `Maximum` modes and the measure-input role,
+  and update `Pt-Forms` API documentation and instruction indexes.
 
 - [verification](forms-layout-widgets.md#verification).
   Add unit tests covering `SizeLimit`, `SizePolicy`, `Widget::sizeLimit()`,

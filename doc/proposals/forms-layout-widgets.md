@@ -33,9 +33,10 @@ Every `onMeasure(const SizePolicy&)` override (current `SizePolicy`) becomes
 | `ScrollBar` (`Horizontal`) | `(Fill, Preferred)` | Expands along track length while keeping renderer thickness. |
 | `ScrollBar` (`Vertical`) | `(Preferred, Fill)` | Expands along track length while keeping renderer thickness. |
 
-When `ScrollBar::setOrientation()` changes orientation while the current
-`SizePolicy` still matches the previous orientation default, update it to
-the new orientation default.
+`ScrollBar`'s constructor sets the orientation-appropriate default
+`SizePolicy` (`(Fill, Preferred)` for `Horizontal` and
+`(Preferred, Fill)` for `Vertical`); orientation is fixed at
+construction.
 
 ### Intrinsic Fallbacks for Widgets Without Natural Width
 
@@ -57,9 +58,11 @@ returns a sensible, style-defined intrinsic default width independent of
 - **`SpinBox`**: same approach for the numeric entry width (for example,
   based on min/max formatted digit width or a style default such as
   `60.0` logical px) plus the step buttons and insets.
-- **`ComboBox`**: measure the widest item text when items exist (or a
-  style default such as `100.0` logical px when empty) plus button and
-  frame chrome.
+- **`ComboBox`**: pass a style-defined default intrinsic entry width
+  (such as `100.0` logical px, matching `LineEdit` and `ProgressBar`)
+  plus button and frame chrome rather than reading `_items` (whose
+  `Popup` is disconnected before first open and whose `ListBox` does not
+  expose item iteration).
 - **`Slider`**: `PlatinumSliderRenderer::onMeasureFrame()` returns a
   sensible default track length (for example `100.0` logical px) when
   `contentSize.width() == 0`, matching `PlatinumProgressBarRenderer`.
@@ -116,13 +119,15 @@ Once all internal modules, demos, gallery pages, and tests are migrated:
 1. Redefine `include/Pt/Forms/SizePolicy.h` in place as the per-axis
    `Preferred`/`Fixed`/`Fill` policy described in
    [forms-layout-model.md](forms-layout-model.md#size-policy). The former
-   `Fixed`/`Preferred`/`Maximum` modes (`Fixed` and `Preferred` stay with new meaning, `Maximum` is removed), the stored size as measure input, and the use as
-   measure input are removed; `SizeLimit` is the measure input.
+   `Any`/`Preferred`/`Maximum`/`Fixed` modes (`Any` and `Maximum` are
+   removed; `Fixed` and `Preferred` stay with new meaning), the stored
+   size as measure input, and the use as measure input are removed;
+   `SizeLimit` is the measure input.
 2. Update call sites in:
    - `src/Pt-Forms/gallery/MainWindow.cpp` (`_navPanel.setSizePolicy(...)` with a width-only `Fixed` policy via `setHorizontal(SizePolicy::Fixed, 220)`)
    - `src/Pt-Forms/gallery/CollectionPages.cpp` (height-only `Fixed` policy via `setVertical(SizePolicy::Fixed, 36)`, `SizePolicy::preferred()`)
    - `src/Pt-Forms/demo/MainWindow.cpp` (height-only `Fixed` policy via `setVertical(SizePolicy::Fixed, 40)`, `fixed(100, 40)`, `fixed(200, 400)`, `fixed(500, 1100)`, `fixed(500, 600)`)
-   - `src/Pt-Forms/tests/TableLayoutTest.cpp`
+   - `src/Pt-Forms/tests/TableLayoutTest.cpp` (update `VerticalFill`/`NestedFill` and related tests to pass `SizeLimit::exactly(...)` where definite viewport sizing is tested)
 3. Do not keep a compatibility shim for the old `SizePolicy` modes;
    maintaining both models obscures the contract.
 4. Update Doxygen documentation and instruction indexes:
@@ -175,8 +180,10 @@ and adding dedicated suites for `SizeLimit`, `SizePolicy`, `Widget`,
    inputs to `setMax()` / `atMost()` / `bounded()` clamp to `min >= 0.0`
    rather than turning an axis unbounded.
 7. **Containers and top-level**:
-   - `Form::onLayout()` keeps `Fixed` and `Preferred` root controls at their
-     preferred size and stretches `Fill` root controls.
+   - `Form::onProcessLayoutEvent()` passes `bounds()` (not measured size)
+     to `Form::onLayout()`, and `Form::onLayout()` keeps `Fixed` and
+     `Preferred` root controls at their preferred size while stretching
+     `Fill` root controls.
    - `ComboBox`-style `Window::autoSize(SizeLimit(Extent::exactly(w), Extent::atMost(maxH)))`
      shrinks for short content and caps for tall content.
    - `Window::autoSize()` with `setMinimumSize()` and `setMaximumSize()`
@@ -184,28 +191,40 @@ and adding dedicated suites for `SizeLimit`, `SizePolicy`, `Widget`,
    - `ScrollLayout` supports the modes `Preferred`, `Fit`, and `Fill`
      (short content fills viewport; tall content grows and scrolls).
    - `ScrollView` converges in one measure pass when a vertical scroll
-     bar narrows a wrapping `Fit` child (and when adding one
-     scroll bar triggers the perpendicular scroll bar), without relying
-     on stale `size()` or `isVisible()` state, and updates scroll-bar
-     ranges in `onLayout()` against the newly assigned viewport size.
-   - `TableLayout` passes all existing tests plus unbounded measure (no
-     collapse of `Fill` tracks) and `Fixed`/`Preferred` children inside `Fill`
-     tracks.
+     bar narrows a wrapping `Fit` child (and when adding one scroll bar
+     triggers the perpendicular scroll bar), does **not** falsely
+     trigger a horizontal scroll bar when a `Fit` child (such as
+     `ListBox`) shrinks to accommodate a vertical scroll bar, handles
+     direct `onLayout()` without a prior `onMeasure()` by measuring
+     needed scroll bars on demand, and updates scroll-bar ranges in
+     `onLayout()` against the newly assigned viewport size.
+   - `ListBox::onMeasure()` returns `_scrollView.preferredSize()` plus
+     insets without double-counting `_scrollView.margin()` or dropping
+     scroll-bar thickness.
+   - `TableLayout` passes all existing tests (migrated to `SizeLimit`)
+     plus unbounded measure (no collapse of `Fill` tracks), `atMost`
+     measure (`Fill` tracks stay intrinsic instead of inflating to
+     `max`), `atLeast` measure (`Fill` tracks fill the floor when short
+     and grow without clipping when content exceeds the floor), and
+     `Fixed`/`Preferred` children inside `Fill` tracks.
+   - `GridLayout` with `_span == 0` uses `min(round(sqrt(n)), maxCols)`
+     under `atMost` (never collapsing to `0`) and handles cross-axis
+     bounded capping without division by zero.
    - `FlowLayout` does not double-count padding, skips invisible
      children during centered layout, and respects `Fixed`/`Preferred`
      children on the cross-axis.
    - `LineEdit`, `SpinBox`, `ComboBox`, `Slider`, `ProgressBar`, and
      `ScrollBar` measure non-zero intrinsic sizes under `unbounded()`.
 8. **Full build**: global `jam.bat` build succeeds with no remaining uses
-   of the former `SizePolicy` modes (`Preferred`, `Maximum`), `policy.size()`,
+   of the former `SizePolicy` modes (`Any`, `Maximum`), `policy.size()`,
    or `onMeasure(const SizePolicy&)` across `Pt-Forms`, gallery, demo, and
    tests.
 
 ## Baseline
 
 - Leaf widgets override `onMeasure(const SizePolicy&)`, where the current
-  `SizePolicy` (`Fixed`/`Preferred`/`Maximum` plus a size) is the measure
-  input.
+  `SizePolicy` (`Any`/`Preferred`/`Maximum`/`Fixed` plus a size) is the
+  measure input.
 - `LineEdit`, `SpinBox`, `ComboBox`, `Slider`, `ProgressBar`, and
   `ScrollBar` derive intrinsic width from `policy.width()` or
   `policy.size()`, collapsing to near-zero when `policy.width() == 0`.

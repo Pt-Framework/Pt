@@ -23,6 +23,12 @@ Files: `include/Pt/Forms/Form.h`, `src/Pt-Forms/Form.cpp`,
   `Form::onMeasure(const SizeLimit&)`.
 - `Form::onProcessMeasure()` measures `_mainControl` with
   `SizeLimit::exactly(size())`.
+- `Form::onProcessLayoutEvent()` passes `bounds()` (the form's actual
+  client rectangle `(0, 0, size())`) to `onProcessLayout()` rather than
+  `Gfx::RectF(position(), measuredSize)`. Otherwise a `Fixed` or
+  `Preferred` root control would cause `Form::onLayout()` to receive the
+  child's measured size instead of the form's client area (breaking
+  clamping and future `contentAlignment`).
 - `Form::onMeasure(const SizeLimit& limit)` returns
   `_mainControl ? _mainControl->measure(limit) : Gfx::SizeF(limit.minWidth(), limit.minHeight())`.
 - `Form::onLayout(const Gfx::RectF& rect)` places `_mainControl` at
@@ -109,42 +115,54 @@ enum Mode
 - Remove the hardcoded `SizePolicy` setup for `_scrollBarX` and
   `_scrollBarY` from `ScrollView::ScrollView()` (rely on `ScrollBar`'s
   default `SizePolicy` and renderer thickness).
-- In `ScrollView::onMeasure(const SizeLimit& limit)` perform a two-step
-  measure so wrapping content and cross-triggered scroll bars converge
-  within the same layout pass instead of reading stale `_scrollBar.size()`
-  or `isVisible()` state from the previous frame:
-  1. Measure `_scrollLayout` with the full `limit`.
-  2. When `_hasScrollBars` and `limit` is bounded on an axis:
-     - Determine initial need:
-       `needX = limit.hasBoundedWidth() && _scrollLayout.maximumX() > limit.maxWidth()`,
-       `needY = limit.hasBoundedHeight() && _scrollLayout.maximumY() > limit.maxHeight()`.
-     - Measure needed scroll bars to obtain their actual thickness
-       (`barH` for `_scrollBarX`, `barW` for `_scrollBarY`) via
-       `measure()` rather than `size()`.
-     - Re-check cross-triggering: if adding `_scrollBarY` shrinks
-       available width (`availW = max(0, maxW - barW)`) below
-       `_scrollLayout.maximumX()`, enable `needX` and measure
-       `_scrollBarX`; symmetrically if adding `_scrollBarX` shrinks
-       available height below `_scrollLayout.maximumY()`, enable `needY`
-       and measure `_scrollBarY`.
-     - If either scroll bar is needed, compute
-       `viewportLimit = limit.inset(needY ? barW : 0.0, needX ? barH : 0.0)`
-       and re-measure `_scrollLayout` with `viewportLimit` (so
-       `Fit` / `Fill` wrapping content re-measures for
-       the final viewport width/height in the same pass).
-     - Re-measure active scroll bars to their final track lengths:
-       `_scrollBarX` with
-       `(viewportLimit.hasBoundedWidth() ? Extent::exactly(viewportLimit.maxWidth()) : Extent::unbounded(),
-         limit.vertical() with setMin(0.0))` and `_scrollBarY` with
-       `(limit.horizontal() with setMin(0.0),
-         viewportLimit.hasBoundedHeight() ? Extent::exactly(viewportLimit.maxHeight()) : Extent::unbounded())`.
-  3. Record `_needScrollBarX` / `_needScrollBarY` for `onLayout()` and
-     return intrinsic content size `(_scrollLayout.maximumX(),
+- In `ScrollView::onMeasure(const SizeLimit& limit)` perform a
+  convergent measure (at most 2 re-measure passes) so wrapping content,
+  `Fit` children, and cross-triggered scroll bars resolve cleanly within
+  the same layout pass without reading stale `_scrollBar.size()` or
+  `isVisible()` state from the previous frame:
+  1. Start with `needX = false`, `needY = false`, `barW = 0.0`,
+     `barH = 0.0`, and measure `_scrollLayout` with the full `limit`.
+  2. When `_hasScrollBars` and at least one axis of `limit` is bounded,
+     run at most 2 convergence iterations:
+     - Compute remaining viewport bounds
+       `availW = std::max(0.0, limit.maxWidth() - barW)` (when
+       `limit.hasBoundedWidth()`) and
+       `availH = std::max(0.0, limit.maxHeight() - barH)` (when
+       `limit.hasBoundedHeight()`).
+     - Check overflow against the current `_scrollLayout` measurement:
+       `wantX = needX || (limit.hasBoundedWidth() && _scrollLayout.maximumX() > availW)`,
+       `wantY = needY || (limit.hasBoundedHeight() && _scrollLayout.maximumY() > availH)`.
+     - If `wantX == needX && wantY == needY`, convergence is reached;
+       stop iterating.
+     - For each newly needed scroll bar (`wantX && ! needX` /
+       `wantY && ! needY`), measure it via `measure()` to obtain its
+       actual thickness (`barH` for `_scrollBarX`, `barW` for
+       `_scrollBarY`), then set `needX = wantX` and `needY = wantY`.
+     - Compute `viewportLimit = limit.inset(needY ? barW : 0.0, needX ? barH : 0.0)`
+       and re-measure `_scrollLayout` with `viewportLimit` **before**
+       checking the opposite axis in the next iteration. This ensures
+       `ScrollLayout::Fit` children (such as `ListBox` inside
+       `ComboBox`) shrink to the narrower viewport without falsely
+       triggering a perpendicular scroll bar, while wrapping `Fit`/`Fill`
+       or rigid content that genuinely overflows after shrinking still
+       triggers the opposite scroll bar within the same measure pass.
+  3. Re-measure active scroll bars to their final track lengths:
+     `_scrollBarX` with
+     `(viewportLimit.hasBoundedWidth() ? Extent::exactly(viewportLimit.maxWidth()) : Extent::unbounded(),
+       limit.vertical() with setMin(0.0))` and `_scrollBarY` with
+     `(limit.horizontal() with setMin(0.0),
+       viewportLimit.hasBoundedHeight() ? Extent::exactly(viewportLimit.maxHeight()) : Extent::unbounded())`.
+  4. Return intrinsic content size `(_scrollLayout.maximumX(),
      _scrollLayout.maximumY())` plus needed scroll-bar thickness where
      applicable (rather than blindly returning the incoming size).
 - In `ScrollView::onLayout(const Gfx::RectF& rect)`:
-  - Show/hide `_scrollBarX` and `_scrollBarY` based on the resolved
-    viewport check against `rect.size()`, shrink `_scrollLayout`'s
+  - Resolve scroll-bar visibility against `rect.size()` (measuring a
+    needed scroll bar on demand via `measure(...)` if it has not yet
+    been measured or its track length changed, so `preferredSize()` is
+    never `(0, 0)` even if `onLayout()` runs without a matching prior
+    `onMeasure()`; in the normal path `Control`'s measure cache hits
+    with negligible overhead).
+  - Show/hide `_scrollBarX` and `_scrollBarY`, shrink `_scrollLayout`'s
     assigned rectangle to the remaining `(width, height)` after
     subtracting visible scroll-bar thickness, and place `_scrollBarX`
     at `(0, height)` with `(width, _scrollBarX.preferredSize().height())`
@@ -163,7 +181,12 @@ enum Mode
   - Compute `hspace` and `vspace` from padding, `_scrollView.margin()`,
     and optional frame chrome.
   - Measure `_scrollView` with `limit.inset(hspace, vspace)`.
-  - Return `Gfx::SizeF(maximumX() + hspace, maximumY() + vspace)`.
+  - Return `_scrollView.preferredSize() + Gfx::SizeF(hspace, vspace)`
+    instead of `Gfx::SizeF(maximumX() + hspace, maximumY() + vspace)`.
+    This avoids double-counting `_scrollView.margin()` (which
+    `ListBox::maximumX()/Y()` already adds), avoids `int` truncation,
+    and preserves scroll-bar thickness computed by
+    `ScrollView::onMeasure()`.
 
 ## Layout Containers
 
@@ -238,11 +261,19 @@ Files: `include/Pt/Forms/TableLayout.h`, `src/Pt-Forms/TableLayout.cpp`.
 - In `TableLayout::onMeasure(const SizeLimit& limit)`:
   - Keep the 3-pass track algorithm (non-fill columns -> column tracks ->
     fill columns in non-fill rows -> row tracks -> fill rows).
-  - When `! limit.hasBoundedWidth()` (unbounded width), compute fill columns
-    from `limit.minWidth()` if `limit.minWidth() > 0` (at least filling
-    the floor) or treat `Fill` columns as `Preferred` when
-    `limit.minWidth() == 0` instead of collapsing leftover space to
-    `0.0`. Do the same for `Fill` rows when `! limit.hasBoundedHeight()`.
+  - Resolve `Fill` tracks consistently across all 5 `SizeLimit::Extent`
+    regimes along each axis (separately for columns and rows):
+    - `exactly(s)`: distribute `std::max(0.0, s - used)` across `Fill`
+      tracks as today.
+    - `unbounded` or `atMost(max)` (`min == 0`): measure `Fill` tracks
+      intrinsically like `Preferred` (capped at remaining up to `max`
+      when bounded) without inflating the table to `max`.
+    - `atLeast(min)` or `bounded(min, max)`: measure `Fill` tracks
+      intrinsically first (capped at remaining up to `max` when bounded)
+      so content larger than `min` is never clipped; only when the
+      resulting track sum is `< min`, distribute `min - sum` across the
+      `Fill` tracks (and re-measure `Fill` cells to the expanded track
+      size).
 - In `TableLayout::onLayout(const Gfx::RectF& rect)`:
   - For each visible cell item, compute the cell
     `(std::max(0.0, columnSize - marginLR), std::max(0.0, rowSize - marginTB))`
@@ -258,16 +289,26 @@ Files: `include/Pt/Forms/GridLayout.h`, `src/Pt-Forms/GridLayout.cpp`.
     (`setMinWidth(0.0)` and `setMinHeight(0.0)`) and applying
     `inset(item->margin())` (never tight, so every cell child reports its
     natural or explicit size for uniform cell calculation).
-  - Map existing `_span == 0` column/row derivation directly to
-    `SizeLimit::Extent`:
-    - `inner.hasExactWidth()` -> `cols = maxCols` (or `hasExactHeight()` -> `rows = maxRows`),
-    - `inner.hasBoundedWidth()` -> `cols = std::min(cols, maxCols)`,
-    - unbounded -> `sqrt(visibleCount)` heuristic.
-  - Count visible children consistently instead of using raw
-    `controls().size()`.
+  - Count `visibleCount` consistently instead of using raw
+    `controls().size()`. If `visibleCount == 0`, return `Gfx::SizeF(padding().leftRight(), padding().topBottom())`.
+  - Map `_span == 0` column/row derivation directly to `SizeLimit::Extent`
+    (fixing the current `std::min(0, maxCols)` bug under `Maximum`):
+    - `inner.hasExactWidth()` -> `cols = std::max<std::size_t>(1, std::min(visibleCount, maxCols))`
+      (and symmetrically `inner.hasExactHeight()` -> `rows = std::max<std::size_t>(1, std::min(visibleCount, maxRows))`),
+    - `inner.hasBoundedWidth()` (`! hasExactWidth()`) -> compute the
+      square heuristic `cols = std::max<std::size_t>(1, round(sqrt(visibleCount)))`,
+      then cap with `cols = std::max<std::size_t>(1, std::min(cols, maxCols))`
+      (symmetric for `hasBoundedHeight()`),
+    - unbounded -> `cols = std::max<std::size_t>(1, round(sqrt(visibleCount)))`.
+  - Migrate the cross-axis capping branch when the primary axis is
+    unbounded and the cross axis is bounded (`! inner.hasBoundedWidth() && inner.hasBoundedHeight()` in `onMeasureVertical`, and symmetric in
+    `onMeasureHorizontal`), guarding against `itemSize.height() == 0` /
+    `maxRows == 0` (and `itemSize.width() == 0` / `maxCols == 0`) to
+    avoid division by zero.
   - Add `padding()` to the returned total size.
 - In `onLayout`: keep uniform cell centering with
-  `control->resize(control->preferredSize())`.
+  `control->resize(control->preferredSize())` (using `visibleCount`
+  consistently when `_span == 0`).
 
 ### `StackLayout`
 
@@ -355,8 +396,10 @@ Files: `include/Pt/Forms/Workspace.h`, `src/Pt-Forms/Workspace.cpp`.
 ## Baseline
 
 - `Form::onProcessMeasure()` sends `SizePolicy(Fixed, Fixed)` with
-  `size()`, and `Form::onLayout()` always stretches `_mainControl` to
-  `rect.size()`.
+  `size()`, `Form::onProcessLayoutEvent()` passes
+  `Gfx::RectF(position(), measuredSize)` to `onProcessLayout()` instead
+  of `bounds()`, and `Form::onLayout()` always stretches `_mainControl`
+  to `rect.size()`.
 - `Window::autoSize()` stores `SizePolicy _autoSizePolicy`, and
   `ComboBox::showPopup()` passes `SizePolicy(Fixed, Preferred)` with
   height `0`.
@@ -367,10 +410,16 @@ Files: `include/Pt/Forms/Workspace.h`, `src/Pt-Forms/Workspace.cpp`.
   `isVisible()` state from the previous frame, and `ScrollView::onLayout()`
   computes scroll ranges from stale `_scrollLayout.size()` instead of
   the newly assigned viewport size.
+- `ListBox::onMeasure()` returns `maximumX() + hspace` / `maximumY() + vspace`,
+  which truncates to `int`, double-counts `_scrollView.margin()`, and
+  ignores scroll-bar thickness.
 - Layouts subtract insets directly from `policy.size()` without handling
   unbounded axes or negative underflow, and `onLayout()` calls
   `child->resize(slot)` unconditionally.
 - `FlowLayout::onMeasureHorizontal` / `onMeasureVertical` add `padding()`
   both inside the item loop and again at the end.
+- `GridLayout::onMeasureVertical` / `onMeasureHorizontal` evaluate
+  `std::min(cols, maxCols)` with `cols == 0` under `SizePolicy::Maximum`
+  when `_span == 0`, collapsing to `(0, 0)`.
 - `TableLayout::onMeasure()` collapses `Fill` tracks to `0` when the
   incoming policy width or height is `0`.
