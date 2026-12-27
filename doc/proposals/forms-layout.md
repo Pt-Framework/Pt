@@ -14,8 +14,7 @@
   Add interval-based `SizeLimit` with nested `SizeLimit::Extent`
   (non-negative `min`, optional finite `max` without `infinity()` or
   `64000`), `unbounded()`, `atMost()`, `atLeast()`, `between()`,
-  `exactly()`, `clamp()`, `shrink()`/`toShrunk()`, and
-  `intersect()`/`toIntersected()` helpers.
+  `exactly()`, axis setters, and `inset()`.
 
 - [size-policy](forms-layout-model.md#size-policy).
   Redefine `SizePolicy` as a flat per-axis policy with
@@ -26,16 +25,18 @@
 - [widget-size-limits](forms-layout-model.md#widget-size-limits).
   Replace `_minimumSize` and `_maximumSize(64000, 64000)` on `Widget`
   with `SizeLimit _sizeLimit`, add `sizeLimit()`, `setSizeLimit()`,
-  `unsetMaximum*()`, and `SizeLimit`-based `onSetSizeLimits()`, and
-  update platform backends (`win32`, `x11`, `wayland`, `cocoa`,
-  `WorkspaceFrame`) to use native unbounded limits and `clamp()`.
+  `boundedSize()`, `boundedLimit()`, `unsetMaximum*()`, and
+  `SizeLimit`-based `onSetSizeLimits()`, and update platform backends
+  (`win32`, `x11`, `wayland`, `cocoa`, `WorkspaceFrame`) to use native
+  unbounded limits and `boundedSize()`.
 
 - [control-contract](forms-layout-model.md#control-contract).
   Replace the measure-input role of `SizePolicy` on `Control` with
   `SizeLimit`, redefine `SizePolicy` as sizing intent, derive effective
-  inner limits via `toIntersected()`, enforce `sizeLimit()`, add
-  `fitSize()`, keep `resize()` decoupled from `SizePolicy`, avoid DPI
-  rounding drift in `onRescale()`, and update `MeasureEvent`.
+  inner limits via `Widget::boundedLimit()`, enforce `sizeLimit()` via
+  `Widget::boundedSize()`, add `fitSize()`, keep `resize()` decoupled
+  from `SizePolicy`, avoid DPI rounding drift in `onRescale()`, and
+  update `MeasureEvent`.
 
 - [top-level-and-windows](forms-layout-containers.md#top-level-and-windows).
   Update `Form::measure()`, `Form::onLayout()`, and `Window::autoSize()`
@@ -52,7 +53,7 @@
 - [layout-containers](forms-layout-containers.md#layout-containers).
   Migrate `FlowLayout`, `DockingLayout`, `TableLayout`, `GridLayout`,
   `StackLayout`, and `CanvasLayout` to `SizeLimit`,
-  `SizeLimit::toShrunk()`, and `Control::fitSize()`.
+  `SizeLimit::inset()`, and `Control::fitSize()`.
 
 - [composite-controls](forms-layout-containers.md#composite-controls).
   Migrate `Panel`, `TabView`, `MenuBar`, and `Workspace` to `SizeLimit`

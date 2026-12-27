@@ -39,8 +39,8 @@ Files: `include/Pt/Forms/Form.h`, `src/Pt-Forms/Form.cpp`,
 - `Window::autoSize()` delegates to
   `autoSize(SizeLimit::unbounded())`.
 - `Window::onMeasure(const SizeLimit& limit)` applies `Window`'s own
-  `sizeLimit()` via `limit.toIntersected(sizeLimit())` before measuring content,
-  and clamps the resulting size with `sizeLimit().clamp(...)`. An
+  `sizeLimit()` via `boundedLimit(limit)` before measuring content,
+  and bounds the resulting size with `boundedSize(...)`. An
   auto-sized window with both minimum and maximum bounds therefore
   passes a true `[min, max]` range down to its content.
 - Call sites:
@@ -128,7 +128,7 @@ enum Mode
        available height below `_scrollLayout.maximumY()`, enable `needY`
        and measure `_scrollBarY`.
      - If either scroll bar is needed, compute
-       `viewportLimit = limit.toShrunk(needY ? barW : 0.0, needX ? barH : 0.0)`
+       `viewportLimit = limit.inset(needY ? barW : 0.0, needX ? barH : 0.0)`
        and re-measure `_scrollLayout` with `viewportLimit` (so
        `Fit` / `Fill` wrapping content re-measures for
        the final viewport width/height in the same pass).
@@ -162,13 +162,13 @@ enum Mode
 - In `ListBox::onMeasure(const SizeLimit& limit)`:
   - Compute `hspace` and `vspace` from padding, `_scrollView.margin()`,
     and optional frame chrome.
-  - Measure `_scrollView` with `limit.toShrunk(hspace, vspace)`.
+  - Measure `_scrollView` with `limit.inset(hspace, vspace)`.
   - Return `Gfx::SizeF(maximumX() + hspace, maximumY() + vspace)`.
 
 ## Layout Containers
 
 All layout subclasses inherit `Control`'s default `SizePolicy(Fill, Fill)`.
-All inset subtractions use `SizeLimit::toShrunk(...)` so unbounded
+All inset subtractions use `SizeLimit::inset(...)` so unbounded
 extents stay unbounded and bounded extents clamp cleanly at `0.0`.
 
 ### `FlowLayout`
@@ -176,12 +176,11 @@ extents stay unbounded and bounded extents clamp cleanly at `0.0`.
 Files: `include/Pt/Forms/FlowLayout.h`, `src/Pt-Forms/FlowLayout.cpp`.
 
 - Horizontal directions (`Left`, `Right`):
-  - `inner = limit.toShrunk(padding())`.
-  - Measure each visible child with:
-    - horizontal: `SizeLimit::Extent::unbounded()` (flow axis is
-      unbounded so children report natural or explicit widths without
-      consuming the whole row),
-    - vertical: `inner.vertical().toShrunk(item->margin().topBottom())`.
+  - `inner = limit.inset(padding())`.
+  - Measure each visible child with `itemLimit = inner.inset(item->margin())`
+    and `itemLimit.setHorizontal(SizeLimit::Extent::unbounded())` (flow axis
+    is unbounded so children report natural or explicit widths without
+    consuming the whole row).
   - Accumulate total width and maximum height (fixing the current
     double-counting of `padding().topBottom()` inside the loop in
     `FlowLayout::onMeasureHorizontal` and `padding().leftRight()` in
@@ -191,9 +190,9 @@ Files: `include/Pt/Forms/FlowLayout.h`, `src/Pt-Forms/FlowLayout.cpp`.
     is `(item->preferredSize().width(), availableHeight)`. Assign
     `item->resize(item->fitSize(cell))`.
 - Vertical directions (`Top`, `Bottom`):
-  - Symmetric: horizontal axis passes
-    `inner.horizontal().toShrunk(item->margin().leftRight())`; vertical
-    axis passes `SizeLimit::Extent::unbounded()`.
+  - Symmetric: measure each visible child with
+    `itemLimit = inner.inset(item->margin())` and
+    `itemLimit.setVertical(SizeLimit::Extent::unbounded())`.
   - In `onLayoutTop` / `onLayoutBottom`: skip invisible children in both
     the centering sum and placement loops; the cell is
     `(availableWidth, item->preferredSize().height())`. Assign
@@ -204,22 +203,18 @@ Files: `include/Pt/Forms/FlowLayout.h`, `src/Pt-Forms/FlowLayout.cpp`.
 Files: `include/Pt/Forms/DockingLayout.h`, `src/Pt-Forms/DockingLayout.cpp`.
 
 - In `DockingLayout::onMeasure(const SizeLimit& limit)`:
-  - Start with `SizeLimit remaining = limit.toShrunk(padding())`.
+  - Start with `SizeLimit remaining = limit.inset(padding())`.
   - `Left` / `Right` children:
-    - Measure with horizontal = a copy of `remaining.horizontal()` with
-      `setMin(0.0)`, then `toShrunk(marginLR)` (edge takes only its
-      preferred width up to remaining max, never forced to fill the
-      whole remaining width), vertical =
-      `remaining.vertical().toShrunk(marginTB)`.
-    - Shrink `remaining` horizontally by `itemPrefW + marginLR`.
+    - Measure with `itemLimit = remaining.inset(item->margin())` and
+      `itemLimit.setMinWidth(0.0)` (edge takes only its preferred width up
+      to remaining max, never forced to fill the whole remaining width).
+    - Update `remaining = remaining.inset(itemPrefW + marginLR, 0.0)`.
   - `Top` / `Bottom` children:
-    - Measure with horizontal =
-      `remaining.horizontal().toShrunk(marginLR)`, vertical = a copy of
-      `remaining.vertical()` with `setMin(0.0)`, then
-      `toShrunk(marginTB)`.
-    - Shrink `remaining` vertically by `itemPrefH + marginTB`.
+    - Measure with `itemLimit = remaining.inset(item->margin())` and
+      `itemLimit.setMinHeight(0.0)`.
+    - Update `remaining = remaining.inset(0.0, itemPrefH + marginTB)`.
   - `Fill` children:
-    - Measure each visible `Fill` child with `remaining.toShrunk(margin)`.
+    - Measure each visible `Fill` child with `remaining.inset(item->margin())`.
   - Aggregate intrinsic content size in reverse order (as today) plus
     `padding()`.
 - In `DockingLayout::onLayout(const Gfx::RectF& rect)`:
@@ -258,11 +253,11 @@ Files: `include/Pt/Forms/TableLayout.h`, `src/Pt-Forms/TableLayout.cpp`.
 Files: `include/Pt/Forms/GridLayout.h`, `src/Pt-Forms/GridLayout.cpp`.
 
 - In `onMeasureVertical` / `onMeasureHorizontal`:
-  - `inner = limit.toShrunk(padding())`.
-  - Measure each visible child with `inner` with its minimum cleared
-    (`setMin(0.0)` on each axis) and then `toShrunk(item->margin())`
-    (never tight, so every cell child reports its natural or explicit
-    size for uniform cell calculation).
+  - `inner = limit.inset(padding())`.
+  - Measure each visible child with `inner` after clearing its minimum
+    (`setMinWidth(0.0)` and `setMinHeight(0.0)`) and applying
+    `inset(item->margin())` (never tight, so every cell child reports its
+    natural or explicit size for uniform cell calculation).
   - Map existing `_span == 0` column/row derivation directly to
     `SizeLimit::Extent`:
     - `inner.isExactWidth()` -> `cols = maxCols` (or `isExactHeight()` -> `rows = maxRows`),
@@ -279,8 +274,8 @@ Files: `include/Pt/Forms/GridLayout.h`, `src/Pt-Forms/GridLayout.cpp`.
 Files: `include/Pt/Forms/StackLayout.h`, `src/Pt-Forms/StackLayout.cpp`.
 
 - In `StackLayout::onMeasure(const SizeLimit& limit)`:
-  - `inner = limit.toShrunk(padding())`.
-  - Measure each item with `inner.toShrunk(item->margin())` and accumulate
+  - `inner = limit.inset(padding())`.
+  - Measure each item with `inner.inset(item->margin())` and accumulate
     maximum width and height (including item margins) plus `padding()`.
 - In `StackLayout::onLayout(const Gfx::RectF& rect)`:
   - Compute the cell `(std::max(0.0, rect.width() - hspace),
@@ -312,8 +307,8 @@ Files: `include/Pt/Forms/Panel.h`, `src/Pt-Forms/Panel.cpp`.
 - In `Panel::onMeasure(const SizeLimit& limit)`:
   - Compute frame chrome via `_styler.measureFrame(surface(), Gfx::SizeF(0, 0))`.
   - Measure `_content` with
-    `limit.toShrunk(padding().leftRight() + _content->margin().leftRight() + frameW,
-                    padding().topBottom() + _content->margin().topBottom() + frameH)`.
+    `limit.inset(padding().leftRight() + _content->margin().leftRight() + frameW,
+                 padding().topBottom() + _content->margin().topBottom() + frameH)`.
   - Return `_styler.measureFrame(surface(), contentSize)`.
 - In `Panel::onLayout(const Gfx::RectF& rect)`:
   - Compute `_contentRect` and the available cell inside padding and margin,
@@ -326,8 +321,8 @@ Files: `include/Pt/Forms/TabView.h`, `src/Pt-Forms/TabView.cpp`.
 - In `TabView::onMeasure(const SizeLimit& limit)`:
   - Measure tab bar size.
   - Measure `_stack` with
-    `limit.toShrunk(padding().leftRight() + _stack.margin().leftRight(),
-                    padding().topBottom() + tabBarSize.height() + _stack.margin().topBottom())`.
+    `limit.inset(padding().leftRight() + _stack.margin().leftRight(),
+                 padding().topBottom() + tabBarSize.height() + _stack.margin().topBottom())`.
   - Return combined intrinsic size.
 - `TabView::onLayout`: keep stack placement; `_stack` has default
   `(Fill, Fill)` and fills the content area.
@@ -340,8 +335,8 @@ Files: `include/Pt/Forms/MenuBar.h`, `src/Pt-Forms/MenuBar.cpp`.
   height).
 - In `MenuBar::onMeasure(const SizeLimit& limit)`:
   - Measure `_layout` with
-    `limit.toShrunk(padding().leftRight() + _layout.margin().leftRight(),
-                    padding().topBottom() + _layout.margin().topBottom())`.
+    `limit.inset(padding().leftRight() + _layout.margin().leftRight(),
+                 padding().topBottom() + _layout.margin().topBottom())`.
   - Return `_layout.preferredSize()` plus `padding()` and `_layout.margin()`.
 
 ### `Workspace`
@@ -350,8 +345,8 @@ Files: `include/Pt/Forms/Workspace.h`, `src/Pt-Forms/Workspace.cpp`.
 
 - In `Workspace::onMeasure(const SizeLimit& limit)`:
   - If `_content`, measure `_content` with
-    `limit.toShrunk(padding().leftRight() + _content->margin().leftRight(),
-                    padding().topBottom() + _content->margin().topBottom())`
+    `limit.inset(padding().leftRight() + _content->margin().leftRight(),
+                 padding().topBottom() + _content->margin().topBottom())`
     and return `_content->preferredSize()` plus insets.
   - Otherwise return `Gfx::SizeF(padding().leftRight(), padding().topBottom())`.
 - In `Workspace::onLayout(const Gfx::RectF& rect)`:

@@ -57,19 +57,11 @@ class SizeLimit
                 bool hasMin() const;        // _min > 0.0
                 bool hasMax() const;        // _hasMax
                 bool isExact() const;       // _hasMax && isEqual(_min, _max)
-                bool isUnbounded() const;   // !_hasMax
+                bool isUnbounded() const;   // ! hasMin() && ! hasMax()
 
                 void setMin(double min);
                 void setMax(double max);
                 void unsetMax();            // removes max, keeps min
-
-                double clamp(double value) const;
-
-                void shrink(double inset);
-                Extent toShrunk(double inset) const;
-
-                void intersect(const Extent& other);
-                Extent toIntersected(const Extent& other) const;
 
                 bool operator==(const Extent& other) const;
                 bool operator!=(const Extent& other) const;
@@ -101,23 +93,26 @@ class SizeLimit
         void setVertical(const Extent& extent);
 
         double minWidth() const;
+        void setMinWidth(double min);
+
         double minHeight() const;
+        void setMinHeight(double min);
+
         double maxWidth() const;
+        void setMaxWidth(double max);
+        void unsetMaxWidth();
+
         double maxHeight() const;
+        void setMaxHeight(double max);
+        void unsetMaxHeight();
 
         bool hasMaxWidth() const;
         bool hasMaxHeight() const;
         bool isExactWidth() const;
         bool isExactHeight() const;
 
-        Gfx::SizeF clamp(const Gfx::SizeF& size) const;
-        void shrink(double horizontal, double vertical);
-        void shrink(const Spacing& spacing);
-        SizeLimit toShrunk(double horizontal, double vertical) const;
-        SizeLimit toShrunk(const Spacing& spacing) const;
-
-        void intersect(const SizeLimit& other);
-        SizeLimit toIntersected(const SizeLimit& other) const;
+        SizeLimit inset(double horizontal, double vertical) const;
+        SizeLimit inset(const Spacing& spacing) const;
 
         bool operator==(const SizeLimit& other) const;
         bool operator!=(const SizeLimit& other) const;
@@ -132,7 +127,7 @@ class SizeLimit
 } // namespace
 ```
 
-### Canonicalization and `Extent` Operations
+### Canonicalization and Operations
 
 - **Invariants** (enforced by every factory, constructor, and setter):
   - `_min >= 0.0` (negative inputs clamp to `0.0`).
@@ -143,43 +138,17 @@ class SizeLimit
   and when `_hasMax`, `std::abs(_max - other._max) <= eps`. Because
   unbounded extents always store `_max = 0.0`, equal limits never miss
   the measure cache.
-- **`clamp(double value)`**:
-  ```cpp
-  double v = _hasMax ? std::min(value, _max) : value;
-  return std::max(v, _min);
-  ```
-  `SizeLimit::clamp(const Gfx::SizeF& s)` clamps width against
-  `_horizontal` and height against `_vertical`.
-- **`shrink(double inset)`** / **`toShrunk(double inset)`**:
-  subtract `inset` from `_min` (clamped to `>= 0.0`); if `_hasMax`,
-  subtract `inset` from `_max` (clamped to `>= 0.0`). Unbounded extents
-  remain unbounded (`_hasMax = false`, `_max = 0.0`). `shrink()` modifies
-  the extent, `toShrunk()` returns the shrunk copy.
-  `SizeLimit::shrink(const Spacing& s)` and
-  `SizeLimit::toShrunk(const Spacing& s)` delegate to the two-value
-  overloads with `s.leftRight()` and `s.topBottom()`.
-- **Clearing the minimum**: there is no dedicated operation. Callers that
-  must ignore a parent floor (see `Preferred` in
-  [Step 1](#step-1-deriving-the-effective-inner-limit)) copy the extent
-  and call `setMin(0.0)`, which preserves any upper bound.
-- **`intersect(const Extent& other)`** / **`toIntersected(const Extent& other)`**:
-  intersect this (parent) extent with a widget's `other` (own limit) so
-  that `other` always bounds the result, consistently with the axis
-  resolution in `Control::measure()`. The operation is deliberately not
-  commutative: when the intersection would be empty, the bound of `other`
-  wins.
-  1. `double newMin = other.clamp(_min);`
-  2. `bool newHasMax = _hasMax || other._hasMax;`
-  3. If `_hasMax && other._hasMax`: `newMax = std::min(_max, other._max);`
-     else if `_hasMax`: `newMax = _max;`
-     else if `other._hasMax`: `newMax = other._max;`
-  4. If `newHasMax`: `newMax = std::max(newMax, newMin);`
-  5. The result is `(newMin, newHasMax ? newMax : 0.0, newHasMax)`.
-
-  For example, `atLeast(600)` intersected with an own limit of
-  `atMost(500)` yields `exactly(500)`.
-  `SizeLimit::intersect()` and `SizeLimit::toIntersected()` apply the
-  operation to each axis.
+- **`inset(double horizontal, double vertical)`** / **`inset(const Spacing& spacing)`**:
+  returns a copy with `horizontal` subtracted from `_horizontal`'s `_min`
+  (clamped to `>= 0.0`) and, if `_hasMax`, from `_max` (clamped to `>= 0.0`),
+  and symmetrically `vertical` subtracted from `_vertical`. Unbounded axes
+  remain unbounded (`_hasMax = false`, `_max = 0.0`).
+  `inset(const Spacing& s)` delegates to `inset(s.leftRight(), s.topBottom())`.
+- **Clearing the minimum**: callers that must ignore a parent floor (see
+  `Preferred` in [Step 1](#step-1-deriving-the-effective-inner-limit) or
+  docked edges) copy the `SizeLimit` and call `setMinWidth(0.0)` /
+  `setMinHeight(0.0)` (or `Extent::setMin(0.0)`), which preserves any upper
+  bound.
 
 ## Size Policy
 
@@ -300,6 +269,23 @@ Files: `include/Pt/Forms/Widget.h`, `src/Pt-Forms/Widget.cpp`,
 
 - `const SizeLimit& sizeLimit() const;`
 - `void setSizeLimit(const SizeLimit& limit);`
+- `Gfx::SizeF boundedSize(const Gfx::SizeF& size) const;` (`public`):
+  clamps `size.width()` against `_sizeLimit.horizontal()` and `size.height()`
+  against `_sizeLimit.vertical()` (`max(min, hasMax ? min(value, max) : value)`).
+- `SizeLimit boundedLimit(const SizeLimit& limit) const;` (`protected`):
+  constrains an offered `limit` by this widget's own `_sizeLimit` along each
+  axis so that this widget's `_sizeLimit` always bounds the result. When the
+  offered interval and `_sizeLimit` do not overlap, `_sizeLimit` wins:
+  1. `double newMin = clamp(offered.min(), own);`
+  2. `bool newHasMax = offered.hasMax() || own.hasMax();`
+  3. If `offered.hasMax() && own.hasMax()`: `newMax = std::min(offered.max(), own.max());`
+     else if `offered.hasMax()`: `newMax = offered.max();`
+     else if `own.hasMax()`: `newMax = own.max();`
+  4. If `newHasMax`: `newMax = std::max(newMax, newMin);`
+  5. The resulting axis extent is `(newMin, newHasMax ? newMax : 0.0, newHasMax)`.
+
+  For example, an offered `atLeast(600)` bounded by a widget limit of
+  `atMost(500)` yields `exactly(500)`.
 - Existing convenience accessors/setters remain ergonomic:
   - `Gfx::SizeF minimumSize() const` (returns `Gfx::SizeF(_sizeLimit.minWidth(), _sizeLimit.minHeight())`),
     `setMinimumSize(const Gfx::SizeF&)`, `setMinimumSize(double, double)`,
@@ -310,7 +296,7 @@ Files: `include/Pt/Forms/Widget.h`, `src/Pt-Forms/Widget.cpp`,
   - Remove the unsafe `const Gfx::SizeF& maximumSize() const` getter
     (which cannot distinguish an unbounded axis from `0.0` without the
     `64000` sentinel); callers inspect `sizeLimit().hasMaxWidth()` /
-    `sizeLimit().maxWidth()` or call `sizeLimit().clamp(...)`.
+    `sizeLimit().maxWidth()` or call `boundedSize(...)`.
 - Hook signature:
   - `Widget::onSetSizeLimits(const SizeLimit& limit)` (and matching
     `WindowFrame::onSetSizeLimits(Window&, const SizeLimit& limit)`).
@@ -328,7 +314,7 @@ Files: `include/Pt/Forms/Widget.h`, `src/Pt-Forms/Widget.cpp`,
     unbounded axis.
   - **Resize clamping** (`win32`, `x11`, `wayland`, `WorkspaceFrame`):
     replace the four duplicated 12-line min/max clamping blocks with
-    `alignedSize = w.sizeLimit().clamp(alignedSize);`.
+    `alignedSize = w.boundedSize(alignedSize);`.
 
 ## Control Contract
 
@@ -382,26 +368,32 @@ with measure input.
 ### Step 1: Deriving the Effective Inner Limit
 
 Before calling `onMeasure()`, `Control::measure(const SizeLimit& limit)`
-derives `SizeLimit inner` per axis via `deriveInnerExtent(parentExtent,
-mode, modeValue, ownExtent)` (where `ownExtent` is
-`sizeLimit().horizontal()` / `sizeLimit().vertical()`) so that
-containers and wrapping widgets measure their children or text for the
-control's actual inner bounds (for example, a `Panel` with `Fixed(220)`
-width, a wrapping `Label` with `Fixed(120)` width and `Preferred` height, or
-a `Control` with `setMaximumWidth(200)` under an unbounded parent):
+derives `SizeLimit inner` locally from `limit` and `_sizePolicy`, and
+applies `Widget::boundedLimit()` once so that containers and wrapping
+widgets measure their children or text for the control's actual inner
+bounds (for example, a `Panel` with `Fixed(220)` width, a wrapping
+`Label` with `Fixed(120)` width and `Preferred` height, or a `Control`
+with `setMaximumWidth(200)` under an unbounded parent):
 
-| Child `SizePolicy::Mode` | Derived `inner` `SizeLimit::Extent` |
+1. Start with `SizeLimit policyLimit = limit;` and adjust each axis
+   according to `_sizePolicy`:
+
+| Child `SizePolicy::Mode` | Adjusted axis `SizeLimit::Extent` |
 |---|---|
-| `Fixed(v)` | `Extent::exactly(ownExtent.clamp(v))` |
-| `Preferred` | `parentExtent` with `setMin(0.0)`, then `toIntersected(ownExtent)` |
-| `Fill` | `parentExtent.toIntersected(ownExtent)` |
+| `Fixed(v)` | `Extent::exactly(v)` |
+| `Preferred` | `setMinWidth(0.0)` / `setMinHeight(0.0)` |
+| `Fill` | unchanged |
+
+2. Apply `SizeLimit inner = boundedLimit(policyLimit);`.
 
 Note how compact and uniform this is:
-- `Preferred` clears the parent floor first (copy the extent and call
-  `setMin(0.0)`) so a `Preferred` container under `Extent::exactly(800)` or
-  `Extent::atLeast(300)` passes `atMost(800)` (or `unbounded()`) to its
-  children, while still honoring its own `ownExtent`.
-- `Fill` intersects its own `ownExtent` with the full parent extent (so
+- `Fixed(v)` becomes `Extent::exactly(v)`, and `boundedLimit()` clamps it
+  into the widget's own `sizeLimit()` (producing `Extent::exactly(clampedV)`).
+- `Preferred` clears the parent floor first so a `Preferred` container
+  under `Extent::exactly(800)` or `Extent::atLeast(300)` passes
+  `atMost(800)` (or `unbounded()`) to its children, while `boundedLimit()`
+  still honors its own `sizeLimit()`.
+- `Fill` applies `boundedLimit()` to the full parent extent (so
   `Extent::exactly(800)` with `maximumWidth(500)` becomes
   `Extent::exactly(500)`, and `Extent::atLeast(300)` with no upper limit
   stays `Extent::atLeast(300)`).
@@ -411,7 +403,7 @@ Note how compact and uniform this is:
 1. **Cache check**: if `! _isMeasureInvalid && limit == _lastLimit`,
    return `_preferredSize`.
 2. Record `_lastLimit = limit`.
-3. Compute `SizeLimit inner = deriveInnerLimit(limit)`.
+3. Compute `SizeLimit inner = boundedLimit(policyLimit)` as in Step 1.
 4. Compute `Gfx::SizeF intrinsic = onMeasure(inner)`.
    - `Control::measure()` does **not** skip `onMeasure()` solely because
      both axes are `Fixed`. Containers with `Fixed` dimensions still need
@@ -419,17 +411,17 @@ Note how compact and uniform this is:
      rely on `onMeasure()` until all widget layout passes are decoupled.
      The cache check in step 1 avoids redundant work when nothing
      changed.
-5. Resolve each axis against `parentExtent` (`p`) and `ownExtent`. For
-   `Preferred`, `pc` is a copy of `p` with `setMin(0.0)`:
+5. Resolve each axis against parent extent `p` (using a local clamping
+   helper in `Control.cpp`):
 
 | Child `SizePolicy::Mode` | Unclamped resolved length (`raw`) | Behavior across all 5 parent `Extent` forms |
 |---|---|---|
 | `Fixed(v)` | `v` | Parent extent never overrides `Fixed`. |
-| `Preferred` | `pc.clamp(intrinsicVal)` | Ignores `p.min`; caps at `p.max` when `p.hasMax()`. |
-| `Fill` | `p.clamp(intrinsicVal)` | `unbounded`: `intrinsic`; `atMost(m)`: `min(intrinsic, m)`; `atLeast(n)`: `max(intrinsic, n)`; `between(n, m)`: `clamp(intrinsic, n, m)`; `exactly(s)`: `s`. |
+| `Preferred` | `p.hasMax() ? std::min(intrinsicVal, p.max()) : intrinsicVal` | Ignores `p.min`; caps at `p.max` when `p.hasMax()`. |
+| `Fill` | `std::max(p.min(), p.hasMax() ? std::min(intrinsicVal, p.max()) : intrinsicVal)` | `unbounded`: `intrinsic`; `atMost(m)`: `min(intrinsic, m)`; `atLeast(n)`: `max(intrinsic, n)`; `between(n, m)`: `clamp(intrinsic, n, m)`; `exactly(s)`: `s`. |
 
-6. Clamp each axis with `ownExtent.clamp(raw)` and align to the physical
-   pixel grid via `scaling().align(...)`.
+6. Bound the resolved `(rawWidth, rawHeight)` with `boundedSize(raw)` and
+   align to the physical pixel grid via `scaling().align(...)`.
 7. Store `_preferredSize`, clear `_isMeasureInvalid`, set
    `_isLayoutInvalid = true`, and return `_preferredSize`.
 
@@ -446,14 +438,16 @@ During `onLayout(const Gfx::RectF& rect)`, containers compute a cell
 `child->resize(cell)`. `fitSize()` only computes the size; it does not
 change the control:
 
-- Axis `Fixed`: returns `_preferredSize` on that axis (already clamped
-  and aligned; the parent cell never overrides `Fixed`).
-- Axis `Preferred`: returns
-  `scaling().align(ownExtent.clamp(std::min(_preferredSize, cell)))`
-  so a `Preferred` child never stretches beyond its intrinsic size, while
-  still shrinking cleanly if the layout rect is tighter than the last
-  measure.
-- Axis `Fill`: returns `scaling().align(ownExtent.clamp(cell))`.
+- Start from the per-axis target:
+  - Axis `Fixed`: `_preferredSize` on that axis (already bounded and
+    aligned; the parent cell never overrides `Fixed`).
+  - Axis `Preferred`: `std::min(_preferredSize, cell)` so a `Preferred`
+    child never stretches beyond its intrinsic size, while still
+    shrinking cleanly if the layout rect is tighter than the last
+    measure.
+  - Axis `Fill`: `cell`.
+- Apply `boundedSize(...)` and `scaling().align(...)` to non-`Fixed`
+  axes, keeping `Fixed` axes at `_preferredSize`.
 
 This guarantees measure and layout agree for every combination of
 `Fixed`, `Preferred`, and `Fill`.

@@ -148,8 +148,8 @@ and adding dedicated suites for `SizeLimit`, `SizePolicy`, `Widget`,
    - `Preferred` ignores `min` (`atLeast`, `between`, `exactly`) and stays at
      intrinsic size capped by `max` when `hasMax()`.
 2. **Widget limits and tie-breaking**: verify `setMinimum*()`,
-   `setMaximum*()`, `unsetMaximum*()`, `sizeLimit().clamp()`, and
-   `min > max` (minimum wins) across all three `SizePolicy` modes,
+   `setMaximum*()`, `unsetMaximum*()`, `boundedSize()`, `boundedLimit()`,
+   and `min > max` (minimum wins) across all three `SizePolicy` modes,
    including `Fill` under `exactly(800)` with `maximumWidth(500)`
    resolving to `500` in both `inner` and final size, and confirming no
    `64000` default limit exists.
@@ -157,8 +157,8 @@ and adding dedicated suites for `SizeLimit`, `SizePolicy`, `Widget`,
    - A wrapping control with `Fixed(120)` width and `Preferred` height inside
      an `exactly(800, 600)` parent wraps at `120`, not `800`.
    - A `Preferred` container inside an `exactly(800, 600)` parent passes
-     `atMost(800, 600)` (minimum cleared with `setMin(0.0)`), not
-     `exactly`, to its `Fill` children.
+     `atMost(800, 600)` (minimum cleared via `setMinWidth(0.0)` /
+     `setMinHeight(0.0)`), not `exactly`, to its `Fill` children.
    - A control with `setMaximumWidth(200)` inside an `unbounded()` parent
      receives `atMost(200)` in `onMeasure()`.
 4. **Decoupling of `resize()` and `SizePolicy`**: calling `resize()` during
