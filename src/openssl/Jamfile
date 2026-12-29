@@ -1,11 +1,11 @@
-SubDir openssl.TOP ;
+SubDir [ Builtin-Top openssl ] ;
 
-SubDirHdrs [ Builtin-Top openssl ] ;
+SubDirHdrs [ Builtin-Path openssl ] ;
 SubDirHdrs [ Package-Includes-Of openssl.archive ] ;
-SubDirHdrs [ FDirName [ Builtin-Top openssl ] crypto ] ;
-SubDirHdrs [ FDirName [ Builtin-Top openssl ] crypto asn1 ] ;
-SubDirHdrs [ FDirName [ Builtin-Top openssl ] crypto evp ] ;
-SubDirHdrs [ FDirName [ Builtin-Top openssl ] crypto modes ] ;
+SubDirHdrs [ Builtin-Path openssl : crypto ] ;
+SubDirHdrs [ Builtin-Path openssl : crypto asn1 ] ;
+SubDirHdrs [ Builtin-Path openssl : crypto evp ] ;
+SubDirHdrs [ Builtin-Path openssl : crypto modes ] ;
 
 SubDirCcFlags $(OPENSSL_CFLAGS) ;
 SubDirCcFlags [ FDefines _CRT_SECURE_NO_WARNINGS ] ;

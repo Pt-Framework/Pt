@@ -1,4 +1,4 @@
-SubDir freetype.TOP ;
+SubDir [ Builtin-Top freetype ] ;
 
 local deps = [ Package-Requirements-Of freetype ] ;
 SubDirHdrs [ Package-Includes-Of $(deps) ] ;

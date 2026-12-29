@@ -1,4 +1,4 @@
-SubDir zlib.TOP ;
+SubDir [ Builtin-Top zlib ] content ;
 
 SubDirHdrs [ Package-Includes-Of zlib ] ;
 

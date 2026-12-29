@@ -7,9 +7,11 @@ proposal: jam-packages.md
 A prebuilt bundle supplies compiled headers and libraries for one platform and
 configuration. The bundle layout, the `prebuilt.jam` manifest, the Jam rules and
 the Conan extensions are described in the guide page
-[Prebuilt Dependencies](../pages/jam-prebuilt.md). That page is the source
-of truth for what is implemented. This proposal records only the design
-decisions behind it and the work that remains.
+[Prebuilt Dependencies](../pages/jam-prebuilt.md); the common package interface
+is described in [Jam Packages](../pages/jam-packages.md) and source-built
+packages in [Builtin Packages](../pages/jam-builtin.md). Those pages are the
+source of truth for what is implemented. This proposal records only the design
+decisions behind prebuilt bundles and the work that remains.
 
 ## Design decisions {#decisions}
 
@@ -28,6 +30,32 @@ decisions behind it and the work that remains.
   of the Jambase, not through a Conan-specific feature in the build system.
 - The deployer handles only layout. Metadata comes from the generator, so each
   works with other deployers and generators.
+
+## Pt Conan Recipes and Release Workflows {#workflows}
+
+The Pt repository hosts the Conan extensions in `conan/extensions`, the
+dependency bundle recipe in `conan/deps`, and the framework recipe in `conan`.
+The `pt` recipe passes its dependencies to Jam via `JamPrebuilt` and
+`--include=<generators folder>/packages.jam`.
+
+The workflows `release-pt-deps.yml` and `release-pt.yml` share the composite
+action `.github/actions/setup-conan`, which installs Conan, the build tools,
+and the extensions. Both build the Windows variants `md` and `mdd`:
+
+- The dependencies workflow installs `conan/deps` with the `jam-prebuilt`
+  deployer and the `JamPrebuilt` generator and publishes the archive, its
+  checksum, and the Conan lockfile. A committed
+  `conan/deps/<id>.conan.lock` freezes the versions.
+- The Pt workflow builds the `pt` recipe with `conan create`, then installs
+  `pt` with the deployer, `JamPrebuilt`, `CMakeDeps`, and `MSBuildDeps`. The
+  bundle contains Pt and its dependencies, with the CMake files in `cmake` and
+  `Pt.props` at the root. The package `pt` is exported as `Pt`
+  (`user.jam_prebuilt:names={"pt":"Pt"}`).
+
+Both workflows unpack the archive like a download and run
+`.github/scripts/validate-prebuilt.ps1`. The script checks the metadata and
+CPS documents and lets `jam configure` take dependencies from the bundle,
+failing if any expected package falls back to builtin sources.
 
 ## Open items {#open}
 

@@ -3,27 +3,43 @@ JAMBASE_BUILTIN_JAM_INCLUDED = true ;
 
 # builtin.jam
 #
-# Selects source packages from a root directory. Loaded by
-# Jamconfigure and by the parent Jamfile.
-# This module knows nothing about prebuilt bundles, configure option
-# parsing, or resolution order.
+# Selects source packages from a project subdirectory. Loaded by the top
+# Jamconfigure and Jamfile.
 #
 # The package name is the public identity. Builtin-Configure,
-# Builtin-Top, Builtin-SubInclude, Builtin-Set and Builtin-Get all
-# take that name. The parent passes the source path once, at
-# configure, to Builtin-Configure.
+# Builtin-Top, Builtin-Path, Builtin-SubInclude, Builtin-Set and
+# Builtin-Get all take that name. The parent passes the SubDir tokens
+# once, at configure, to Builtin-Configure.
 
 Load package.jam ;
 
 # Builtin-Top <pkg>
 #
-# Returns pkg.TOP, the source root set by Builtin-Configure. Empty if
-# unset.
+# Returns pkg.TOP, the SubDir token list set by Builtin-Configure
+# (for example PT_TOP src zlib). Empty if unset.
 #
 rule Builtin-Top ( pkg )
 {
     local name = $(pkg).TOP ;
     return $($(name)) ;
+}
+
+# Builtin-Path <pkg> [ : <subdirs> ]
+#
+# Computes the filesystem path of the package root (or a subdirectory
+# below it) from pkg.TOP. Empty if pkg.TOP is unset.
+#
+rule Builtin-Path ( pkg : subdirs * )
+{
+    local result ;
+    local dir = [ Builtin-Top $(pkg) ] ;
+
+    if $(dir)
+    {
+        result = [ FDirName $($(dir[1])) $(dir[2-]) $(subdirs) ] ;
+    }
+
+    return $(result) ;
 }
 
 # Builtin-Set <pkg> : <var> : <value>
@@ -49,20 +65,22 @@ rule Builtin-Get ( pkg : var )
 
 # Builtin-Configure <pkg> : <dir>
 #
-# Joins dir with FDirName to form the source root. Returns pkg when
-# the source package is selected, empty otherwise. Presence is a
-# directory check of the root. There is no network access and no
-# download. When the directory exists the rule sets pkg.TOP, includes
-# <root>/Jamconfigure, and returns pkg when source targets are registered. On
-# success it persists pkg.TOP and the package/component properties. A missing
-# directory returns empty. A missing Jamconfigure is an Exit. A
-# configure error in the package Jamconfigure is also an Exit. The
-# rule does not create source targets and does not probe.
+# Takes SubDir tokens (root variable name followed by subdirectory
+# tokens, for example PT_TOP src zlib). Resolves the package root
+# directory and returns pkg when the source package is selected, empty
+# otherwise. Presence is a directory check of the root. There is no
+# network access and no download. When the directory exists the rule
+# sets pkg.TOP, includes <root>/Jamconfigure, and returns pkg when
+# source targets are registered. On success it persists pkg.TOP and
+# the package/component properties. On failure it clears pkg.TOP. A
+# missing directory returns empty. A missing Jamconfigure is an Exit. A
+# configure error in the package Jamconfigure is also an Exit. The rule
+# does not create source targets and does not probe.
 #
 rule Builtin-Configure ( pkg : dir + )
 {
     local result ;
-    local root = [ FDirName $(dir) ] ;
+    local root = [ FDirName $($(dir[1])) $(dir[2-]) ] ;
 
     if [ FILE_IS_DIR $(root) ]
     {
@@ -98,14 +116,18 @@ rule Builtin-Configure ( pkg : dir + )
             $(pkg).FOUND = ;
 
             local topvar = $(pkg).TOP ;
-            $(topvar) = $(root) ;
+            $(topvar) = $(dir) ;
             include $(jamconfigure) ;
 
-            if [ Package-Targets-Of [ Package-Components $(pkg) ] ]
+            if [ Package-Targets $(pkg) ]
             {
                 Configure $(topvar) ;
                 Package-Configure $(pkg) ;
                 result = $(pkg) ;
+            }
+            else
+            {
+                $(topvar) = ;
             }
         }
     }
@@ -115,16 +137,12 @@ rule Builtin-Configure ( pkg : dir + )
 
 # Builtin-SubInclude <pkg>
 #
-# Includes the package Jamfile. Sets the SubDir Jamrules gate
-# pkg.TOP-included, then SubInclude pkg.TOP. The caller invokes this
-# only for a selected source provider.
+# Includes the package Jamfile using pkg.TOP. The caller invokes
+# this only for a selected source provider.
 #
 rule Builtin-SubInclude ( pkg )
 {
-    local name = $(pkg).TOP ;
-    local gate = $(name)-included ;
-    $(gate) = TRUE ;
-    SubInclude $(name) ;
+    SubInclude [ Builtin-Top $(pkg) ] ;
 }
 
 } # JAMBASE_BUILTIN_JAM_INCLUDED

@@ -5,7 +5,7 @@ Package-SetType-Of mbedtls : interface ;
 Package-SetType-Of mbedtls.mbedx509 : interface ;
 Package-SetType-Of mbedtls.mbedcrypto : interface ;
 Package-SetType-Of mbedtls.archive : archive ;
-Package-SetIncludes-Of mbedtls.archive : [ FDirName [ Builtin-Top mbedtls ] include ] ;
+Package-SetIncludes-Of mbedtls.archive : [ Builtin-Path mbedtls : include ] ;
 Package-SetTarget-Of mbedtls.archive : mbedtls ;
 Package-SetRequires-Of mbedtls : mbedtls.mbedx509 ;
 Package-SetRequires-Of mbedtls.mbedx509 : mbedtls.mbedcrypto ;

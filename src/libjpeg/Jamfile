@@ -1,4 +1,4 @@
-SubDir libjpeg.TOP ;
+SubDir [ Builtin-Top libjpeg ] ;
 
 SubDirHdrs [ Package-Includes-Of libjpeg ] ;
 SubDirCcFlags [ FDefines _CRT_SECURE_NO_WARNINGS ] ;

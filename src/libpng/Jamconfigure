@@ -2,7 +2,7 @@
 
 Package-SetComponents libpng : libpng ;
 Package-SetType-Of libpng : archive ;
-Package-SetIncludes-Of libpng : [ Builtin-Top libpng ] ;
+Package-SetIncludes-Of libpng : [ Builtin-Path libpng ] ;
 Package-SetTarget-Of libpng : libpng ;
 Package-SetDepends libpng : zlib ;
 Package-SetRequires-Of libpng : zlib ;

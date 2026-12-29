@@ -1,163 +1,39 @@
 \page jam-prebuilt-page Prebuilt Dependencies
 
 A Jam project can take third-party libraries from a prebuilt dependency bundle
-instead of from the system or from sources in the tree. A bundle is a directory
-of already compiled headers and libraries for one platform. The published
-bundles might include zlib, libpng, libjpeg, FreeType or OpenSSL.
+instead of from the system or from @ref jam-builtin-page "builtin source packages".
+A bundle is a self-contained directory of already compiled headers and
+libraries for one target platform and configuration, together with a
+@c prebuilt.jam manifest and small metadata files under @c meta/. Because
+every path in the manifest is relative to the bundle root, a bundle can be
+moved or unpacked as a whole.
 
-The bundle is placed under the @c prebuilt directory in the project root. Each
-platform has its own subdirectory, for example @c prebuilt/windows-x64-msvc-md.
-Those files contain no absolute paths, so the directory can be moved or unpacked
-as a whole.
+The @c prebuilt.jam module provides the generic Jam rules to identify, fetch,
+import, and enable bundles on top of the common package and component
+interface in @ref jam-packages-page "package.jam". It does not define
+project-specific command-line flags, download URLs, or provider resolution
+policies; those remain in the project's @c Jamconfigure. See @ref jam-usage
+for the rest of the configure and build process.
 
-Prebuilt libraries are used only when passing @c --with-prebuilt. They do not
-replace the compiler, and they do not change the global compiler or linker
-flags. See @ref jam-usage for the rest of the configure and build process.
+This page covers:
 
-@section jam-prebuilt-page-Using Using Prebuilt Dependencies
-
-The usual command uses the matching bundle under @c prebuilt when it is
-present and belongs to the current release, downloads it otherwise, then
-configures the build:
-
-@code
-jam.bat configure --with-prebuilt
-./jam.sh configure --with-prebuilt
-@endcode
-
-Jam picks the platform folder from the current OS, CPU and toolset. An explicit
-name pins the folder under @c prebuilt:
-
-@code
-./jam.sh configure --with-prebuilt=windows-x64-msvc-md
-./jam.sh configure --with-prebuilt=macos-arm64-clang
-@endcode
-
-A download happens only when the folder has no @c meta/sha256 or when its
-@c meta/version differs from @c PREBUILT_RELEASE (the version without the
-@c prebuilt-deps- prefix). Otherwise configure does not contact the network, so
-it also works offline with a present folder. A folder without @c meta/version,
-such as a hand-made bundle, does not match and is downloaded; write
-@c meta/version with the release to keep it.
-
-To keep working offline with a bundle that is older than @c PREBUILT_RELEASE,
-pass the installed version, which is the content of @c meta/version:
-
-@code
-./jam.sh configure --with-prebuilt -sPREBUILT_RELEASE=<installed version>
-@endcode
-
-To check the server for a changed archive although the folder is current, add
-@c --prebuilt-update. Jam compares the remote @c .sha256 line with
-@c meta/sha256 and downloads only when they differ. That flag does nothing on
-its own; it only modifies @c --with-prebuilt. A dropped connection fails
-configure.
-
-@code
-./jam.sh configure --with-prebuilt --prebuilt-update
-./jam.sh configure --with-prebuilt=windows-x64-msvc-md --prebuilt-update
-@endcode
-
-The platform folder name is @c os-arch-toolset, with an extra suffix on
-Windows. Jam builds it from @c TARGET_OS, @c TARGET_OSPLAT and @c TOOLSET:
-
-- @c nt / @c win32 become @c windows; @c macosx becomes @c macos
-- @c x86_64 / @c amd64 become @c x64; @c aarch64 becomes @c arm64
-- Visual Studio toolsets @c vc* become @c msvc
-
-Examples:
-
-- @c windows-x64-msvc-md
-- @c windows-x64-msvc-mdd
-- @c macos-arm64-clang
-- @c linux-x64-clang
-
-Windows always has a suffix for the C runtime. A debug build without
-optimization maps to @c mdd, otherwise @c md. Other operating systems omit the
-suffix until a second runtime variant exists. The project's debug/release
-setting and that Windows suffix are separate: on Linux and macOS the same
-folder is used for both debug and release builds.
-
-The default location is @c prebuilt/<name> in the project root. The download
-uses the release tag @c PREBUILT_NAME, which is @c prebuilt-deps- followed by
-@c PREBUILT_RELEASE (default @c 2026.12.0, so the tag is
-@c prebuilt-deps-2026.12.0).
-Published dependency tags have the form @c prebuilt-deps-YYYY.MM.N: the month is always two
-digits, and @c N starts at @c 0 for the first bundle of that month. The
-archive URL ends with the tag and the platform name:
-
-@verbatim
-https://github.com/Pt-Framework/Pt/releases/download/<PREBUILT_NAME>/<name>.tar.gz
-@endverbatim
-
-The checksum is the same URL with @c .sha256 appended, for example
-@c windows-x64-msvc-md.tar.gz.sha256. That file is one line, the SHA-256
-of the archive. After a download Jam stores the same line at
-@c prebuilt/<name>/meta/sha256. A configure with @c --prebuilt-update
-compares the two lines.
-The archive also contains @c meta/format, @c meta/version and @c meta/id,
-each one line. @c format is @c 1. @c version is the release tag without
-the @c prebuilt-deps- prefix. @c id is the platform folder name.
-
-Settings made explicitly always win. The component variables of a package
-(for example @c zlib.INCLUDES, @c zlib.LOCATION or @c zlib.REQUIRES, see
-@ref jam-prebuilt-page-Manifest) set on the command line, in the environment,
-in @c Jamlocal or in a file passed with @c --include are not replaced by the
-bundle. A flag that builds a package from sources in the tree also skips the
-bundle for that package. The following commands keep a hand-chosen zlib or
-build zlib from sources, while still using the bundle for the other libraries:
-
-@code
-./jam.sh configure --with-prebuilt -szlib.INCLUDES=/opt/zlib/include
-./jam.sh configure --with-prebuilt --with-inline-zlib
-@endcode
-
-@c --include=<file> hands package descriptions to configure, see
-@ref jam-usage. The file uses the same variables as a manifest, but with
-absolute paths and @c ?= assignments. A package manager integration can use it
-for dependencies that live outside a bundle, see @ref jam-prebuilt-page-Conan.
-
-Flags such as @c --with-inline-zlib, @c --with-inline-libpng,
-@c --with-inline-libjpeg and @c --with-inline-freetype skip the corresponding
-Configure probe and build that package from sources in the tree.
-
-For zlib, png, jpeg and FreeType, configure looks for each library in this
-order:
-
-@verbatim
---with-inline-xxx  ->  Builtin-Configure
-        |
-        |  else
-        v
-Prebuilt-Enable (only with --with-prebuilt)  ->  *-Configure pkg
-        |
-        |  else
-        v
-Builtin-Configure fallback
-@endverbatim
-
-@c Prebuilt-Enable fills only still-empty package and component variables.
-@c *-Configure pkg then reads those values: prebuilt paths, @c -s hints, or an
-empty system probe (pkg-config and compiler paths). There is no fallback from
-one platform folder to another. If the chosen folder is missing, configure
-downloads it; it reports an error only when that download fails. If the
-probe fails, zlib, png, jpeg and FreeType fall
-back to sources in the tree.
-
-OpenSSL and mbedTLS are the Pt-Ssl backends. Builtin runs only for
-@c --with-inline-openssl or @c --with-inline-mbedtls. @c --with-openssl and
-@c --with-mbedtls name the prebuilt or system backend. With no SSL flag,
-configure probes openssl, then mbedtls, then @c nossl.
+- @ref jam-prebuilt-page-Layout
+- @ref jam-prebuilt-page-Manifest
+- @ref jam-prebuilt-page-Configure
+- @ref jam-prebuilt-page-Fetching
+- @ref jam-prebuilt-page-API
+- @ref jam-prebuilt-page-Deploy
+- @ref jam-prebuilt-page-Produce
 
 @section jam-prebuilt-page-Layout Bundle Directory Layout
 
-One platform and configuration is one directory and one tar.gz archive. The
-manifest declares every path explicitly, package names do not determine
-physical directories. The Conan @c jam-prebuilt deployer keeps complete native
-package trees in one directory per package, for example:
+One platform and configuration is one directory and one @c .tar.gz archive.
+The manifest declares every path explicitly; package names do not determine
+physical directories. One common layout keeps complete native package trees in
+one directory per package:
 
 @verbatim
-prebuilt/<name>/
+prebuilt/<id>/
   meta/format
   meta/version
   meta/id
@@ -184,21 +60,23 @@ prebuilt/<name>/
 This is one possible layout, not a format requirement. Every path in the
 manifest is relative to the bundle root and uses @c / regardless of the host
 OS. The importer converts them to native paths. A path must not be absolute,
-contain @c .. , a drive colon or a backslash. A bundle can be moved as a whole.
+contain @c .. , a drive colon, or a backslash.
 
-The project calls @c Prebuilt-Import root for each required bundle. That rule
-reads @c meta/format, includes @c prebuilt.jam and assigns
-@c prebuilt.<pkg>.ROOT to its packages. This root is importer state, not a
-manifest field. Repeating an import with the same root does nothing. Import
-all required bundles before enabling packages. The caller is responsible for
-compatible bundles, unique package names across them and the import order.
+The @c meta directory contains single-line plain text files:
+
+- @c meta/format -- manifest format version. @c Prebuilt-Import requires @c 1.
+- @c meta/version -- bundle release version string (optional for hand-made
+  bundles, checked by @c Prebuilt-Exists when a version is supplied).
+- @c meta/id -- bundle platform identity, typically matching @c Prebuilt-Id.
+- @c meta/sha256 -- SHA-256 checksum line written by @c Prebuilt-Fetch-Url
+  after downloading an archive, and checked by @c Prebuilt-Exists.
 
 @section jam-prebuilt-page-Manifest The prebuilt.jam Manifest
 
-The manifest follows the CPS model: a package has components, a component has
-a type, locations, usage requirements and requirements on other components.
-The names are the variables of @c package.jam without the @c prebuilt.
-prefix.
+The manifest follows the CPS component model: a package has components, and a
+component has a type, artifact locations, usage requirements, and requirements
+on other components. The variable names are the properties of
+@ref jam-packages-page-Model "package.jam" with a @c prebuilt. prefix:
 
 @verbatim
 prebuilt.ID = <bundle identity> ;
@@ -223,21 +101,20 @@ prebuilt.<component>.LINK_FLAGS    = <linker flags> ;
   @c pkg, so a single-library package uses @c prebuilt.zlib.TYPE and
   @c prebuilt.zlib.LOCATION. @c COMPONENTS lists the names without the
   package prefix.
-- @c LOCATION is the file that is loaded at run time, the DLL of a Windows
-  shared library. @c LINK_LOCATION is the import library, which a Windows
-  consumer links against. Static libraries have only @c LOCATION. A package with
-  several libraries is an @c interface component that requires one artifact
-  component per library.
-- @c REQUIRES names components whose includes, definitions and link arguments
+- @c LOCATION is the file loaded at run time (for example a shared library DLL
+  or SO, or a static archive). @c LINK_LOCATION is the separate link artifact
+  such as a Windows import library. Static libraries have only @c LOCATION. A
+  package with several libraries can expose one artifact component per library
+  and optionally group them behind an @c interface component.
+- @c REQUIRES names components whose includes, definitions, and link arguments
   a consumer needs too. @c DYLD_REQUIRES names components that only the
-  loader needs at run time, so they are deployed with the consumer but do not
-  change its compile and link arguments. A dependency on a package with several
-  components lists the components.
-- @c DEPENDS lists the direct dependency packages. A package listed here
-  that is not part of the bundle must come from another bundle or from the
+  dynamic loader needs at run time, so they are deployed with the consumer but
+  do not change its compile and link arguments.
+- @c DEPENDS lists the direct dependency packages. A package listed here that
+  is not part of the bundle must come from another imported bundle or from the
   system.
-- @c LINK_FLAGS carry system libraries, for example
-  @c /DEFAULTLIB:crypt32.lib on MSVC.
+- @c LINK_FLAGS carry native linker flags such as system libraries (for
+  example @c /DEFAULTLIB:crypt32.lib on MSVC).
 - Empty properties are omitted.
 
 @verbatim
@@ -278,20 +155,78 @@ prebuilt.openssl.crypto.DYLD_REQUIRES = zlib ;
 
 @section jam-prebuilt-page-Configure Configure Integration
 
-@c Prebuilt-Enable pkg copies the package variables @c VERSION, @c COMPONENTS
-and @c DEPENDS and the component variables into the common
-@c pkg.* and @c pkg.component.* variables, for the package and for the
-packages it depends on. A variable that is already set, for example by
-@c -s, @c Jamlocal or @c --include, is kept. Paths are resolved against the
-root of the bundle that provides the package. @c Prebuilt-Enable sets neither
-@c TARGET nor @c FOUND. The package's configure rule (for example
-@c ZLib-Configure) tests the declared components with the compiler and sets
-@c pkg.FOUND through @c Package-Configure, which also persists the values in
-the configuration.
+Load @c prebuilt.jam in the project's @c Jamconfigure and call
+@c Prebuilt-Import for each required bundle directory:
 
-Prebuilt packages and packages built from sources in the tree use the same
-variables, so a consumer cannot tell them apart. See @c package.jam for the
-@c Package-* rules.
+@code
+Load prebuilt.jam ;
+
+Prebuilt-Import $(PREBUILT_ROOT) ;
+@endcode
+
+@c Prebuilt-Import verifies @c meta/format, includes @c prebuilt.jam, and
+records @c prebuilt.<pkg>.ROOT for every package in the bundle. Repeating an
+import with the same root does nothing. Import all required bundles before
+enabling packages. The caller is responsible for compatible bundles, unique
+package names across them, and the import order.
+
+Before probing a library with its @c *-Configure rule, call
+@c Prebuilt-Enable:
+
+@code
+Prebuilt-Enable zlib ;
+WITH_ZLIB = [ ZLib-Configure zlib ] ;
+@endcode
+
+@c Prebuilt-Enable copies the package variables (@c VERSION, @c COMPONENTS,
+@c DEPENDS) and component variables into the common @c pkg.* and
+@c pkg.component.* variables for @c pkg and all packages in its dependency
+graph. Any variable that is already set -- for example via @c -s, @c Jamlocal,
+or @c --include=<file> -- is left unchanged so explicit overrides always win.
+Relative paths are resolved against the root of the bundle that provides each
+package. @c Prebuilt-Enable sets neither @c TARGET nor @c FOUND. The
+library's @c *-Configure rule then validates the declared components with the
+compiler and persists them through @c Package-Configure.
+
+Prebuilt packages, builtin packages, and system packages all publish the same
+variables, so consumer @c Jamfile scripts cannot tell them apart. See
+@ref jam-packages-page for the package and component model and @c Package-*
+rules, and @ref jam-builtin-page for source-built packages.
+
+@section jam-prebuilt-page-Fetching Platform Identities and Remote Fetching
+
+@c Prebuilt-Id builds a canonical platform tuple @c os-arch-toolset (with an
+optional @c -abi suffix) from @c TARGET_OS, @c TARGET_OSPLAT, and @c TOOLSET:
+
+- @c nt and @c win32 map to @c windows; @c macosx maps to @c macos.
+- @c x86_64 and @c amd64 map to @c x64; @c aarch64 maps to @c arm64.
+- Visual Studio toolsets @c vc* map to @c msvc.
+
+Examples: @c windows-x64-msvc-md, @c windows-x64-msvc-mdd,
+@c macos-arm64-clang, @c linux-x64-clang. Whether an ABI suffix is passed (for
+example to distinguish dynamic C runtimes on Windows) is decided by the
+project's @c Jamconfigure.
+
+@c Prebuilt-Exists checks whether a bundle directory has @c meta/sha256 and,
+if a version argument is supplied, whether @c meta/version matches it.
+@c Prebuilt-Fetch-Url fetches @c <url>.sha256 first, compares it with
+@c <root>/meta/sha256, and downloads and unpacks @c <url> only when the
+checksums differ (writing the new checksum to @c meta/sha256). A project can
+combine both rules to work offline when a matching bundle is already cached
+and fetch only when missing or explicitly updating:
+
+@code
+local id = [ Prebuilt-Id $(abi) ] ;
+local root = [ FDirName $(TOP) prebuilt $(id) ] ;
+
+if $(PREBUILT_UPDATE) || ! [ Prebuilt-Exists $(root) : $(PREBUILT_VERSION) ]
+{
+    local url = $(PREBUILT_BASE_URL)/$(id:S=.tar.gz) ;
+    Prebuilt-Fetch-Url $(url) : $(root) ;
+}
+
+Prebuilt-Import $(root) ;
+@endcode
 
 @section jam-prebuilt-page-API Jam Rules
 
@@ -303,23 +238,26 @@ variables, so a consumer cannot tell them apart. See @c package.jam for the
 - @c Prebuilt-Version ( root ) \n
   Returns the content of @c meta/version.
 - @c Prebuilt-Fetch-Url ( url : root : headers * ) \n
-  Downloads and unpacks the archive when the remote checksum differs from
+  Downloads and unpacks the archive when the remote @c .sha256 differs from
   @c meta/sha256. Returns @c root when fetched, empty otherwise.
 - @c Prebuilt-Import ( root ) \n
   Registers the bundle at @c root after checking @c meta/format.
 - @c Prebuilt-Packages \n
-  Returns the names of all imported packages.
+  Returns the names of all imported packages in import order.
 - @c Prebuilt-Path ( root : path ) / @c Prebuilt-Paths ( root : paths * ) \n
   Resolve bundle-relative paths to native paths and reject invalid ones.
 - @c Prebuilt-Enable ( pkg ) \n
-  Fills the package variables for @c pkg and its dependencies. Returns @c pkg
-  when an imported bundle lists it, otherwise empty.
+  Fills still-empty package and component variables for @c pkg and its
+  dependencies. Returns @c pkg when an imported bundle lists it, otherwise
+  empty.
 
 @section jam-prebuilt-page-Deploy Deployment
 
-The runtime files of the packages that are used are copied next to the build
-output and installed. A consumer collects the components, follows
-@c REQUIRES and @c DYLD_REQUIRES and asks for their runtime files:
+Runtime files of shared dependencies are copied next to the build output and
+installed alongside binaries. A project collects the components of its
+available packages, expands both @c REQUIRES and @c DYLD_REQUIRES with
+@c Package-RuntimeRequirements-Of, and asks for their runtime files with
+@c Package-RuntimeFiles-Of:
 
 @code
 local runtime ;
@@ -338,22 +276,25 @@ for local file in [ Package-RuntimeFiles-Of $(runtime) ]
 }
 @endcode
 
-The Jamfile of Pt does this for the dependencies of the build. Because the
-rules use the common package variables, it works the same for a bundle, for a
-package described by @c --include and for a system library.
+Because these rules operate on the common package variables, deployment works
+identically for prebuilt bundles, packages supplied via @c --include, and
+system libraries.
 
 @section jam-prebuilt-page-Produce Creating Prebuilt Dependencies
 
-A bundle is any directory that follows the layout above. It can be written by
-hand. The Conan extensions in @c conan/extensions create bundles from a Conan
-dependency graph without a separate packaging step.
+A bundle is any directory that follows the layout and manifest format above
+and can be assembled by hand or by any packaging tool. For Conan-based builds,
+a pair of independent Conan extensions -- the @c jam-prebuilt deployer and the
+@c JamPrebuilt generator -- can produce either a local @c packages.jam file
+for @c --include or a complete relocatable bundle directly from a Conan
+dependency graph.
 
 @subsection jam-prebuilt-page-Conan Conan Extensions
 
 Install the extensions into the Conan home once:
 
 @code
-conan config install conan/extensions --target-folder=extensions
+conan config install path/to/extensions --target-folder=extensions
 @endcode
 
 The deployer and the generator are independent. Each works with other Conan
@@ -369,77 +310,53 @@ deployers and generators, and neither needs the other.
 - The @c JamPrebuilt generator (@c -g JamPrebuilt) builds one package model
   from @c cpp_info and the requirement traits and renders it.
 
-Without further configuration, @c JamPrebuilt writes
-@c packages.jam to the generators folder. It contains the package variables
-with absolute native paths of the package folders, as seen after any deployer,
-and assigns them with @c ?=. Pass it to configure:
+Without further configuration, @c JamPrebuilt writes @c packages.jam to the
+generators folder. It contains the package variables with absolute native
+paths of the package folders, as seen after any deployer, and assigns them
+with @c ?=. Pass it to configure with @c --include:
 
 @code
-conan install conan --build=missing -g JamPrebuilt
-jam.bat configure -sCONFIG=debug --debug --include=<generators folder>/packages.jam
+conan install . --build=missing -g JamPrebuilt
+./jam.sh configure -sCONFIG=debug --debug --include=<generators folder>/packages.jam
 @endcode
 
-This is how the @c pt recipe passes its dependencies to Jam.
-
 With @c user.jam_prebuilt:root, the generator writes a relocatable bundle
-into that root, normally the deployer folder. Every package folder has to
-be inside the root. It writes @c prebuilt.jam, @c meta/format, @c meta/id,
-@c meta/version and a CPS document @c <package>/cps/<name>.cps for each package.
-@c user.jam_prebuilt:id and @c user.jam_prebuilt:version are required then.
-@c user.jam_prebuilt:names maps Conan package names to the exported package
-names, for example @c {"pt":"Pt"}.
+into that root, normally the deployer folder. Every package folder has to be
+inside the root. It writes @c prebuilt.jam, @c meta/format, @c meta/id,
+@c meta/version, and a CPS document @c <package>/cps/<name>.cps for each
+package. @c user.jam_prebuilt:id and @c user.jam_prebuilt:version are
+required in this mode. @c user.jam_prebuilt:names optionally maps Conan
+package names to exported package names (for example @c {"mylib":"MyLib"}).
 
-The Conan requirement traits map to the component requirements:
+The Conan requirement traits map to component requirements:
 
 - A dependency that exports headers and libraries to its consumer
-  (@c transitive_headers and @c transitive_libs) is a @c requires entry in CPS and
-  in @c REQUIRES in Jam.
-- A dependency that exports only headers is @c compile_requires in CPS, one that
-  exports only libraries is @c link_requires. Jam has no separate fields and
-  merges both with @c requires into @c REQUIRES.
+  (@c transitive_headers and @c transitive_libs) is a @c requires entry in CPS
+  and @c REQUIRES in Jam.
+- A dependency that exports only headers is @c compile_requires in CPS, and
+  one that exports only libraries is @c link_requires. Jam has no separate
+  fields and merges both with @c requires into @c REQUIRES.
 - A shared dependency without compile or link export that is needed by the
   loader is @c dyld_requires in CPS and @c DYLD_REQUIRES in Jam.
-- A Conan component requirement on a local component is a requirement on that
-  component of the same package. A requirement on @c pkg::comp names a component
-  of another package. @c pkg::pkg of a package without components names its
-  single component.
+- A Conan component requirement on a local component targets that component of
+  the same package. A requirement on @c pkg::comp names a component of another
+  package. @c pkg::pkg of a package without components names its single
+  component.
 
 The generator finds the import library and, for shared libraries on Windows,
 the DLL of every library name in @c cpp_info.libs. A DLL whose name differs
 from the library name is found through the name stored in the import library.
-Compile and link flags that contain absolute paths cannot be relocated and
-are rejected for a bundle.
+Compile and link flags that contain absolute paths cannot be relocated and are
+rejected when generating a bundle.
 
-Example for the dependencies bundle:
+Example command producing a relocatable bundle:
 
 @code
-conan install conan/deps <profiles and settings> `
-    -c:a tools.graph:skip_binaries=False `
-    -c user.jam_prebuilt:root=$bundle -c user.jam_prebuilt:id=windows-x64-msvc-md `
-    -c user.jam_prebuilt:version=2026.12.0 `
-    --deployer=jam-prebuilt --deployer-folder=$bundle --output-folder=$bundle `
+conan install . <profiles and settings> \
+    -c:a tools.graph:skip_binaries=False \
+    -c user.jam_prebuilt:root=$bundle \
+    -c user.jam_prebuilt:id=windows-x64-msvc-md \
+    -c user.jam_prebuilt:version=1.0.0 \
+    --deployer=jam-prebuilt --deployer-folder=$bundle --output-folder=$bundle \
     -g JamPrebuilt
 @endcode
-
-@subsection jam-prebuilt-page-ConanReleases Release Workflows
-
-The workflows @c release-pt-deps.yml and @c release-pt.yml share the
-composite action @c .github/actions/setup-conan, which installs Conan, the
-build tools and the extensions. Both build the Windows variants @c md and
-@c mdd.
-
-- The dependencies workflow installs @c conan/deps with the @c jam-prebuilt
-  deployer and the @c JamPrebuilt generator and publishes the archive, its
-  checksum and the Conan lockfile. A committed
-  @c conan/deps/<id>.conan.lock freezes the versions.
-- The Pt workflow builds the @c pt recipe with @c conan create, then installs
-  @c pt with the deployer, @c JamPrebuilt, @c CMakeDeps and @c MSBuildDeps. The
-  bundle contains Pt and its dependencies, with the CMake files in
-  @c cmake and @c Pt.props at the root. The package @c pt is exported as
-  @c Pt.
-
-Both workflows unpack the archive like a download and run
-@c .github/scripts/validate-prebuilt.ps1. The script checks the metadata and the CPS
-documents and lets @c jam configure take the dependencies from the bundle.
-A package that is not found in the bundle fails the test instead of being built
-from sources.

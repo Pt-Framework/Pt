@@ -34,6 +34,8 @@
       <li><a href="jam-tutorial.html">Tutorial</a></li>
       <li><a href="jam-usage.html">Basic Usage</a></li>
       <li><a href="jam-jamfile.html">Using the Jambase</a></li>
+      <li><a href="jam-packages-page.html">Packages</a></li>
+      <li><a href="jam-builtin-page.html">Builtin Packages</a></li>
       <li><a href="jam-prebuilt-page.html">Prebuilt Dependencies</a></li>
     </ul>
   </div>

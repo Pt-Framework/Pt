@@ -327,7 +327,7 @@ if ! $(WITH_BUILTIN_ZLIB)
 
 if ! $(WITH_ZLIB)
 {
-    WITH_ZLIB = [ Builtin-Configure zlib : $(PT_TOP) src zlib ] ;
+    WITH_ZLIB = [ Builtin-Configure zlib : PT_TOP src zlib ] ;
 }
 
 Package-Status zlib ;
@@ -353,7 +353,7 @@ if ! $(WITH_BUILTIN_PNG)
 
 if ! $(WITH_PNG)
 {
-    WITH_PNG = [ Builtin-Configure libpng : $(PT_TOP) src libpng ] ;
+    WITH_PNG = [ Builtin-Configure libpng : PT_TOP src libpng ] ;
 }
 
 Package-Status libpng ;
@@ -379,7 +379,7 @@ if ! $(WITH_BUILTIN_JPEG)
 
 if ! $(WITH_JPEG)
 {
-    WITH_JPEG = [ Builtin-Configure libjpeg : $(PT_TOP) src libjpeg ] ;
+    WITH_JPEG = [ Builtin-Configure libjpeg : PT_TOP src libjpeg ] ;
 }
 
 Package-Status libjpeg ;
@@ -405,7 +405,7 @@ if ! $(WITH_BUILTIN_FREETYPE)
 
 if ! $(WITH_FREETYPE)
 {
-    WITH_FREETYPE = [ Builtin-Configure freetype : $(PT_TOP) src freetype ] ;
+    WITH_FREETYPE = [ Builtin-Configure freetype : PT_TOP src freetype ] ;
 }
 
 Package-Status freetype : FreeType ;
@@ -424,7 +424,7 @@ EchoOption --with-mbedtls : "Using mbedTLS" : [ HasOption --with-mbedtls ] ;
 
 if ! $(WITH_SSL) && --with-inline-openssl in $(ARGV)
 {
-    if [ Builtin-Configure openssl : $(PT_TOP) src openssl ]
+    if [ Builtin-Configure openssl : PT_TOP src openssl ]
     {
         WITH_SSL = yes ;
         PT_SSL_IMPL = openssl ;
@@ -447,7 +447,7 @@ if ! $(WITH_SSL) && --with-openssl in $(ARGV)
 
 if ! $(WITH_SSL) && --with-inline-mbedtls in $(ARGV)
 {
-    if [ Builtin-Configure mbedtls : $(PT_TOP) src mbedtls ]
+    if [ Builtin-Configure mbedtls : PT_TOP src mbedtls ]
     {
         WITH_SSL = yes ;
         PT_SSL_IMPL = mbedtls ;

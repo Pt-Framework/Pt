@@ -2,5 +2,5 @@
 
 Package-SetComponents libjpeg : libjpeg ;
 Package-SetType-Of libjpeg : archive ;
-Package-SetIncludes-Of libjpeg : [ Builtin-Top libjpeg ] ;
+Package-SetIncludes-Of libjpeg : [ Builtin-Path libjpeg ] ;
 Package-SetTarget-Of libjpeg : libjpeg ;

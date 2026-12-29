@@ -6,7 +6,7 @@
 # prefer openssl configuration for TARGET_OS over OS family (PT_SYSTEM)
 #
 
-local top = [ Builtin-Top openssl ] ;
+local top = [ Builtin-Path openssl ] ;
 local opensslconf_target = [ FDirName $(top) opensslconf-$(TARGET_OS:L)-$(TARGET_OSPLAT:L).h ] ;
 
 if ! [ CHECK_IF_FILE $(opensslconf_target) ]

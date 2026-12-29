@@ -2,7 +2,7 @@
 
 Package-SetComponents freetype : freetype ;
 Package-SetType-Of freetype : archive ;
-Package-SetIncludes-Of freetype : [ FDirName [ Builtin-Top freetype ] include ] ;
+Package-SetIncludes-Of freetype : [ Builtin-Path freetype : include ] ;
 Package-SetTarget-Of freetype : freetype ;
 Package-SetDepends freetype : zlib ;
 Package-SetRequires-Of freetype : zlib ;

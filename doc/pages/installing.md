@@ -13,6 +13,8 @@ process consists of the following four steps:
     <LI>
         <b><a href="#configuring">Configuring the Build</a></b>
     <LI>
+        <b><a href="#dependencies">Dependencies</a></b>
+    <LI>
         <b><a href="#building">Building</a></b>
     <LI>
         <b><a href="#testing">Build Verification</a></b>
@@ -168,6 +170,92 @@ jam.bat status
 @code
 ./jam.sh status
 @endcode
+
+@section dependencies Dependencies
+
+Platinum resolves third-party dependencies such as zlib, libpng, libjpeg,
+FreeType, and SSL backends (OpenSSL or mbedTLS) during configure. Dependencies
+can come from the system, from a prebuilt dependency bundle, from explicit
+@c -s or @c --include overrides, or from inline source trees in @c src/. See
+@ref jam-packages-page, @ref jam-builtin-page, and @ref jam-prebuilt-page for
+the underlying Jam mechanisms.
+
+@subsection prebuilt_dependencies Prebuilt Dependencies
+
+Prebuilt bundles are stored under @c prebuilt/<id> in the repository root and
+are enabled with @c --with-prebuilt. When the matching folder is already
+present and its @c meta/version matches @c PREBUILT_RELEASE, configure uses it
+offline; otherwise it downloads the archive from GitHub Releases:
+
+@code
+jam.bat configure --with-prebuilt
+./jam.sh configure --with-prebuilt
+@endcode
+
+An explicit bundle identity pins the folder under @c prebuilt:
+
+@code
+./jam.sh configure --with-prebuilt=windows-x64-msvc-md
+./jam.sh configure --with-prebuilt=macos-arm64-clang
+@endcode
+
+On Windows, the identity appends a C runtime suffix: @c mdd for debug builds
+without optimization, and @c md otherwise. Other operating systems omit the
+ABI suffix and share one folder between debug and release builds.
+
+The download uses the release tag @c PREBUILT_NAME, formed as
+@c prebuilt-deps- followed by @c PREBUILT_RELEASE (default @c 2026.12.0, giving
+@c prebuilt-deps-2026.12.0), with archive URL:
+
+@verbatim
+https://github.com/Pt-Framework/Pt/releases/download/<PREBUILT_NAME>/<id>.tar.gz
+@endverbatim
+
+- To stay offline with a locally installed bundle older than the default
+  @c PREBUILT_RELEASE, pass its @c meta/version explicitly:
+  @code
+  ./jam.sh configure --with-prebuilt -sPREBUILT_RELEASE=<installed version>
+  @endcode
+- To check the server for an updated archive when the folder already exists,
+  add @c --prebuilt-update (modifies @c --with-prebuilt only; fails configure
+  if the server cannot be reached):
+  @code
+  ./jam.sh configure --with-prebuilt --prebuilt-update
+  @endcode
+- Explicit package variables set via @c -s, environment variables, @c Jamlocal,
+  or @c --include=<file> always take precedence over the bundle:
+  @code
+  ./jam.sh configure --with-prebuilt -szlib.INCLUDES=/opt/zlib/include
+  ./jam.sh configure --with-prebuilt --with-inline-zlib
+  @endcode
+
+@subsection inline_dependencies Inline Source Libraries and Resolution Order
+
+Flags @c --with-inline-zlib, @c --with-inline-libpng, @c --with-inline-libjpeg,
+and @c --with-inline-freetype skip prebuilt and system discovery and build the
+corresponding library from sources in @c src/. Without an inline flag,
+configure looks for zlib, libpng, libjpeg, and FreeType in this order:
+
+@verbatim
+--with-inline-<pkg>  ->  Builtin-Configure
+        |
+        |  else
+        v
+Prebuilt-Enable (only with --with-prebuilt)  ->  *-Configure <pkg>
+        |
+        |  else
+        v
+Builtin-Configure fallback
+@endverbatim
+
+@subsection ssl_backends SSL Backends
+
+OpenSSL and mbedTLS are the backends for @c Pt-Ssl. Inline source builds run
+only when requested explicitly with @c --with-inline-openssl or
+@c --with-inline-mbedtls. The options @c --with-openssl and @c --with-mbedtls
+select the corresponding prebuilt or system backend. When no SSL flag is
+given, configure probes OpenSSL first, then mbedTLS, and falls back to
+@c nossl.
 
 
 @section building Building

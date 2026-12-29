@@ -1,4 +1,4 @@
-SubDir libpng.TOP ;
+SubDir [ Builtin-Top libpng ] ;
 
 local deps = [ Package-Requirements-Of libpng ] ;
 SubDirHdrs [ Package-Includes-Of $(deps) ] ;

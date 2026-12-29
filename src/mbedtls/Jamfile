@@ -1,4 +1,4 @@
-SubDir mbedtls.TOP ;
+SubDir [ Builtin-Top mbedtls ] ;
 
 SubDirHdrs [ Package-Includes-Of mbedtls.archive ] ;
 
@@ -7,7 +7,7 @@ if [ Builtin-Get mbedtls : OUTPUT_OBJECT ]
     SubDirObjects [ Builtin-Get mbedtls : OUTPUT_OBJECT ] mbedtls ;
 }
 
-MBEDTLS_SUBDIR   = [ FDirName [ Builtin-Top mbedtls ] library ] ;
+MBEDTLS_SUBDIR   = [ Builtin-Path mbedtls : library ] ;
 MBEDTLS_SOURCES += [ GLOB $(MBEDTLS_SUBDIR) : *.c  ] ;
 
 Library mbedtls : $(MBEDTLS_SOURCES) ;

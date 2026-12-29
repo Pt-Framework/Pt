@@ -9,5 +9,5 @@ if ! $(PRELIB)
 
 Package-SetComponents zlib : zlib ;
 Package-SetType-Of zlib : archive ;
-Package-SetIncludes-Of zlib : [ Builtin-Top zlib ] ;
+Package-SetIncludes-Of zlib : [ Builtin-Path zlib : content ] ;
 Package-SetTarget-Of zlib : $(target) ;
