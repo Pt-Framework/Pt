@@ -22,7 +22,7 @@ class WebSocketChannel;
 /** @internal
     @brief Output buffer for WebSocket messages.
 */
-class WebSocketMessageBuffer : public std::streambuf
+class PT_HTTP_API WebSocketMessageBuffer : public std::streambuf
 {
     public:
         //! @brief Constructs an empty buffer.
@@ -51,7 +51,11 @@ class WebSocketMessageBuffer : public std::streambuf
         virtual int_type underflow();
 
     private:
+        void compact();
+
+    private:
         std::vector<char> _payload;
+        std::size_t       _offset;
 };
 
 

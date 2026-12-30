@@ -3,6 +3,7 @@
 */
 
 #include <Pt/Http/WebSocketMessage.h>
+#include <cstring>
 #include <stdexcept>
 
 namespace Pt {
@@ -10,7 +11,10 @@ namespace Pt {
 namespace Http {
 
 WebSocketMessageBuffer::WebSocketMessageBuffer()
+: _offset(0)
 {
+    setp(0, 0);
+    setg(0, 0, 0);
 }
 
 
@@ -22,6 +26,7 @@ WebSocketMessageBuffer::~WebSocketMessageBuffer()
 void WebSocketMessageBuffer::discard()
 {
     _payload.clear();
+    _offset = 0;
     setp(0, 0);
     setg(0, 0, 0);
 }
@@ -41,35 +46,44 @@ void WebSocketMessageBuffer::discard(std::size_t n)
     if(take == 0)
         return;
 
-    if(take >= _payload.size())
+    _offset += take;
+    if(_offset >= _payload.size())
     {
-        discard();
-        return;
+        _payload.clear();
+        _offset = 0;
     }
-
-    _payload.erase(_payload.begin(),
-                   _payload.begin() + static_cast<std::ptrdiff_t>(take));
-    setp(0, 0);
-    setg(0, 0, 0);
 }
 
 
 std::size_t WebSocketMessageBuffer::size() const
 {
-    WebSocketMessageBuffer* self = const_cast<WebSocketMessageBuffer*>(this);
-    if( self->pptr() && self->pbase() )
-        return static_cast<std::size_t>(self->pptr() - self->pbase());
-
-    return _payload.size();
+    return _payload.size() - _offset;
 }
 
 
 const char* WebSocketMessageBuffer::data() const
 {
-    if( _payload.empty() )
+    if(_offset >= _payload.size())
         return 0;
 
-    return &_payload[0];
+    return &_payload[_offset];
+}
+
+
+void WebSocketMessageBuffer::compact()
+{
+    if(_offset == 0)
+        return;
+
+    const std::size_t live = _payload.size() - _offset;
+    if(_offset < live)
+        return;
+
+    if(live != 0)
+        std::memmove(&_payload[0], &_payload[_offset], live);
+
+    _payload.resize(live);
+    _offset = 0;
 }
 
 
@@ -78,22 +92,19 @@ WebSocketMessageBuffer::int_type WebSocketMessageBuffer::overflow(int_type ch)
     if( ch == traits_type::eof() )
         return traits_type::not_eof(ch);
 
-    std::size_t off = pptr() ? static_cast<std::size_t>(pptr() - pbase())
-                             : _payload.size();
+    compact();
     _payload.push_back( static_cast<char>(ch) );
-    setp(&_payload[0], &_payload[0] + _payload.size());
-    pbump( static_cast<int>(off + 1) );
     return ch;
 }
 
 
 std::streamsize WebSocketMessageBuffer::xsputn(const char* data, std::streamsize n)
 {
-    std::size_t off = pptr() ? static_cast<std::size_t>(pptr() - pbase())
-                             : _payload.size();
+    if(n <= 0)
+        return 0;
+
+    compact();
     _payload.insert(_payload.end(), data, data + n);
-    setp(&_payload[0], &_payload[0] + _payload.size());
-    pbump( static_cast<int>(off + static_cast<std::size_t>(n)) );
     return n;
 }
 

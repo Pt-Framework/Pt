@@ -33,69 +33,864 @@ const std::size_t MaxFramePayload = 4096;
 class WebSocketChannel::Sentry
 {
     public:
-        Sentry(Sentry*& sentry)
+        explicit Sentry(Sentry*& head)
         : _deleted(false)
-        , _sentry(sentry)
+        , _head(head)
+        , _prev(head)
         {
-            sentry = this;
+            _head = this;
         }
 
         ~Sentry()
         {
             if( ! _deleted )
-                this->detach();
+                _head = _prev;
         }
 
         bool operator!() const
         { return _deleted; }
 
-        void detach()
+        void detachAll()
         {
-            _sentry = 0;
-            _deleted = true;
+            Sentry* cur = this;
+            while(cur)
+            {
+                cur->_deleted = true;
+                cur = cur->_prev;
+            }
+
+            _head = 0;
         }
 
-        bool _deleted;
-        Sentry*& _sentry;
+    private:
+        bool     _deleted;
+        Sentry*& _head;
+        Sentry*  _prev;
 };
 
 ///////////////////////////////////////////////////////////////////////
 // WebSocketChannel::Output
 ///////////////////////////////////////////////////////////////////////
 
-WebSocketChannel::Output::Output()
-: _opcode(0)
-, _fin(true)
-, _size(0)
+void WebSocketChannel::Output::write(std::streambuf& sb, bool masking,
+                                     System::Random& random) const
+{
+    if(masking)
+        _frame.write(sb, random.get<Pt::uint32_t>());
+    else
+        _frame.write(sb);
+}
+
+
+void WebSocketChannel::Output::onSent()
+{
+    setFinished();
+    notify();
+}
+
+
+void WebSocketChannel::Output::onFailed(std::exception_ptr error)
+{
+    setFailed(error);
+    notify();
+}
+
+///////////////////////////////////////////////////////////////////////
+// WebSocketChannel::Input
+///////////////////////////////////////////////////////////////////////
+
+void WebSocketChannel::Input::onFailed(std::exception_ptr error)
+{
+    setFailed(error);
+    notify();
+}
+
+///////////////////////////////////////////////////////////////////////
+// WebSocketChannel::Send
+///////////////////////////////////////////////////////////////////////
+
+WebSocketChannel::Send::Send(WebSocketChannel& channel)
+: _channel(channel)
+, _inMessage(false)
+, _frameFin(true)
+, _frameSize(0)
 {
 }
 
 
-void WebSocketChannel::Output::set(unsigned opcode, bool fin)
+void WebSocketChannel::Send::open()
 {
-    std::size_t n = _message.pending();
-    if(n > MaxFramePayload)
-        n = MaxFramePayload;
-
-    _opcode = opcode;
-    _fin = fin;
-    _size = n;
+    Output::open();
+    _progress = WebSocketProgress();
+    _inMessage = false;
+    _frameFin = true;
+    _frameSize = 0;
 }
 
 
-void WebSocketChannel::Output::set(unsigned opcode, const char* data, std::size_t n)
+void WebSocketChannel::Send::close()
 {
-    _message.discard();
+    Output::close();
+    _message.clear();
+    _progress = WebSocketProgress();
+    _inMessage = false;
+    _frameFin = true;
+    _frameSize = 0;
+}
+
+
+void WebSocketChannel::Send::begin(bool finished)
+{
+    if( isClosed() )
+        throw std::logic_error("WebSocket is not open");
+
+    if( ! isIdle() )
+        throw std::logic_error("WebSocket send is outstanding");
+
+    if( isStopped() )
+        throw std::logic_error("WebSocket is closing");
+
+    if( std::exception_ptr failure = _channel.outputFailure() )
+        std::rethrow_exception(failure);
+
+    if( ! _inMessage )
+    {
+        WebSocketMessage::Type type = _message.type();
+        if(type != WebSocketMessage::Text && type != WebSocketMessage::Binary)
+            throw std::invalid_argument("WebSocket message type");
+    }
+
+    Output::begin();
+
+    const unsigned msgCode = _message.type() == WebSocketMessage::Text
+                           ? static_cast<unsigned>(Frame::Text)
+                           : static_cast<unsigned>(Frame::Binary);
+    const unsigned opcode = _inMessage ? static_cast<unsigned>(Frame::Continuation)
+                                       : msgCode;
+
+    const std::size_t pending = _message.pending();
+    const std::size_t chunkSize = pending > MaxFramePayload ? MaxFramePayload
+                                                            : pending;
+    const bool fin = finished && pending <= MaxFramePayload;
+
+    _progress = WebSocketProgress();
+    if(_inMessage)
+        _progress.setContinuation();
+    else
+        _progress.setHeader();
+
+    _frameFin = fin;
+    _frameSize = chunkSize;
+    _frame.set(Frame::Data, opcode, fin,
+               chunkSize != 0 ? _message.buffer().data() : 0,
+               chunkSize);
+
+    _channel.beginOutput(*this);
+}
+
+
+WebSocketProgress WebSocketChannel::Send::end()
+{
+    if( ! isReady() )
+        throw std::logic_error("WebSocket send is not ready");
+
+    Output::end();
+
+    _progress.setBody();
+    const bool done = _frameFin && _message.pending() == 0;
+    if(done)
+    {
+        _progress.setFinished();
+        _inMessage = false;
+    }
+    else
+    {
+        _inMessage = true;
+    }
+
+    WebSocketProgress progress = _progress;
+    if(done)
+        _progress = WebSocketProgress();
+
+    return progress;
+}
+
+
+void WebSocketChannel::Send::onSent()
+{
+    _message.discard(_frameSize);
+    Output::onSent();
+}
+
+///////////////////////////////////////////////////////////////////////
+// WebSocketChannel::PingInput
+///////////////////////////////////////////////////////////////////////
+
+WebSocketChannel::PingInput::PingInput(WebSocketChannel& channel)
+: _channel(channel)
+{
+}
+
+
+void WebSocketChannel::PingInput::onFrame(const Frame& frame)
+{
+    if( isStopped() )
+        return;
+
+    _channel.onPingReceived(frame);
+}
+
+///////////////////////////////////////////////////////////////////////
+// WebSocketChannel::PongInput
+///////////////////////////////////////////////////////////////////////
+
+WebSocketChannel::PongInput::PongInput(WebSocketChannel& channel)
+: _channel(channel)
+{
+}
+
+
+void WebSocketChannel::PongInput::onFrame(const Frame& frame)
+{
+    const char* data = frame.data();
+    std::string payload(data ? data : "", frame.size());
+    _channel.onPongReceived(payload);
+}
+
+///////////////////////////////////////////////////////////////////////
+// WebSocketChannel::Ping
+///////////////////////////////////////////////////////////////////////
+
+WebSocketChannel::Ping::Ping(WebSocketChannel& channel)
+: _channel(channel)
+{
+}
+
+
+void WebSocketChannel::Ping::begin(const char* payload, std::size_t n)
+{
+    if( isClosed() )
+        throw std::logic_error("WebSocket is not open");
+
+    if( ! isIdle() )
+        throw std::logic_error("WebSocket ping is outstanding");
+
+    if( isStopped() )
+        throw std::logic_error("WebSocket is closing");
+
+    if(n > Frame::MaxControlPayload || (n != 0 && ! payload))
+        throw std::invalid_argument("WebSocket ping payload");
+
+    if( std::exception_ptr failure = _channel.outputFailure() )
+        std::rethrow_exception(failure);
+
+    if(n != 0 && payload)
+        std::memcpy(_buf, payload, n);
+
+    _frame.set(Frame::Control, Frame::Ping, true, n != 0 ? _buf : 0, n);
+    Output::begin();
+    _channel.beginOutput(*this);
+}
+
+
+void WebSocketChannel::Ping::end()
+{
+    if( ! isReady() )
+        throw std::logic_error("WebSocket ping is not ready");
+
+    Output::end();
+}
+
+///////////////////////////////////////////////////////////////////////
+// WebSocketChannel::AutoPing
+///////////////////////////////////////////////////////////////////////
+
+WebSocketChannel::AutoPing::AutoPing()
+{
+    _frame.set(Frame::Control, Frame::Ping, true, 0, 0);
+}
+
+
+void WebSocketChannel::AutoPing::onSent()
+{
+    open();
+}
+
+
+void WebSocketChannel::AutoPing::onFailed(std::exception_ptr)
+{
+    open();
+}
+
+///////////////////////////////////////////////////////////////////////
+// WebSocketChannel::Pong
+///////////////////////////////////////////////////////////////////////
+
+void WebSocketChannel::Pong::set(const char* data, std::size_t n)
+{
+    if(n > Frame::MaxControlPayload)
+        n = Frame::MaxControlPayload;
+
     if(n != 0 && data)
-        _message.body().write(data, n);
+        std::memcpy(_buf, data, n);
 
-    set(opcode, true);
+    _frame.set(Frame::Control, Frame::Pong, true, n != 0 ? _buf : 0, n);
 }
 
 
-void WebSocketChannel::Output::discard()
+void WebSocketChannel::Pong::onSent()
 {
-    _message.discard(_size);
+    open();
+}
+
+
+void WebSocketChannel::Pong::onFailed(std::exception_ptr)
+{
+    open();
+}
+
+///////////////////////////////////////////////////////////////////////
+// WebSocketChannel::CloseInput
+///////////////////////////////////////////////////////////////////////
+
+WebSocketChannel::CloseInput::CloseInput(CloseHandshake& handshake)
+: _handshake(handshake)
+{
+}
+
+
+void WebSocketChannel::CloseInput::onFrame(const Frame& frame)
+{
+    _handshake.onPeerClose(frame);
+}
+
+
+void WebSocketChannel::CloseInput::onFailed(std::exception_ptr error)
+{
+    _handshake.onInputError(error);
+}
+
+///////////////////////////////////////////////////////////////////////
+// WebSocketChannel::CloseOutput
+///////////////////////////////////////////////////////////////////////
+
+WebSocketChannel::CloseOutput::CloseOutput(CloseHandshake& handshake)
+: _handshake(handshake)
+, _sent(false)
+{
+}
+
+
+void WebSocketChannel::CloseOutput::open()
+{
+    _sent = false;
+    Output::open();
+}
+
+
+void WebSocketChannel::CloseOutput::close()
+{
+    _sent = false;
+    Output::close();
+}
+
+
+void WebSocketChannel::CloseOutput::set(unsigned code,
+                                        const char* reason,
+                                        std::size_t len)
+{
+    if(code == 0 || code == Frame::NoStatus || code == Frame::Abnormal
+       || code == Frame::TlsHandshake)
+    {
+        code = Frame::Normal;
+    }
+
+    Pt::uint16_t be = Pt::hostToBe( static_cast<Pt::uint16_t>(code) );
+    std::memcpy(_buf, &be, 2);
+
+    std::size_t rlen = reason ? len : 0;
+    if(rlen > Frame::MaxControlPayload - 2)
+        rlen = Frame::MaxControlPayload - 2;
+
+    if(rlen != 0)
+        std::memcpy(_buf + 2, reason, rlen);
+
+    _frame.set(Frame::Control, Frame::Close, true, _buf, 2 + rlen);
+}
+
+
+void WebSocketChannel::CloseOutput::onSent()
+{
+    _sent = true;
+    Output::open();
+    _handshake.onCloseSent();
+}
+
+
+void WebSocketChannel::CloseOutput::onFailed(std::exception_ptr error)
+{
+    Output::open();
+    _handshake.onCloseFailed(error);
+}
+
+///////////////////////////////////////////////////////////////////////
+// WebSocketChannel::Receive
+///////////////////////////////////////////////////////////////////////
+
+WebSocketChannel::Receive::Receive(WebSocketChannel& channel)
+: _channel(channel)
+, _wsbuf(0)
+{
+}
+
+
+void WebSocketChannel::Receive::open(WebSocketBuffer& wsbuf)
+{
+    Input::open();
+    _wsbuf = &wsbuf;
+    _progress = WebSocketProgress();
+    _message.setBuffer(wsbuf);
+}
+
+
+void WebSocketChannel::Receive::close()
+{
+    Input::close();
+    _wsbuf = 0;
+    _progress = WebSocketProgress();
+    _message.clear();
+}
+
+
+void WebSocketChannel::Receive::begin()
+{
+    if( isClosed() )
+        throw std::logic_error("WebSocket is not open");
+
+    if( ! isIdle() )
+        throw std::logic_error("WebSocket receive is outstanding");
+
+    if( isStopped() )
+        throw std::logic_error("WebSocket is closing");
+
+    if( std::exception_ptr failure = _channel.inputFailure() )
+        std::rethrow_exception(failure);
+
+    Input::begin();
+    _progress = WebSocketProgress();
+
+    _channel.beginInput();
+}
+
+
+WebSocketProgress WebSocketChannel::Receive::end()
+{
+    if( ! isReady() )
+        throw std::logic_error("WebSocket receive is not ready");
+
+    Input::end();
+    return _progress;
+}
+
+
+void WebSocketChannel::Receive::stop()
+{
+    if( ! isReady() )
+    {
+        if(_wsbuf)
+            _wsbuf->discard();
+
+        _message.discard();
+    }
+
+    Input::stop();
+}
+
+
+void WebSocketChannel::Receive::onFrame(const Frame& frame)
+{
+    if( ! isPending() )
+    {
+        if(_wsbuf)
+            _wsbuf->discard();
+
+        return;
+    }
+
+    unsigned opcode = frame.opcode();
+    if(opcode == Frame::Text || opcode == Frame::Binary)
+    {
+        WebSocketMessage::Type type = (opcode == Frame::Text)
+                                    ? WebSocketMessage::Text
+                                    : WebSocketMessage::Binary;
+        _message.setTypeFromEngine(type);
+        _progress.setHeader();
+    }
+    else
+    {
+        _progress.setContinuation();
+    }
+
+    if( frame.fin() && frame.remaining() == 0 )
+        _progress.setFinished();
+
+    if( _message.available() > 0 )
+        _progress.setBody();
+
+    setFinished();
+    _channel.onDataReceived();
+}
+
+///////////////////////////////////////////////////////////////////////
+// WebSocketChannel::KeepAlive
+///////////////////////////////////////////////////////////////////////
+
+WebSocketChannel::KeepAlive::KeepAlive(WebSocketChannel& channel)
+: _channel(channel)
+, _active(false)
+{
+    _idleTimeout.timeout() += Pt::slot(*this, &KeepAlive::onExpired);
+    _pingTimeout.timeout() += Pt::slot(*this, &KeepAlive::onExpired);
+    _pingDelay.timeout() += Pt::slot(*this, &KeepAlive::onPingDelay);
+}
+
+
+void WebSocketChannel::KeepAlive::attach(System::EventLoop& loop)
+{
+    _idleTimeout.setActive(loop);
+    _pingDelay.setActive(loop);
+    _pingTimeout.setActive(loop);
+}
+
+
+void WebSocketChannel::KeepAlive::start()
+{
+    _active = true;
+    _idleTimeout.start();
+    _pingDelay.start();
+}
+
+
+void WebSocketChannel::KeepAlive::stop()
+{
+    _active = false;
+    _idleTimeout.stop();
+    _pingDelay.stop();
+    _pingTimeout.stop();
+}
+
+
+void WebSocketChannel::KeepAlive::close()
+{
+    _active = false;
+    _idleTimeout.detach();
+    _pingDelay.detach();
+    _pingTimeout.detach();
+}
+
+
+void WebSocketChannel::KeepAlive::setIdleTimeout(std::size_t ms)
+{
+    _idleTimeout.setDuration(ms);
+    if(_active)
+        _idleTimeout.start();
+}
+
+
+void WebSocketChannel::KeepAlive::setPingInterval(std::size_t ms)
+{
+    _pingDelay.setDuration(ms);
+    if(_active)
+        _pingDelay.start();
+}
+
+
+void WebSocketChannel::KeepAlive::setPingTimeout(std::size_t ms)
+{
+    _pingTimeout.setDuration(ms);
+}
+
+
+void WebSocketChannel::KeepAlive::onActivity()
+{
+    if( ! _active )
+        return;
+
+    _idleTimeout.start();
+    _pingDelay.start();
+}
+
+
+void WebSocketChannel::KeepAlive::onReceiveStarted()
+{
+    if( ! _active )
+        return;
+
+    _idleTimeout.start();
+
+    if( _pingTimeout.isStarted() )
+        _pingTimeout.start();
+}
+
+
+void WebSocketChannel::KeepAlive::onPingStarted()
+{
+    _pingTimeout.start();
+
+    if(_pingTimeout.duration() != 0)
+        _pingDelay.stop();
+}
+
+
+void WebSocketChannel::KeepAlive::onPong()
+{
+    onActivity();
+    _pingTimeout.stop();
+}
+
+
+void WebSocketChannel::KeepAlive::onPingDelay()
+{
+    if( ! _active || _pingTimeout.isStarted() )
+        return;
+
+    if( _channel.onAutoPing() )
+        onPingStarted();
+}
+
+
+void WebSocketChannel::KeepAlive::onExpired()
+{
+    _channel.onAbort();
+}
+
+///////////////////////////////////////////////////////////////////////
+// WebSocketChannel::CloseHandshake
+///////////////////////////////////////////////////////////////////////
+
+WebSocketChannel::CloseHandshake::CloseHandshake(WebSocketChannel& channel)
+: _channel(channel)
+, _state(Closed)
+, _closeCode(0)
+, _closeTimeout(10000)
+{
+    _closeTimeout.timeout() += Pt::slot(*this, &CloseHandshake::onAbort);
+}
+
+
+void WebSocketChannel::CloseHandshake::setCloseTimeout(std::size_t ms)
+{
+    _closeTimeout.setDuration(ms);
+    if(_state == CloseSent)
+        _closeTimeout.start();
+}
+
+
+void WebSocketChannel::CloseHandshake::attach(System::EventLoop& loop)
+{
+    _closeTimeout.setActive(loop);
+}
+
+
+void WebSocketChannel::CloseHandshake::open()
+{
+    _state = Open;
+    _closeCode = 0;
+    _closeReason.clear();
+    _shutdownError = std::exception_ptr();
+    Operation::open();
+}
+
+
+void WebSocketChannel::CloseHandshake::close()
+{
+    if(_state < Finish)
+        setCloseCode(Frame::Abnormal);
+
+    _closeTimeout.detach();
+    _shutdownError = std::exception_ptr();
+    Operation::close();
+    _state = Closed;
+}
+
+
+void WebSocketChannel::CloseHandshake::begin()
+{
+    _shutdownError = std::exception_ptr();
+    Operation::begin();
+    _state = CloseSent;
+    _closeTimeout.start();
+}
+
+
+void WebSocketChannel::CloseHandshake::end()
+{
+    if( ! isReady() )
+        throw std::logic_error("WebSocket shutdown is not ready");
+
+    Operation::end();
+}
+
+
+void WebSocketChannel::CloseHandshake::setCloseCode(unsigned code,
+                                                    const char* reason,
+                                                    std::size_t reasonLen)
+{
+    // The first code decides; later ones only describe the consequence.
+    if(_closeCode != 0)
+        return;
+
+    _closeCode = code;
+    if(reason && reasonLen != 0)
+        _closeReason.assign(reason, reasonLen);
+    else
+        _closeReason.clear();
+}
+
+
+bool WebSocketChannel::CloseHandshake::finish(unsigned code,
+                                              const char* reason,
+                                              std::size_t reasonLen,
+                                              bool keepClose)
+{
+    setCloseCode(code, reason, reasonLen);
+    _state = Finish;
+    Operation::stop();
+    _closeTimeout.stop();
+    return _channel.onCloseFinished(keepClose);
+}
+
+
+void WebSocketChannel::CloseHandshake::complete()
+{
+    if(_state != Finish)
+        return;
+
+    _state = Done;
+
+    if( isPending() )
+    {
+        if(_shutdownError)
+            setFailed(_shutdownError);
+        else
+            setFinished();
+
+        notify();
+        return;
+    }
+
+    _peerClosed.send();
+}
+
+
+void WebSocketChannel::CloseHandshake::onPeerClose(const Frame& frame)
+{
+    const bool reply = (_state == Open);
+    const bool pending = finish(frame.closeCode(), frame.closeReason(),
+                                frame.closeReasonSize(), ! reply);
+
+    if(reply)
+    {
+        if( ! _channel.onSendClose(_closeCode) )
+            complete();
+
+        return;
+    }
+
+    if( ! pending )
+        complete();
+}
+
+
+void WebSocketChannel::CloseHandshake::onCloseSent()
+{
+    if(_state == Finish)
+        complete();
+}
+
+
+void WebSocketChannel::CloseHandshake::onCloseFailed(std::exception_ptr error)
+{
+    setCloseCode(Frame::Abnormal);
+
+    if( isPending() )
+    {
+        finish(Frame::Abnormal, 0, 0, false);
+        _shutdownError = error;
+        complete();
+        return;
+    }
+
+    if(_state == Finish)
+        complete();
+}
+
+
+void WebSocketChannel::CloseHandshake::onProtocolError(bool receiveFailed,
+                                                       std::exception_ptr error,
+                                                       unsigned code)
+{
+    if(_state == CloseSent)
+    {
+        _shutdownError = error;
+        if( ! finish(Frame::Abnormal, 0, 0, true) )
+            complete();
+
+        return;
+    }
+
+    if(_state != Open)
+        return;
+
+    finish(code, 0, 0, false);
+
+    if(receiveFailed)
+        _state = Done;
+
+    if( ! _channel.onSendClose(code) && ! receiveFailed )
+        complete();
+}
+
+
+void WebSocketChannel::CloseHandshake::onInputError(std::exception_ptr error)
+{
+    if(_state != CloseSent)
+        return;
+
+    finish(Frame::Abnormal, 0, 0, false);
+    _state = Done;
+    setFailed(error);
+    notify();
+}
+
+
+void WebSocketChannel::CloseHandshake::onOutputError()
+{
+    if(_state >= Done)
+        return;
+
+    if(_state == Finish)
+    {
+        setCloseCode(Frame::Abnormal);
+        complete();
+        return;
+    }
+
+    onAbort();
+}
+
+
+void WebSocketChannel::CloseHandshake::onAbort()
+{
+    if(_state >= Finish)
+        return;
+
+    finish(Frame::Abnormal, 0, 0, false);
+
+    if( isPending() )
+        _shutdownError = std::make_exception_ptr( IOError("WebSocket closed") );
+
+    complete();
 }
 
 ///////////////////////////////////////////////////////////////////////
@@ -107,31 +902,38 @@ WebSocketChannel::WebSocketChannel()
 , _sentry(0)
 , _clientMask(false)
 , _maxMessageSize(1024 * 1024)
-, _closeTimeout(10000)
 , _inputPending(false)
-, _outputPending(false)
-, _isPingPending(false)
-, _state(Closed)
-, _closeCode(0)
+, _activeOutput(0)
+, _outputCount(0)
+, _keepAlive(*this)
+, _close(*this)
+, _receive(*this)
+, _send(*this)
+, _ping(*this)
+, _pingIn(*this)
+, _pongIn(*this)
+, _closeIn(_close)
+, _closeOut(_close)
 {
-    _timeouts.add(_idleTimeout);
-    _timeouts.add(_pingDelay);
-    _timeouts.add(_pingTimeout);
-    _timeouts.add(_closeTimeout);
+    for(std::size_t i = 0; i < MaxOpcodes; ++i)
+        _inputs[i] = 0;
 
-    _idleTimeout.timeout() += Pt::slot(*this, &WebSocketChannel::onIdleTimeout);
-    _pingDelay.timeout() += Pt::slot(*this, &WebSocketChannel::onPingDelay);
-    _pingTimeout.timeout() += Pt::slot(*this, &WebSocketChannel::onPingTimeout);
-    _closeTimeout.timeout() += Pt::slot(*this, &WebSocketChannel::onCloseTimeout);
-    _ping.ready() += Pt::slot(*this, &WebSocketChannel::onPingReady);
-    _closeOut.ready() += Pt::slot(*this, &WebSocketChannel::onProtocolDone);
+    _inputs[Frame::Continuation] = &_receive;
+    _inputs[Frame::Text]         = &_receive;
+    _inputs[Frame::Binary]       = &_receive;
+    _inputs[Frame::Close]        = &_closeIn;
+    _inputs[Frame::Ping]         = &_pingIn;
+    _inputs[Frame::Pong]         = &_pongIn;
+
+    for(std::size_t i = 0; i < MaxOutputSlots; ++i)
+        _outputQueue[i] = 0;
 }
 
 
 WebSocketChannel::~WebSocketChannel()
 {
     if(_sentry)
-        _sentry->detach();
+        _sentry->detachAll();
 
     _released.disconnect();
     close();
@@ -176,328 +978,176 @@ void WebSocketChannel::setMaxMessageSize(std::size_t maxSize)
 }
 
 
+void WebSocketChannel::setIdleTimeout(std::size_t ms)
+{
+    _keepAlive.setIdleTimeout(ms);
+}
+
+
+void WebSocketChannel::setPingInterval(std::size_t ms)
+{
+    _keepAlive.setPingInterval(ms);
+}
+
+
+void WebSocketChannel::setPingTimeout(std::size_t ms)
+{
+    _keepAlive.setPingTimeout(ms);
+}
+
+
+void WebSocketChannel::setCloseTimeout(std::size_t ms)
+{
+    _close.setCloseTimeout(ms);
+}
+
+
 void WebSocketChannel::open(Stream& stream, bool clientMask)
 {
     Channel::open(stream);
 
     _clientMask = clientMask;
-    _state = Open;
-    _closeCode = 0;
-    _closeReason.clear();
+    _inputPending = false;
+    _inputFailure = std::exception_ptr();
+    _activeOutput = 0;
+    _outputCount = 0;
+    _outputFailure = std::exception_ptr();
 
-    _receive.open();
-    _send.open();
-    _ping.open();
-    _pong.open();
-    _closeOut.open();
-    _shutdown.open();
+    if( std::streambuf* sb = stream.buffer() )
+        _wsbuf.reset(*sb);
+    else
+        _wsbuf.reset();
+
+    _wsbuf.setMasking( ! clientMask );
+    _wsbuf.setMaxMessageSize(_maxMessageSize);
 
     stream.inputReady() += Pt::slot(*this, &WebSocketChannel::onInput);
     stream.outputReady() += Pt::slot(*this, &WebSocketChannel::onOutput);
 
-    if( std::streambuf* sb = stream.buffer() )
-        _wsbuf.reset(*sb);
-
-    _wsbuf.setMasking( ! clientMask );
-    _wsbuf.setMaxMessageSize(_maxMessageSize);
-    _incoming.setBuffer(_wsbuf);
+    _close.open();
+    _closeIn.open();
+    _closeOut.open();
+    _receive.open(_wsbuf);
+    _send.open();
+    _ping.open();
+    _autoPing.open();
+    _pong.open();
+    _pingIn.open();
+    _pongIn.open();
 
     if( System::EventLoop* loop = stream.loop() )
-        _timeouts.setActive(*loop);
+    {
+        _keepAlive.attach(*loop);
+        _close.attach(*loop);
+    }
 
-    _idleTimeout.begin();
-    _pingDelay.begin();
+    _keepAlive.start();
 }
 
 
 void WebSocketChannel::beginSend(bool finished)
 {
-    if(_state == Closed)
-        throw std::logic_error("WebSocket is not open");
-
-    if( ! _send.isIdle() )
-        throw std::logic_error("WebSocket send is outstanding");
-
-    if(_state != Open)
-        throw std::logic_error("WebSocket is closing");
-
-    if(_outputFailure)
-        std::rethrow_exception(_outputFailure);
-
-    const bool opened = _sendProgress.header()
-                        || _sendProgress.continuation();
-
-    if( ! opened )
-    {
-        WebSocketMessage& msg = _send.message();
-        WebSocketMessage::Type type = msg.type();
-        if(type != WebSocketMessage::Text && type != WebSocketMessage::Binary)
-            throw std::invalid_argument("WebSocket message type");
-    }
-
-    _send.begin();
-
-    unsigned msgCode = _send.message().type() == WebSocketMessage::Text ? 0x01
-                                                                        : 0x02;
-    unsigned opcode = opened ? 0 : msgCode;
-    bool fin = finished && _send.message().pending() <= MaxFramePayload;
-
-    _sendProgress = WebSocketProgress();
-    if(opened)
-        _sendProgress.setContinuation();
-    else
-        _sendProgress.setHeader();
-
-    _send.set(opcode, fin);
-    enqueue(_send);
-    onBeginOutput();
+    _send.begin(finished);
 }
 
 
 WebSocketProgress WebSocketChannel::endSend()
 {
-    if( ! _send.isReady() )
-        throw std::logic_error("WebSocket send is not ready");
-
-    _send.end();
-
-    _sendProgress.setBody();
-    if( _send.fin() && _send.message().pending() == 0 )
-        _sendProgress.setFinished();
-
-    WebSocketProgress progress = _sendProgress;
-    if( progress.finished() )
-        _sendProgress = WebSocketProgress();
-
-    return progress;
+    return _send.end();
 }
 
 
 void WebSocketChannel::beginReceive()
 {
-    if(_state == Closed)
-        throw std::logic_error("WebSocket is not open");
-
-    if( ! _receive.isIdle() )
-        throw std::logic_error("WebSocket receive is outstanding");
-
-    if(_state >= Finish)
-        throw std::logic_error("WebSocket is closing");
-
-    if(_inputFailure)
-        std::rethrow_exception(_inputFailure);
-
     _receive.begin();
-    _receiveProgress = WebSocketProgress();
-
-    if(_state == Open)
-    {
-        _idleTimeout.begin();
-
-        if( _pingTimeout.isStarted() )
-            _pingTimeout.begin();
-    }
-
-    onBeginInput();
+    _keepAlive.onReceiveStarted();
 }
 
 
 WebSocketProgress WebSocketChannel::endReceive()
 {
-    if( ! _receive.isReady() )
-        throw std::logic_error("WebSocket receive is not ready");
-
-    _receive.end();
-    return _receiveProgress;
+    return _receive.end();
 }
 
 
 void WebSocketChannel::beginPing(const char* payload, std::size_t n)
 {
-    if(_state == Closed)
-        throw std::logic_error("WebSocket is not open");
-
-    if( ! _ping.isIdle() )
-        throw std::logic_error("WebSocket ping is outstanding");
-
-    if(_state != Open)
-        throw std::logic_error("WebSocket is closing");
-
-    if(n > 125 || (n != 0 && ! payload))
-        throw std::invalid_argument("WebSocket ping payload");
-
-    if(_outputFailure)
-        std::rethrow_exception(_outputFailure);
-
-    _isPingPending = true;
-    _ping.begin();
-    _ping.set(0x09, payload, n);
-    enqueue(_ping);
-    onBeginOutput();
-    _pingTimeout.begin();
+    _ping.begin(payload, n);
+    _keepAlive.onPingStarted();
 }
 
 
 void WebSocketChannel::endPing()
 {
-    if( ! _ping.isReady() )
-        throw std::logic_error("WebSocket ping is not ready");
-
-    _isPingPending = false;
     _ping.end();
 }
 
 
 void WebSocketChannel::beginShutdown(unsigned code, const std::string& reason)
 {
-    if(_state == Closed)
+    if( _close.isClosed() )
         throw std::logic_error("WebSocket is not open");
 
-    if( ! _shutdown.isIdle() )
+    if( ! _close.isIdle() )
         throw std::logic_error("WebSocket shutdown is outstanding");
 
-    if(_state != Open)
+    if( _close.isStopped() )
         throw std::logic_error("WebSocket already closing");
 
-    if( ! WebSocketBuffer::isValidCloseCode(code) )
+    if( ! Frame::isValidCloseCode(code) )
         throw std::invalid_argument("WebSocket close code");
 
-    if(reason.size() > 123 || ! isValidUtf8(reason.data(), reason.size()))
+    if(reason.size() > Frame::MaxControlPayload - 2
+       || ! isValidUtf8(reason.data(), reason.size()))
+    {
         throw std::invalid_argument("WebSocket close reason");
+    }
 
     if(_outputFailure)
         std::rethrow_exception(_outputFailure);
 
-    // A failure from before the shutdown must not decide its outcome.
-    _inputFailure = std::exception_ptr();
+    _closeOut.set(code, reason.data(), reason.size());
+    beginOutput(_closeOut);
+    _closeOut.begin();
 
-    _shutdown.begin();
+    _close.begin();
 
-    _state = CloseSent;
+    _send.stop();
+    _ping.stop();
+    _pingIn.stop();
+    _keepAlive.stop();
 
-    _timeouts.cancel();
-    _closeTimeout.begin();
-
-    enqueueClose(code, reason);
-    onBeginOutput();
-    onBeginInput();
+    _closeIn.begin();
+    beginInput();
 }
 
 
 void WebSocketChannel::endShutdown()
 {
-    if( ! _shutdown.isReady() )
-        throw std::logic_error("WebSocket shutdown is not ready");
-
-    _shutdown.end();
-}
-
-
-void WebSocketChannel::setCloseCode(unsigned code, const std::string& reason)
-{
-    // The first code decides; later ones only describe the consequence.
-
-    if(_closeCode != 0)
-        return;
-
-    _closeCode = code;
-    _closeReason = reason;
-}
-
-
-void WebSocketChannel::onProtocolFinished()
-{
-    _state = Finish;
-
-    _timeouts.cancel();
-
-    if(_outputQueue.empty())
-        return;
-
-    if(_outputPending)
-    {
-        Output* inFlight = _outputQueue.front();
-        _outputQueue.clear();
-        _outputQueue.push_back(inFlight);
-        return;
-    }
-
-    _outputQueue.clear();
-}
-
-
-void WebSocketChannel::onProtocolDone()
-{
-    if(_state != Finish)
-        return;
-
-    if( ! _outputQueue.empty() || _outputPending )
-        return;
-
-    _state = Done;
-
-    if( _shutdown.isPending() )
-    {
-        if(_inputFailure)
-            _shutdown.setFailed(_inputFailure);
-        else
-            _shutdown.setFinished();
-
-        _shutdown.setReady();
-        return;
-    }
-
-    _peerClosed.send();
-}
-
-
-void WebSocketChannel::onProtocolAborted()
-{
-    if(_state >= Finish)
-        return;
-
-    if(_closeCode == 0)
-        setCloseCode(1006, std::string());
-
-    onProtocolFinished();
-
-    if( _shutdown.isPending() )
-    {
-        _state = Done;
-        _shutdown.setFailed(
-            std::make_exception_ptr( IOError("WebSocket closed") ) );
-        _shutdown.setReady();
-        return;
-    }
-
-    onProtocolDone();
+    _close.end();
 }
 
 
 void WebSocketChannel::onClose()
 {
-    if(_state < Finish)
-        setCloseCode(1006, std::string());
+    _close.close();
 
     _inputPending = false;
-    _receiveProgress = WebSocketProgress();
     _inputFailure = std::exception_ptr();
-    _receive.close();
-
-    _outputPending = false;
-    _outputQueue.clear();
+    _activeOutput = 0;
+    _outputCount = 0;
     _outputFailure = std::exception_ptr();
-    _sendProgress = WebSocketProgress();
+
+    _closeIn.close();
+    _closeOut.close();
+    _receive.close();
     _send.close();
     _ping.close();
+    _autoPing.close();
     _pong.close();
-    _isPingPending = false;
-    _closeOut.close();
-    _shutdown.close();
-
-    _timeouts.detach();
-    _incoming.clear();
-    _state = Closed;
+    _pingIn.close();
+    _pongIn.close();
+    _keepAlive.close();
 }
 
 
@@ -507,167 +1157,21 @@ void WebSocketChannel::onRelease()
 }
 
 
-void WebSocketChannel::setIdleTimeout(std::size_t ms)
+WebSocketChannel::Input* WebSocketChannel::activeInput()
 {
-    _idleTimeout.setDuration(ms);
+    if( _closeIn.wantsInput() )
+        return &_closeIn;
 
-    if(_state == Open)
-        _idleTimeout.begin();
+    if( _receive.wantsInput() )
+        return &_receive;
+
+    return 0;
 }
 
 
-void WebSocketChannel::setPingInterval(std::size_t ms)
+void WebSocketChannel::beginInput()
 {
-    _pingDelay.setDuration(ms);
-
-    if(_state == Open)
-        _pingDelay.begin();
-}
-
-
-void WebSocketChannel::setPingTimeout(std::size_t ms)
-{
-    _pingTimeout.setDuration(ms);
-}
-
-
-void WebSocketChannel::setCloseTimeout(std::size_t ms)
-{
-    _closeTimeout.setDuration(ms);
-
-    if(_state == CloseSent)
-        _closeTimeout.begin();
-}
-
-
-void WebSocketChannel::onIdleTimeout()
-{
-    onProtocolAborted();
-}
-
-
-void WebSocketChannel::onPingDelay()
-{
-    Sentry sentry(_sentry);
-
-    if(_state != Open)
-        return;
-
-    if(_pingTimeout.isStarted() || ! _ping.isIdle())
-        return;
-
-    _ping.reset();
-    _ping.begin();
-    _ping.set(0x09, true);
-    enqueue(_ping);
-    _pingTimeout.begin();
-
-    if(_pingTimeout.duration() != 0)
-        _pingDelay.end();
-
-    try
-    {
-        onBeginOutput();
-    }
-    catch(const System::IOError&)
-    {
-        onOutputError( std::current_exception(), sentry );
-    }
-}
-
-
-void WebSocketChannel::onPingReady()
-{
-    if(_isPingPending)
-    {
-        _pingReady.send();
-        return;
-    }
-
-    _ping.reset();
-}
-
-
-void WebSocketChannel::onPingTimeout()
-{
-    onProtocolAborted();
-}
-
-
-void WebSocketChannel::onCloseTimeout()
-{
-    onProtocolAborted();
-}
-
-
-void WebSocketChannel::enqueue(Output& out)
-{
-    if(_outputFailure)
-        return;
-
-    std::deque<Output*>::iterator it;
-    for(it = _outputQueue.begin(); it != _outputQueue.end(); ++it)
-    {
-        if(*it == &out)
-            return;
-    }
-
-    _outputQueue.push_back(&out);
-}
-
-
-void WebSocketChannel::enqueueClose(unsigned code, const std::string& reason)
-{
-    if(_outputFailure)
-        return;
-
-    if( _closeOut.isReady() || _closeOut.isClosed() )
-        return;
-
-    if(_outputPending && ! _outputQueue.empty() && _outputQueue.front() == &_closeOut)
-        return;
-
-    if(code == 0 || code == 1005 || code == 1006 || code == 1015)
-        code = 1000;
-
-    char payload[125];
-    Pt::uint16_t be = Pt::hostToBe( static_cast<Pt::uint16_t>(code) );
-    std::memcpy(payload, &be, 2);
-    std::size_t n = 2;
-
-    std::size_t rlen = reason.size();
-    if(rlen > 123)
-        rlen = 123;
-
-    if(rlen != 0)
-    {
-        std::memcpy(payload + 2, reason.data(), rlen);
-        n += rlen;
-    }
-
-    if( ! _closeOut.isPending() )
-    {
-        _closeOut.reset();
-        _closeOut.begin();
-    }
-
-    _closeOut.set(0x08, payload, n);
-    enqueue(_closeOut);
-}
-
-
-bool WebSocketChannel::wantsInput() const
-{
-    return _state == CloseSent || (_state == Open && _receive.isPending());
-}
-
-
-void WebSocketChannel::onBeginInput()
-{
-    if(_inputPending)
-        return;
-
-    if( ! wantsInput() )
+    if( _inputPending || ! activeInput() )
         return;
 
     Stream* stream = this->stream();
@@ -690,421 +1194,114 @@ void WebSocketChannel::onInput()
 
     Sentry sentry(_sentry);
 
-    std::size_t n = 0;
     try
     {
-        n = stream->endInput();
+        stream->endInput();
     }
     catch(const System::IOError&)
     {
-        if( ! sentry )
-            return;
-
         onInputError( std::current_exception() );
         return;
     }
 
-    if( ! sentry )
-        return;
+    _inputPending = false;
 
-    if(_state >= Finish)
+    std::streambuf* buf = stream->buffer();
+    if( ! buf || buf->in_avail() <= 0 )
     {
-        _inputPending = false;
+        onAbort();
         return;
     }
 
-    if(n == 0)
+    Input* active = activeInput();
+    if( ! active )
+        return;
+
+    const Frame* frame = 0;
+
+    try
     {
-        std::streambuf* buf = stream->buffer();
-        if( ! buf || buf->in_avail() <= 0 )
-        {
-            _inputPending = false;
-            onProtocolAborted();
-            return;
-        }
+        frame = _wsbuf.import();
     }
-
-    const bool wasReady = _receive.isReady();
-
-    for(;;)
+    catch(const WebSocketError& e)
     {
-        if( ! wantsInput() )
-        {
-            _inputPending = false;
-            return;
-        }
-
-        const Frame* frame = 0;
-        try
-        {
-            frame = _wsbuf.import();
-            if( ! frame )
-            {
-                _inputPending = false;
-                onBeginInput();
-                return;
-            }
-        }
-        catch(const WebSocketError& e)
-        {
-            if( ! sentry )
-                return;
-
-            onProtocolError( std::current_exception(), e.code(), sentry );
-            return;
-        }
-        catch(const System::IOError&)
-        {
-            if( ! sentry )
-                return;
-
-            onInputError( std::current_exception() );
-            return;
-        }
-
-        try
-        {
-            onFrame(*frame);
-        }
-        catch(const WebSocketError& e)
-        {
-            if( ! sentry )
-                return;
-
-            onProtocolError( std::current_exception(), e.code(), sentry );
-            return;
-        }
+        _inputFailure = std::current_exception();
+        active->setFailed(_inputFailure);
+        _close.onProtocolError(active != &_closeIn, _inputFailure, e.code());
 
         if( ! sentry )
             return;
 
-        try
-        {
-            onBeginOutput();
-        }
-        catch(const System::IOError&)
-        {
-            onOutputError( std::current_exception(), sentry );
-        }
+        if( active->isReady() )
+            active->notify();
+
+        return;
+    }
+
+    if(frame)
+    {
+        onInputFrame(*frame);
 
         if( ! sentry )
             return;
-
-        if( ! _receive.isReady() )
-            continue;
-
-        if(wasReady)
-            continue;
-
-        _inputPending = false;
-        _receive.setReady();
-        if( ! sentry )
-            return;
-
-        if(_state == CloseSent)
-        {
-            try
-            {
-                onBeginInput();
-            }
-            catch(const System::IOError&)
-            {
-                if( ! sentry )
-                    return;
-
-                onInputError( std::current_exception() );
-            }
-        }
-
-        return;
-    }
-}
-
-
-void WebSocketChannel::onFrame(const Frame& frame)
-{
-    unsigned opcode = frame.opcode();
-
-    if(opcode != 0x08 && _state == Open)
-    {
-        _idleTimeout.begin();
-        _pingDelay.begin();
-    }
-
-    switch(opcode)
-    {
-        case 0x09: onPing(frame); break;
-        case 0x0A: onPong(frame); break;
-        case 0x08: onPeerClose(frame); break;
-        case 0x01:
-        case 0x02:
-        case 0x00: onData(frame); break;
-        default:   throw WebSocketError(1002);
-    }
-}
-
-
-void WebSocketChannel::onPing(const Frame& frame)
-{
-    if(_state != Open)
-        return;
-
-    if( _pong.isPending() )
-    {
-        if(_outputPending && ! _outputQueue.empty() && _outputQueue.front() == &_pong)
-            return;
-
-        _pong.set(0x0A, frame.data(), frame.size());
-        return;
-    }
-
-    _pong.reset();
-    _pong.begin();
-    _pong.set(0x0A, frame.data(), frame.size());
-    enqueue(_pong);
-}
-
-
-void WebSocketChannel::onPong(const Frame& frame)
-{
-    const char* data = frame.data();
-    _pongData.assign(data ? data : "", frame.size());
-
-    _pingTimeout.end();
-
-    _pongReceived.send(_pongData);
-}
-
-
-void WebSocketChannel::onPeerClose(const Frame& frame)
-{
-    // Peer close frame. Echo a close if we have not sent one.
-
-    const char* data = frame.data();
-    std::size_t n = frame.size();
-
-    if(n >= 2)
-    {
-        Pt::uint16_t be = 0;
-        std::memcpy(&be, data, 2);
-        unsigned code = Pt::beToHost(be);
-        std::string reason(data + 2, n - 2);
-
-        setCloseCode(code, reason);
-    }
-    else
-    {
-        setCloseCode(1005, std::string());
-    }
-
-    if( ! _receive.isReady() )
-        _incoming.discard();
-
-    const bool reply = (_state == Open);
-    onProtocolFinished();
-
-    if(reply)
-        enqueueClose(_closeCode, std::string());
-    else if( _closeOut.isPending() )
-        enqueue(_closeOut);
-
-    onProtocolDone();
-}
-
-
-void WebSocketChannel::onData(const Frame& frame)
-{
-    if( ! _receive.isPending() )
-    {
-        if(_state != CloseSent)
-            return;
-
-        _wsbuf.discard();
-        return;
-    }
-
-    unsigned opcode = frame.opcode();
-    if(opcode == 0x01 || opcode == 0x02)
-    {
-        WebSocketMessage::Type type = (opcode == 0x01)
-                                    ? WebSocketMessage::Text
-                                    : WebSocketMessage::Binary;
-        _incoming.setTypeFromEngine(type);
-        _receiveProgress.setHeader();
-    }
-    else if(opcode == 0)
-        _receiveProgress.setContinuation();
-
-    if( frame.fin() && frame.remaining() == 0 )
-        _receiveProgress.setFinished();
-
-    if(_wsbuf.in_avail() > 0)
-        _receiveProgress.setBody();
-
-    _receive.setFinished();
-}
-
-
-void WebSocketChannel::onProtocolError(std::exception_ptr error, unsigned code, Sentry& sentry)
-{
-    if(_state == CloseSent)
-    {
-        _inputPending = false;
-        _inputFailure = error;
-        setCloseCode(1006, std::string());
-        onProtocolFinished();
-
-        if( _closeOut.isPending() )
-            enqueue(_closeOut);
-
-        try
-        {
-            onBeginOutput();
-        }
-        catch(const System::IOError&)
-        {
-            onOutputError( std::current_exception(), sentry );
-        }
-
-        if( ! sentry )
-            return;
-
-        onProtocolDone();
-        return;
-    }
-
-    if(_state != Open)
-        return;
-
-    setCloseCode(code, std::string());
-    _inputFailure = error;
-
-    const bool receivePending = _receive.isPending();
-    onProtocolFinished();
-    enqueueClose(code, std::string());
-
-    if(receivePending)
-    {
-        _state = Done;
-        _receive.setFailed(error);
     }
 
     try
     {
-        onBeginOutput();
+        beginInput();
     }
     catch(const System::IOError&)
     {
-        onOutputError( std::current_exception(), sentry );
+        onInputError( std::current_exception() );
     }
+}
 
-    if( ! sentry )
+
+void WebSocketChannel::onInputFrame(const Frame& frame)
+{
+    unsigned opcode = frame.opcode();
+    Input* in = opcode < MaxOpcodes ? _inputs[opcode] : 0;
+    if( ! in || in->isClosed() )
         return;
 
-    if(receivePending)
-        _receive.setReady();
-    else
-        onProtocolDone();
+    in->onFrame(frame);
 }
 
 
 void WebSocketChannel::onInputError(std::exception_ptr error)
 {
-    if(_state == Closed)
-        return;
-
     _inputFailure = error;
     _inputPending = false;
 
-    if(_state == CloseSent)
-    {
-        setCloseCode(1006, std::string());
-        onProtocolFinished();
-        _state = Done;
-        _shutdown.setFailed(error);
-        _shutdown.setReady();
-        return;
-    }
-
-    if( _receive.isPending() )
-    {
-        _receive.setFailed(error);
-        _receive.setReady();
-    }
+    if( Input* active = activeInput() )
+        active->onFailed(error);
 }
 
 
-void WebSocketChannel::onBeginOutput()
+void WebSocketChannel::beginOutput(Output& out)
 {
-    if(_outputPending || _outputQueue.empty() || _outputFailure)
+    if(_outputFailure)
         return;
 
-    Output& out = *_outputQueue.front();
+    if(_activeOutput)
+    {
+        for(std::size_t i = 0; i < _outputCount; ++i)
+        {
+            if(_outputQueue[i] == &out)
+                return;
+        }
+
+        _outputQueue[_outputCount] = &out;
+        ++_outputCount;
+        return;
+    }
 
     Stream* stream = this->stream();
     std::streambuf* buf = stream ? stream->buffer() : 0;
     if( ! buf )
         throw std::logic_error("WebSocket has no stream");
 
-    unsigned opcode = out.opcode();
-    bool fin = out.fin();
-    const char* payload = out.message().buffer().data();
-    std::size_t n = out.size();
-
-    char header[14];
-    std::size_t headerLen = 2;
-
-    header[0] = static_cast<char>(opcode);
-    if(fin)
-        header[0] = static_cast<char>( static_cast<unsigned char>(header[0]) | 0x80 );
-
-    header[1] = _clientMask ? static_cast<char>(0x80) : 0;
-
-    if(n < 126)
-    {
-        header[1] = static_cast<char>(
-            static_cast<unsigned char>(header[1]) | static_cast<unsigned char>(n) );
-    }
-    else if(n < 65536)
-    {
-        header[1] = static_cast<char>( static_cast<unsigned char>(header[1]) | 126 );
-        Pt::uint16_t size = Pt::hostToBe( static_cast<Pt::uint16_t>(n) );
-        std::memcpy(header + 2, &size, 2);
-        headerLen = 4;
-    }
-    else
-    {
-        header[1] = static_cast<char>( static_cast<unsigned char>(header[1]) | 127 );
-        Pt::uint64_t size = Pt::hostToBe( static_cast<Pt::uint64_t>(n) );
-        std::memcpy(header + 2, &size, 8);
-        headerLen = 10;
-    }
-
-    char maskBytes[4];
-    if(_clientMask)
-    {
-        _random.get(reinterpret_cast<Pt::uint8_t*>(maskBytes), 4);
-        std::memcpy(header + headerLen, maskBytes, 4);
-        headerLen += 4;
-    }
-
-    buf->sputn(header, static_cast<std::streamsize>(headerLen));
-
-    if(n != 0 && payload)
-    {
-        if( ! _clientMask )
-        {
-            buf->sputn(payload, static_cast<std::streamsize>(n));
-        }
-        else
-        {
-            for(std::size_t i = 0; i < n; ++i)
-            {
-                char masked = static_cast<char>(payload[i] ^ maskBytes[i % 4]);
-                buf->sputc(masked);
-            }
-        }
-    }
+    out.write(*buf, _clientMask, _random);
 
     try
     {
@@ -1116,7 +1313,7 @@ void WebSocketChannel::onBeginOutput()
         throw;
     }
 
-    _outputPending = true;
+    _activeOutput = &out;
 }
 
 
@@ -1127,94 +1324,184 @@ void WebSocketChannel::onOutput()
         return;
 
     Sentry sentry(_sentry);
-    Output* out = 0;
 
     try
     {
         stream->endOutput();
-        _outputPending = false;
-
-        if(_state == Closed)
-            return;
-
-        if( _outputQueue.empty() )
-            return;
-
-        out = _outputQueue.front();
-        _outputQueue.pop_front();
-        out->discard();
-        out->setFinished();
     }
     catch(const System::IOError&)
     {
-        if( ! sentry )
-            return;
-
-        onOutputError( std::current_exception(), sentry );
+        onOutputError(_activeOutput, std::current_exception());
         return;
     }
 
-    if( ! sentry || ! out )
+    Output* done = _activeOutput;
+    _activeOutput = 0;
+
+    if( ! done )
         return;
 
-    out->setReady();
-    if( ! sentry )
+    done->onSent();
+
+    if( ! sentry || _activeOutput || _outputCount == 0 || _outputFailure )
         return;
+
+    Output* next = _outputQueue[0];
+    for(std::size_t i = 1; i < _outputCount; ++i)
+        _outputQueue[i - 1] = _outputQueue[i];
+
+    --_outputCount;
 
     try
     {
-        onBeginOutput();
+        beginOutput(*next);
     }
     catch(const System::IOError&)
     {
-        onOutputError( std::current_exception(), sentry );
+        onOutputError(next, std::current_exception());
     }
 }
 
 
-void WebSocketChannel::onOutputError(std::exception_ptr error, Sentry& sentry)
+void WebSocketChannel::onOutputError(Output* failed, std::exception_ptr error)
 {
-    if(_state == Closed)
+    if( _close.isClosed() )
         return;
 
+    Sentry sentry(_sentry);
+
+    _activeOutput = 0;
+    _outputCount = 0;
     _outputFailure = error;
-    _outputPending = false;
-    setCloseCode(1006, std::string());
 
-    if( _outputQueue.empty() )
+    if( ! failed )
         return;
 
-    Output* out = _outputQueue.front();
-    _outputQueue.clear();
-    out->setFailed(error);
+    if(failed != &_closeOut && _closeOut.isPending())
+        _closeOut.open();
 
-    if(out == &_closeOut && _shutdown.isPending())
-    {
-        onProtocolFinished();
-        _state = Done;
-        _shutdown.setFailed(error);
-        _shutdown.setReady();
-        return;
-    }
-
-    if(out == &_pong || (out == &_ping && ! _isPingPending))
-    {
-        if(_state < Finish)
-            onProtocolAborted();
-        else
-            onProtocolDone();
-
-        return;
-    }
-
-    out->setReady();
+    failed->onFailed(error);
     if( ! sentry )
         return;
 
-    if(_state < Finish)
-        onProtocolAborted();
-    else
-        onProtocolDone();
+    _close.onOutputError();
+}
+
+
+void WebSocketChannel::onDataReceived()
+{
+    _keepAlive.onActivity();
+    _receive.notify();
+}
+
+
+void WebSocketChannel::onPingReceived(const Frame& frame)
+{
+    _keepAlive.onActivity();
+
+    if( _outputFailure || _activeOutput == &_pong )
+        return;
+
+    _pong.set(frame.data(), frame.size());
+    if( ! _pong.isPending() )
+        _pong.begin();
+
+    try
+    {
+        beginOutput(_pong);
+    }
+    catch(const System::IOError&)
+    {
+        onOutputError(&_pong, std::current_exception());
+    }
+}
+
+
+void WebSocketChannel::onPongReceived(const std::string& payload)
+{
+    _keepAlive.onPong();
+    _pongReceived.send(payload);
+}
+
+
+bool WebSocketChannel::onAutoPing()
+{
+    if( _outputFailure || ! _ping.isIdle() || ! _autoPing.isIdle() )
+        return false;
+
+    _autoPing.begin();
+
+    try
+    {
+        beginOutput(_autoPing);
+    }
+    catch(const System::IOError&)
+    {
+        onOutputError(&_autoPing, std::current_exception());
+        return false;
+    }
+
+    return true;
+}
+
+
+void WebSocketChannel::onAbort()
+{
+    _close.onAbort();
+}
+
+
+bool WebSocketChannel::onSendClose(unsigned code)
+{
+    if( _outputFailure || _closeOut.isSent() || _closeOut.isClosed() )
+        return false;
+
+    if(_activeOutput == &_closeOut)
+        return true;
+
+    _closeOut.set(code, 0, 0);
+    if( ! _closeOut.isPending() )
+        _closeOut.begin();
+
+    try
+    {
+        beginOutput(_closeOut);
+    }
+    catch(const System::IOError&)
+    {
+        onOutputError(&_closeOut, std::current_exception());
+        return true;
+    }
+
+    return true;
+}
+
+
+bool WebSocketChannel::onCloseFinished(bool keepClose)
+{
+    _send.stop();
+    _ping.stop();
+    _pingIn.stop();
+    _keepAlive.stop();
+    _receive.stop();
+
+    _closeIn.close();
+
+    if(keepClose)
+    {
+        for(std::size_t i = 0; i < _outputCount; ++i)
+        {
+            if(_outputQueue[i] == &_closeOut)
+            {
+                _outputQueue[0] = &_closeOut;
+                _outputCount = 1;
+                return _closeOut.isPending();
+            }
+        }
+    }
+
+    _outputCount = 0;
+    return _closeOut.isPending();
 }
 
 } // namespace Http

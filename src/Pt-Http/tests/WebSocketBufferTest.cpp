@@ -5,6 +5,7 @@
 #include "Pt/Unit/Assertion.h"
 #include "Pt/Unit/TestSuite.h"
 #include "Pt/Unit/RegisterTest.h"
+#include "Pt/Http/WebSocketMessage.h"
 #include "WebSocketBuffer.h"
 #include <sstream>
 #include <string>
@@ -78,6 +79,18 @@ class WebSocketBufferTest : public Pt::Unit::TestSuite
 
             Pt::Unit::TestSuite::registerMethod("CloseCode", *this,
                 &WebSocketBufferTest::CloseCode);
+
+            Pt::Unit::TestSuite::registerMethod("ApplyMask", *this,
+                &WebSocketBufferTest::ApplyMask);
+
+            Pt::Unit::TestSuite::registerMethod("CloseCodec", *this,
+                &WebSocketBufferTest::CloseCodec);
+
+            Pt::Unit::TestSuite::registerMethod("HeaderEncode", *this,
+                &WebSocketBufferTest::HeaderEncode);
+
+            Pt::Unit::TestSuite::registerMethod("MessageBufferDiscard", *this,
+                &WebSocketBufferTest::MessageBufferDiscard);
         }
 
         void assertFails(Pt::Http::WebSocketBuffer& ws, unsigned code)
@@ -728,6 +741,148 @@ class WebSocketBufferTest : public Pt::Unit::TestSuite
             Pt::Http::WebSocketBuffer wsOne(bufOne);
             wsOne.setMasking(false);
             assertFails(wsOne, 1002u);
+        }
+
+        void ApplyMask()
+        {
+            const char maskBytes[4] = { 0x37, static_cast<char>(0xFA), 0x21, 0x3D };
+            Pt::uint32_t mask = 0;
+            std::memcpy(&mask, maskBytes, 4);
+
+            const std::size_t lengths[] = { 0, 1, 3, 7, 8, 9, 15, 16, 17, 513, 1029 };
+            const std::size_t offsets[] = { 0, 1, 2, 3, 7 };
+
+            for(std::size_t li = 0; li < sizeof(lengths) / sizeof(lengths[0]); ++li)
+            {
+                const std::size_t len = lengths[li];
+                std::string plain(len, '\0');
+                for(std::size_t i = 0; i < len; ++i)
+                    plain[i] = static_cast<char>((i * 31 + 7) & 0xFF);
+
+                for(std::size_t oi = 0; oi < sizeof(offsets) / sizeof(offsets[0]); ++oi)
+                {
+                    const std::size_t pos = offsets[oi];
+                    std::string expected(len, '\0');
+                    for(std::size_t i = 0; i < len; ++i)
+                        expected[i] = static_cast<char>(plain[i] ^ maskBytes[(pos + i) & 3]);
+
+                    std::string out(len, '\0');
+                    if(len != 0)
+                        Pt::Http::Frame::applyMask(&out[0], &plain[0], len, mask, pos);
+
+                    PT_UNIT_ASSERT_EQUAL(out, expected);
+
+                    if(len != 0)
+                        Pt::Http::Frame::applyMask(&out[0], &out[0], len, mask, pos);
+
+                    PT_UNIT_ASSERT_EQUAL(out, plain);
+                }
+            }
+        }
+
+        void CloseCodec()
+        {
+            const char payload[] = { 0x03, static_cast<char>(0xE8), 'b', 'y', 'e' };
+            Pt::Http::Frame frame;
+            frame.set(Pt::Http::Frame::Control, Pt::Http::Frame::Close, true,
+                      payload, sizeof(payload));
+            PT_UNIT_ASSERT_EQUAL(frame.closeCode(), static_cast<unsigned>(Pt::Http::Frame::Normal));
+            PT_UNIT_ASSERT_EQUAL(frame.closeReasonSize(), std::size_t(3));
+            PT_UNIT_ASSERT(std::memcmp(frame.closeReason(), "bye", 3) == 0);
+
+            frame.set(Pt::Http::Frame::Control, Pt::Http::Frame::Close, true, payload, 2);
+            PT_UNIT_ASSERT_EQUAL(frame.closeCode(), static_cast<unsigned>(Pt::Http::Frame::Normal));
+            PT_UNIT_ASSERT(frame.closeReason() == 0);
+            PT_UNIT_ASSERT_EQUAL(frame.closeReasonSize(), std::size_t(0));
+
+            frame.set(Pt::Http::Frame::Control, Pt::Http::Frame::Close, true, 0, 0);
+            PT_UNIT_ASSERT_EQUAL(frame.closeCode(), static_cast<unsigned>(Pt::Http::Frame::NoStatus));
+            PT_UNIT_ASSERT(frame.closeReason() == 0);
+            PT_UNIT_ASSERT_EQUAL(frame.closeReasonSize(), std::size_t(0));
+
+            PT_UNIT_ASSERT(Pt::Http::Frame::isValidCloseCode(1000));
+            PT_UNIT_ASSERT( ! Pt::Http::Frame::isValidCloseCode(1005));
+            PT_UNIT_ASSERT( ! Pt::Http::Frame::isValidCloseCode(1006));
+        }
+
+        void HeaderEncode()
+        {
+            const char maskBytes[4] = { 0x11, 0x22, 0x33, 0x44 };
+            Pt::uint32_t mask = 0;
+            std::memcpy(&mask, maskBytes, 4);
+
+            const std::size_t sizes[] = { 0, 5, 125, 126, 4096 };
+
+            for(std::size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i)
+            {
+                const std::size_t len = sizes[i];
+                Pt::Http::Frame::Header hdr;
+                hdr.encode(Pt::Http::Frame::Text, true, len, mask);
+
+                PT_UNIT_ASSERT(hdr.fin());
+                PT_UNIT_ASSERT_EQUAL(hdr.opcode(), static_cast<unsigned>(Pt::Http::Frame::Text));
+                PT_UNIT_ASSERT(hdr.masked());
+
+                std::size_t decodedLen = 0;
+                PT_UNIT_ASSERT_EQUAL(hdr.payloadLength(decodedLen), 0u);
+                PT_UNIT_ASSERT_EQUAL(decodedLen, len);
+                PT_UNIT_ASSERT_EQUAL(hdr.mask(), mask);
+
+                Pt::Http::Frame::Header unmasked;
+                unmasked.encode(Pt::Http::Frame::Binary, false, len);
+                PT_UNIT_ASSERT( ! unmasked.fin() );
+                PT_UNIT_ASSERT( ! unmasked.masked() );
+                PT_UNIT_ASSERT_EQUAL(unmasked.mask(), Pt::uint32_t(0));
+            }
+        }
+
+        void MessageBufferDiscard()
+        {
+            Pt::Http::WebSocketMessageBuffer buf;
+
+            std::string large(10000, '\0');
+            for(std::size_t i = 0; i < large.size(); ++i)
+                large[i] = static_cast<char>(i & 0x7F);
+
+            buf.sputn(large.data(), static_cast<std::streamsize>(large.size()));
+            PT_UNIT_ASSERT_EQUAL(buf.size(), large.size());
+
+            std::string drained;
+            while(buf.size() > 0)
+            {
+                std::size_t step = buf.size() > 4096 ? 4096 : buf.size();
+                drained.append(buf.data(), step);
+                buf.discard(step);
+            }
+            PT_UNIT_ASSERT_EQUAL(drained, large);
+            PT_UNIT_ASSERT(buf.data() == 0);
+
+            std::string expected;
+            std::string actual;
+            std::string chunk(1024, '\0');
+
+            for(int round = 0; round < 32; ++round)
+            {
+                char fill = static_cast<char>('a' + (round % 26));
+                chunk.assign(1024, fill);
+                buf.sputn(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+                expected.append(chunk);
+
+                if(round >= 2)
+                {
+                    actual.append(buf.data(), 1024);
+                    buf.discard(1024);
+                }
+            }
+
+            while(buf.size() > 0)
+            {
+                std::size_t step = buf.size() > 512 ? 512 : buf.size();
+                actual.append(buf.data(), step);
+                buf.discard(step);
+            }
+
+            PT_UNIT_ASSERT_EQUAL(actual, expected);
         }
 };
 

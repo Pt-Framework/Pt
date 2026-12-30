@@ -14,7 +14,6 @@
 #include <Pt/Signal.h>
 #include <Pt/System/Timer.h>
 #include <Pt/System/Random.h>
-#include <deque>
 #include <exception>
 #include <string>
 #include <cstddef>
@@ -52,7 +51,7 @@ class WebSocketChannel : public Channel
         void open(Stream& stream, bool clientMask);
 
         WebSocketMessage& incoming()
-        { return _incoming; }
+        { return _receive.message(); }
 
         WebSocketMessage& outgoing()
         { return _send.message(); }
@@ -74,10 +73,10 @@ class WebSocketChannel : public Channel
         void endShutdown();
 
         unsigned closeCode() const
-        { return _closeCode; }
+        { return _close.closeCode(); }
 
         const std::string& closeReason() const
-        { return _closeReason; }
+        { return _close.closeReason(); }
 
         Signal<>& inputReady()
         { return _receive.ready(); }
@@ -89,13 +88,13 @@ class WebSocketChannel : public Channel
         { return _pongReceived; }
 
         Signal<>& pingReady()
-        { return _pingReady; }
+        { return _ping.ready(); }
 
         Signal<>& shutdownReady()
-        { return _shutdown.ready(); }
+        { return _close.ready(); }
 
         Signal<>& peerClosed()
-        { return _peerClosed; }
+        { return _close.peerClosed(); }
 
         Signal<>& released()
         { return _released; }
@@ -106,11 +105,57 @@ class WebSocketChannel : public Channel
         virtual void onRelease();
 
     private:
+        class Sentry;
+
+        class Timeout
+        {
+            public:
+                Timeout(std::size_t ms = 0)
+                : _ms(ms)
+                { }
+
+                void setDuration(std::size_t ms)
+                { _ms = ms; }
+
+                std::size_t duration() const
+                { return _ms; }
+
+                void setActive(System::EventLoop& loop)
+                { _timer.setActive(loop); }
+
+                void detach()
+                { _timer.detach(); }
+
+                void start()
+                {
+                    _timer.stop();
+                    if(_ms != 0)
+                        _timer.start(_ms);
+                }
+
+                void stop()
+                { _timer.stop(); }
+
+                bool isStarted() const
+                { return _timer.isStarted(); }
+
+                Signal<>& timeout()
+                { return _timer.timeout(); }
+
+            private:
+                System::Timer _timer;
+                std::size_t   _ms;
+        };
+
         class Operation
         {
             public:
                 Operation()
                 : _state(Closed)
+                , _stopped(false)
+                { }
+
+                virtual ~Operation()
                 { }
 
                 bool isIdle() const
@@ -125,24 +170,28 @@ class WebSocketChannel : public Channel
                 bool isClosed() const
                 { return _state == Closed; }
 
+                bool isStopped() const
+                { return _stopped; }
+
                 Signal<>& ready()
                 { return _ready; }
 
                 void open()
                 {
                     _state = Idle;
+                    _stopped = false;
                     _error = std::exception_ptr();
                 }
 
-                void reset()
+                void stop()
                 {
-                    _state = Idle;
-                    _error = std::exception_ptr();
+                    _stopped = true;
                 }
 
                 void close()
                 {
                     _state = Closed;
+                    _stopped = false;
                     _error = std::exception_ptr();
                 }
 
@@ -169,7 +218,7 @@ class WebSocketChannel : public Channel
                     _state = Ready;
                 }
 
-                void setReady()
+                void notify()
                 {
                     _ready.send();
                 }
@@ -197,239 +246,370 @@ class WebSocketChannel : public Channel
 
                 Signal<>           _ready;
                 State              _state;
+                bool               _stopped;
                 std::exception_ptr _error;
         };
 
         class Output : public Operation
         {
             public:
-                Output();
+                const Frame& frame() const
+                { return _frame; }
+
+                void write(std::streambuf& sb, bool masking,
+                           System::Random& random) const;
+
+                virtual void onSent();
+
+                virtual void onFailed(std::exception_ptr error);
+
+            protected:
+                Frame _frame;
+        };
+
+        class Input : public Operation
+        {
+            public:
+                bool wantsInput() const
+                { return ! isStopped() && ! isClosed() && isPending(); }
+
+                virtual void onFrame(const Frame& frame) = 0;
+
+                virtual void onFailed(std::exception_ptr error);
+        };
+
+        class Receive : public Input
+        {
+            public:
+                explicit Receive(WebSocketChannel& channel);
 
                 WebSocketMessage& message()
                 { return _message; }
 
-                unsigned opcode() const
-                { return _opcode; }
+                void open(WebSocketBuffer& wsbuf);
 
-                bool fin() const
-                { return _fin; }
+                void close();
 
-                std::size_t size() const
-                { return _size; }
+                void begin();
 
-                void set(unsigned opcode, bool fin);
+                WebSocketProgress end();
 
-                void set(unsigned opcode, const char* data, std::size_t n);
+                void stop();
 
-                void discard();
-
-                void reset()
-                {
-                    Operation::reset();
-                    _message.clear();
-                    _opcode = 0;
-                    _fin = true;
-                    _size = 0;
-                }
-
-                void close()
-                {
-                    Operation::close();
-                    _message.clear();
-                    _opcode = 0;
-                    _fin = true;
-                    _size = 0;
-                }
+                virtual void onFrame(const Frame& frame);
 
             private:
-                WebSocketMessage _message;
-                unsigned         _opcode;
-                bool             _fin;
-                std::size_t      _size;
+                WebSocketChannel& _channel;
+                WebSocketBuffer*  _wsbuf;
+                WebSocketMessage  _message;
+                WebSocketProgress _progress;
         };
 
+        class CloseHandshake;
 
-        class Timeout
+        class CloseInput : public Input
         {
             public:
-                Timeout(std::size_t ms = 0)
-                : _ms(ms)
-                { }
+                explicit CloseInput(CloseHandshake& handshake);
 
-                void setDuration(std::size_t ms)
-                { _ms = ms; }
+                virtual void onFrame(const Frame& frame);
 
-                std::size_t duration() const
-                { return _ms; }
-
-                void setActive(System::EventLoop& loop)
-                { _timer.setActive(loop); }
-
-                void detach()
-                { _timer.detach(); }
-
-                void begin()
-                {
-                    _timer.stop();
-                    if(_ms != 0)
-                        _timer.start(_ms);
-                }
-
-                void end()
-                { _timer.stop(); }
-
-                bool isStarted() const
-                { return _timer.isStarted(); }
-
-                Signal<>& timeout()
-                { return _timer.timeout(); }
+                virtual void onFailed(std::exception_ptr error);
 
             private:
-                System::Timer _timer;
-                std::size_t   _ms;
+                CloseHandshake& _handshake;
         };
 
-
-        class Timeouts
+        class CloseOutput : public Output
         {
             public:
-                Timeouts()
-                : _size(0)
-                { }
+                explicit CloseOutput(CloseHandshake& handshake);
 
-                void add(Timeout& t)
-                {
-                    _items[_size] = &t;
-                    ++_size;
-                }
+                bool isSent() const
+                { return _sent; }
 
-                void setActive(System::EventLoop& loop)
-                {
-                    for(std::size_t n = 0; n < _size; ++n)
-                        _items[n]->setActive(loop);
-                }
+                void open();
 
-                void detach()
-                {
-                    for(std::size_t n = 0; n < _size; ++n)
-                        _items[n]->detach();
-                }
+                void close();
 
-                void cancel()
-                {
-                    for(std::size_t n = 0; n < _size; ++n)
-                        _items[n]->end();
-                }
+                void set(unsigned code, const char* reason, std::size_t len);
+
+                virtual void onSent();
+
+                virtual void onFailed(std::exception_ptr error);
 
             private:
-                Timeout*    _items[4];
-                std::size_t _size;
+                CloseHandshake& _handshake;
+                bool            _sent;
+                char            _buf[Frame::MaxControlPayload];
         };
 
-        enum State
+        class CloseHandshake : public Operation
+                             , public Connectable
         {
-            Open,       // exchanging messages
-            CloseSent,  // local close handshake, still reading
-            Finish,     // protocol over, last close may still write
-            Done,       // handshake complete, stream still bound
-            Closed      // stream unbound
+            public:
+                explicit CloseHandshake(WebSocketChannel& channel);
+
+                unsigned closeCode() const
+                { return _closeCode; }
+
+                const std::string& closeReason() const
+                { return _closeReason; }
+
+                Signal<>& peerClosed()
+                { return _peerClosed; }
+
+                void setCloseTimeout(std::size_t ms);
+
+                void attach(System::EventLoop& loop);
+
+                void open();
+
+                void close();
+
+                void begin();
+
+                void end();
+
+                void onPeerClose(const Frame& frame);
+
+                void onCloseSent();
+
+                void onCloseFailed(std::exception_ptr error);
+
+                void onProtocolError(bool receiveFailed,
+                                     std::exception_ptr error,
+                                     unsigned code);
+
+                void onInputError(std::exception_ptr error);
+
+                void onOutputError();
+
+                void onAbort();
+
+            private:
+                enum State
+                {
+                    Open,       // exchanging messages
+                    CloseSent,  // local close handshake, still reading
+                    Finish,     // protocol over, last close may still write
+                    Done,       // handshake complete, stream still bound
+                    Closed      // stream unbound
+                };
+
+                void setCloseCode(unsigned code, const char* reason = 0,
+                                  std::size_t reasonLen = 0);
+
+                bool finish(unsigned code, const char* reason,
+                            std::size_t reasonLen, bool keepClose);
+
+                void complete();
+
+            private:
+                WebSocketChannel&  _channel;
+                State              _state;
+                unsigned           _closeCode;
+                std::string        _closeReason;
+                Timeout            _closeTimeout;
+                std::exception_ptr _shutdownError;
+                Signal<>           _peerClosed;
+        };
+
+        class Send : public Output
+        {
+            public:
+                explicit Send(WebSocketChannel& channel);
+
+                WebSocketMessage& message()
+                { return _message; }
+
+                void open();
+
+                void close();
+
+                void begin(bool finished);
+
+                WebSocketProgress end();
+
+                virtual void onSent();
+
+            private:
+                WebSocketChannel& _channel;
+                WebSocketMessage  _message;
+                WebSocketProgress _progress;
+                bool              _inMessage;
+                bool              _frameFin;
+                std::size_t       _frameSize;
+        };
+
+        class PingInput : public Input
+        {
+            public:
+                explicit PingInput(WebSocketChannel& channel);
+
+                virtual void onFrame(const Frame& frame);
+
+            private:
+                WebSocketChannel& _channel;
+        };
+
+        class PongInput : public Input
+        {
+            public:
+                explicit PongInput(WebSocketChannel& channel);
+
+                virtual void onFrame(const Frame& frame);
+
+            private:
+                WebSocketChannel& _channel;
+        };
+
+        class Ping : public Output
+        {
+            public:
+                explicit Ping(WebSocketChannel& channel);
+
+                void begin(const char* payload, std::size_t n);
+
+                void end();
+
+            private:
+                WebSocketChannel& _channel;
+                char              _buf[Frame::MaxControlPayload];
+        };
+
+        class AutoPing : public Output
+        {
+            public:
+                AutoPing();
+
+                virtual void onSent();
+
+                virtual void onFailed(std::exception_ptr error);
+        };
+
+        class Pong : public Output
+        {
+            public:
+                void set(const char* data, std::size_t n);
+
+                virtual void onSent();
+
+                virtual void onFailed(std::exception_ptr error);
+
+            private:
+                char _buf[Frame::MaxControlPayload];
+        };
+
+        class KeepAlive : public Connectable
+        {
+            public:
+                explicit KeepAlive(WebSocketChannel& channel);
+
+                void attach(System::EventLoop& loop);
+
+                void start();
+
+                void stop();
+
+                void close();
+
+                void setIdleTimeout(std::size_t ms);
+
+                void setPingInterval(std::size_t ms);
+
+                void setPingTimeout(std::size_t ms);
+
+                void onActivity();
+
+                void onReceiveStarted();
+
+                void onPingStarted();
+
+                void onPong();
+
+            private:
+                void onPingDelay();
+
+                void onExpired();
+
+            private:
+                WebSocketChannel& _channel;
+                bool              _active;
+                Timeout           _idleTimeout;
+                Timeout           _pingDelay;
+                Timeout           _pingTimeout;
         };
 
     private:
-        class Sentry;
+        std::exception_ptr inputFailure() const
+        { return _inputFailure; }
 
-        bool wantsInput() const;
+        Input* activeInput();
 
-        void onBeginInput();
+        void beginInput();
 
         void onInput();
 
+        void onInputFrame(const Frame& frame);
+
         void onInputError(std::exception_ptr error);
 
-        void onFrame(const Frame& frame);
+        std::exception_ptr outputFailure() const
+        { return _outputFailure; }
 
-        void onPing(const Frame& frame);
-
-        void onPong(const Frame& frame);
-
-        void onPeerClose(const Frame& frame);
-
-        void onData(const Frame& frame);
-
-        void onProtocolError(std::exception_ptr error, unsigned code, Sentry& sentry);
-
-        void onProtocolFinished();
-
-        void onProtocolDone();
-
-        void onProtocolAborted();
-
-    private:
-        void enqueue(Output& out);
-
-        void enqueueClose(unsigned code, const std::string& reason);
-
-        void onBeginOutput();
+        void beginOutput(Output& out);
 
         void onOutput();
 
-        void onOutputError(std::exception_ptr error, Sentry& sentry);
+        void onOutputError(Output* failed, std::exception_ptr error);
+
+        void onDataReceived();
+
+        void onPingReceived(const Frame& frame);
+
+        void onPongReceived(const std::string& payload);
+
+        bool onAutoPing();
+
+        void onAbort();
+
+        bool onSendClose(unsigned code);
+
+        bool onCloseFinished(bool keepClose);
 
     private:
-        void onIdleTimeout();
+        static const std::size_t MaxOpcodes = 16;
+        static const std::size_t MaxOutputSlots = 5;
 
-        void onPingDelay();
+        Sentry*                    _sentry;
+        bool                       _clientMask;
+        System::Random             _random;
 
-        void onPingReady();
+        WebSocketBuffer            _wsbuf;
+        std::size_t                _maxMessageSize;
+        Input*                     _inputs[MaxOpcodes];
+        bool                       _inputPending;
+        std::exception_ptr         _inputFailure;
 
-        void onPingTimeout();
+        Output*                    _activeOutput;
+        Output*                    _outputQueue[MaxOutputSlots];
+        std::size_t                _outputCount;
+        std::exception_ptr         _outputFailure;
 
-        void onCloseTimeout();
-
-    private:
-        void setCloseCode(unsigned code, const std::string& reason);
-
-    private:
-        Sentry*       _sentry;
-        bool          _clientMask;
-        std::size_t   _maxMessageSize;
-        Timeout       _idleTimeout;
-        Timeout       _pingDelay;
-        Timeout       _pingTimeout;
-        Timeout       _closeTimeout;
-        Timeouts      _timeouts;
-        System::Random _random;
-
-        WebSocketMessage _incoming;
-        WebSocketBuffer  _wsbuf;
-
-        std::deque<Output*> _outputQueue;
-
-        bool               _inputPending;
-        Operation          _receive;
-        WebSocketProgress  _receiveProgress;
-        std::exception_ptr _inputFailure;
-
-        bool               _outputPending;
-        Output             _send;
-        WebSocketProgress  _sendProgress;
-        std::exception_ptr _outputFailure;
-
-        Output                     _ping;
-        Output                     _pong;
-        bool                       _isPingPending;
-        std::string                _pongData;
+        KeepAlive                  _keepAlive;
+        CloseHandshake             _close;
+        Receive                    _receive;
+        Send                       _send;
+        Ping                       _ping;
+        AutoPing                   _autoPing;
+        Pong                       _pong;
+        PingInput                  _pingIn;
+        PongInput                  _pongIn;
+        CloseInput                 _closeIn;
+        CloseOutput                _closeOut;
         Signal<const std::string&> _pongReceived;
-        Signal<>                   _pingReady;
-
-        Output    _closeOut;
-        Operation _shutdown;
-
-        State       _state;
-        unsigned    _closeCode;
-        std::string _closeReason;
-        Signal<>    _peerClosed;
-        Signal<>    _released;
+        Signal<>                   _released;
 };
 
 } // namespace Http

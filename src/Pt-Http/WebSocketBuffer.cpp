@@ -3,130 +3,12 @@
 */
 
 #include "WebSocketBuffer.h"
-#include <Pt/Byteorder.h>
 #include <cstring>
 #include <limits>
 
 namespace Pt {
 
 namespace Http {
-
-Frame::Frame()
-: _opcode(0)
-, _fin(false)
-, _data(0)
-, _size(0)
-, _avail(0)
-, _pos(0)
-, _kind(Data)
-{
-}
-
-
-Frame::Header::Header()
-: _size(2)
-, _avail(0)
-{
-    std::memset(_bytes, 0, sizeof(_bytes));
-}
-
-
-void Frame::Header::clear()
-{
-    _size = 2;
-    _avail = 0;
-}
-
-
-void Frame::Header::resize(std::size_t n)
-{
-    _size = n;
-}
-
-
-bool Frame::Header::fin() const
-{
-    return (_bytes[0] & 0x80) != 0;
-}
-
-
-unsigned Frame::Header::opcode() const
-{
-    return static_cast<unsigned char>(_bytes[0]) & 0x0F;
-}
-
-
-bool Frame::Header::isControl() const
-{
-    return isControl( opcode() );
-}
-
-
-unsigned Frame::Header::rsv() const
-{
-    return static_cast<unsigned char>(_bytes[0]) & 0x70;
-}
-
-
-bool Frame::Header::masked() const
-{
-    return (_bytes[1] & 0x80) != 0;
-}
-
-
-unsigned Frame::Header::len7() const
-{
-    return static_cast<unsigned char>(_bytes[1]) & 0x7F;
-}
-
-
-unsigned Frame::Header::payloadLength(std::size_t& n) const
-{
-    unsigned len7 = static_cast<unsigned char>(_bytes[1]) & 0x7F;
-    if(len7 < 126)
-    {
-        n = len7;
-        return 0;
-    }
-
-    if(len7 == 126)
-    {
-        Pt::uint16_t size = 0;
-        std::memcpy(&size, _bytes + 2, 2);
-        size = Pt::beToHost(size);
-        if(size < 126)
-            return 1002;
-
-        n = size;
-        return 0;
-    }
-
-    Pt::uint64_t size = 0;
-    std::memcpy(&size, _bytes + 2, 8);
-    size = Pt::beToHost(size);
-    if( (size & 0x8000000000000000ull) != 0 || size < 65536 )
-        return 1002;
-
-    if(sizeof(std::size_t) < 8 &&
-       size > static_cast<Pt::uint64_t>(static_cast<std::size_t>(-1)) )
-        return 1009;
-
-    n = static_cast<std::size_t>(size);
-    return 0;
-}
-
-
-void Frame::Header::mask(char out[4]) const
-{
-    std::memcpy(out, _bytes + _size - 4, 4);
-}
-
-
-bool Frame::Header::isControl(unsigned opcode)
-{
-    return opcode == 0x08 || opcode == 0x09 || opcode == 0x0A;
-}
-
 
 WebSocketBuffer::WebSocketBuffer()
 : _sb(0)
@@ -167,7 +49,7 @@ void WebSocketBuffer::reset()
     _sb = 0;
     _state = OnHeader;
     _importRemaining = 0;
-    _frame.header().clear();
+    _header.clear();
     _frameReady = false;
     _messageOpcode = 0;
     _failCode = 0;
@@ -253,14 +135,6 @@ void WebSocketBuffer::discard()
 }
 
 
-bool WebSocketBuffer::isValidCloseCode(unsigned code)
-{
-    return (code >= 1000 && code <= 1003)
-        || (code >= 1007 && code <= 1014)
-        || (code >= 3000 && code <= 4999);
-}
-
-
 WebSocketBuffer::int_type WebSocketBuffer::underflow()
 {
     if(gptr() && gptr() < egptr())
@@ -296,9 +170,9 @@ std::size_t WebSocketBuffer::readBytes(char* dst, std::size_t n)
     std::streamsize avail = _sb->in_avail();
     if(avail < 0)
     {
-        bool started = _state != OnHeader || _frame.header().avail() > 0;
+        bool started = _state != OnHeader || _header.avail() > 0;
         if(started)
-            fail(1002);
+            fail(Frame::ProtocolError);
 
         return 0;
     }
@@ -311,7 +185,7 @@ std::size_t WebSocketBuffer::readBytes(char* dst, std::size_t n)
 
     std::streamsize r = _sb->sgetn(dst, static_cast<std::streamsize>(n));
     if(r <= 0)
-        fail(1002);
+        fail(Frame::ProtocolError);
 
     std::size_t got = static_cast<std::size_t>(r);
     _importRemaining -= got;
@@ -321,74 +195,69 @@ std::size_t WebSocketBuffer::readBytes(char* dst, std::size_t n)
 
 void WebSocketBuffer::unmaskPayload(char* p, std::size_t n, std::size_t pos)
 {
-    Frame::Header& header = _frame.header();
-    if( ! header.masked() || n == 0)
+    if( ! _header.masked() || n == 0)
         return;
 
-    char mask[4];
-    header.mask(mask);
-    for(std::size_t i = 0; i < n; ++i)
-        p[i] = static_cast<char>(p[i] ^ mask[(pos + i) % 4]);
+    Frame::applyMask(p, p, n, _header.mask(), pos);
 }
 
 
 WebSocketBuffer::State WebSocketBuffer::onHeader()
 {
-    Frame::Header& header = _frame.header();
-    std::size_t got = readBytes(header.at(header.avail()), header.remaining());
+    std::size_t got = readBytes(_header.at(_header.avail()), _header.remaining());
     if(got == 0)
         return OnHeader;
 
-    header.setAvail(header.avail() + got);
-    if(header.avail() < header.size())
+    _header.setAvail(_header.avail() + got);
+    if(_header.avail() < _header.size())
         return OnHeader;
 
-    if(header.rsv() != 0)
-        fail(1002);
+    if(_header.rsv() != 0)
+        fail(Frame::ProtocolError);
 
-    unsigned opcode = header.opcode();
-    bool control = header.isControl();
+    unsigned opcode = _header.opcode();
+    bool control = _header.isControl();
 
-    if(control && ! header.fin() )
-        fail(1002);
+    if(control && ! _header.fin() )
+        fail(Frame::ProtocolError);
 
-    if(opcode == 0x00)
+    if(opcode == Frame::Continuation)
     {
         if(_messageOpcode == 0)
-            fail(1002);
+            fail(Frame::ProtocolError);
     }
-    else if(opcode == 0x01 || opcode == 0x02)
+    else if(opcode == Frame::Text || opcode == Frame::Binary)
     {
         if(_messageOpcode != 0)
-            fail(1002);
+            fail(Frame::ProtocolError);
     }
     else if( ! control )
     {
-        fail(1002);
+        fail(Frame::ProtocolError);
     }
 
-    if(header.masked() != _masking)
-        fail(1002);
+    if(_header.masked() != _masking)
+        fail(Frame::ProtocolError);
 
-    unsigned len7 = header.len7();
-    if(control && len7 > 125)
-        fail(1002);
+    unsigned len7 = _header.len7();
+    if(control && len7 > Frame::MaxControlPayload)
+        fail(Frame::ProtocolError);
 
     if(len7 == 126)
     {
-        header.resize(4);
+        _header.resize(4);
         return OnLength;
     }
 
     if(len7 == 127)
     {
-        header.resize(10);
+        _header.resize(10);
         return OnLength;
     }
 
-    if(header.masked())
+    if(_header.masked())
     {
-        header.resize(6);
+        _header.resize(6);
         return OnMask;
     }
 
@@ -398,26 +267,25 @@ WebSocketBuffer::State WebSocketBuffer::onHeader()
 
 WebSocketBuffer::State WebSocketBuffer::onLength()
 {
-    Frame::Header& header = _frame.header();
-    std::size_t got = readBytes(header.at(header.avail()), header.remaining());
+    std::size_t got = readBytes(_header.at(_header.avail()), _header.remaining());
     if(got == 0)
         return OnLength;
 
-    header.setAvail(header.avail() + got);
-    if(header.avail() < header.size())
+    _header.setAvail(_header.avail() + got);
+    if(_header.avail() < _header.size())
         return OnLength;
 
     std::size_t payload = 0;
-    unsigned err = header.payloadLength(payload);
+    unsigned err = _header.payloadLength(payload);
     if(err != 0)
         fail(err);
 
-    if(header.isControl() && payload > 125)
-        fail(1002);
+    if(_header.isControl() && payload > Frame::MaxControlPayload)
+        fail(Frame::ProtocolError);
 
-    if(header.masked())
+    if(_header.masked())
     {
-        header.resize(header.size() + 4);
+        _header.resize(_header.size() + 4);
         return OnMask;
     }
 
@@ -427,13 +295,12 @@ WebSocketBuffer::State WebSocketBuffer::onLength()
 
 WebSocketBuffer::State WebSocketBuffer::onMask()
 {
-    Frame::Header& header = _frame.header();
-    std::size_t got = readBytes(header.at(header.avail()), header.remaining());
+    std::size_t got = readBytes(_header.at(_header.avail()), _header.remaining());
     if(got == 0)
         return OnMask;
 
-    header.setAvail(header.avail() + got);
-    if(header.avail() < header.size())
+    _header.setAvail(_header.avail() + got);
+    if(_header.avail() < _header.size())
         return OnMask;
 
     return OnPayload;
@@ -443,13 +310,12 @@ WebSocketBuffer::State WebSocketBuffer::onMask()
 WebSocketBuffer::State WebSocketBuffer::onPayload()
 {
     std::size_t payload = 0;
-    Frame::Header& header = _frame.header();
-    unsigned err = header.payloadLength(payload);
+    unsigned err = _header.payloadLength(payload);
     if(err != 0)
         fail(err);
 
-    unsigned opcode = header.opcode();
-    bool control = header.isControl();
+    unsigned opcode = _header.opcode();
+    bool control = _header.isControl();
 
     if(control)
     {
@@ -459,7 +325,7 @@ WebSocketBuffer::State WebSocketBuffer::onPayload()
     }
     else
     {
-        if(opcode == 0x01 || opcode == 0x02)
+        if(opcode == Frame::Text || opcode == Frame::Binary)
         {
             _messageOpcode = opcode;
             _messageSize = 0;
@@ -470,16 +336,15 @@ WebSocketBuffer::State WebSocketBuffer::onPayload()
            (payload > _maxMessageSize ||
             _messageSize > _maxMessageSize - payload))
         {
-            fail(1009);
+            fail(Frame::MessageTooBig);
         }
 
         _messageSize += payload;
         _frame.setKind(Frame::Data);
         _frame.setSize(payload);
         _frame.setOpcode(opcode);
-        _frame.setFin(header.fin());
-        _frame.setAvail(_frame.buffer(), 0);
-
+        _frame.setFin(_header.fin());
+        _frame.setAvail(_buffer, 0);
     }
 
     if(payload == 0)
@@ -501,30 +366,29 @@ WebSocketBuffer::State WebSocketBuffer::onDataPayload()
     {
         if(showmanyc() == 0)
         {
-            if(_frame.header().fin())
+            if(_header.fin())
             {
-                if(_messageOpcode == 0x01 && ! _utf8.finish() )
-                    fail(1007);
+                if(_messageOpcode == Frame::Text && ! _utf8.finish() )
+                    fail(Frame::InvalidPayload);
 
                 _messageOpcode = 0;
                 _messageSize = 0;
                 _utf8.reset();
             }
 
-            _frame.header().clear();
+            _header.clear();
             return OnHeader;
         }
     }
     else
     {
-        char* buffer = _frame.buffer();
         std::size_t avail = static_cast<std::size_t>(showmanyc());
-        if(avail != 0 && gptr() != buffer)
-            std::memmove(buffer, gptr(), avail);
+        if(avail != 0 && gptr() != _buffer)
+            std::memmove(_buffer, gptr(), avail);
 
-        setg(buffer, buffer, buffer + avail);
+        setg(_buffer, _buffer, _buffer + avail);
 
-        std::size_t space = Frame::BufferSize - avail;
+        std::size_t space = BufferSize - avail;
         if(space != 0)
         {
             char* dst = egptr();
@@ -533,9 +397,9 @@ WebSocketBuffer::State WebSocketBuffer::onDataPayload()
             {
                 unmaskPayload(dst, got, _frame.pos());
 
-                bool text = _messageOpcode == 0x01;
+                bool text = _messageOpcode == Frame::Text;
                 if(text && ! _utf8.advance(dst, got) )
-                    fail(1007);
+                    fail(Frame::InvalidPayload);
 
                 setg(eback(), gptr(), egptr() + static_cast<std::streamsize>(got));
                 _frame.advance(got);
@@ -557,7 +421,7 @@ WebSocketBuffer::State WebSocketBuffer::onControlPayload()
     if(_frame.remaining() != 0)
     {
         std::size_t pos = _frame.pos();
-        char* dst = _frame.at(pos);
+        char* dst = _buffer + pos;
         std::size_t got = readBytes(dst, _frame.remaining());
         if(got == 0)
             return OnControlPayload;
@@ -569,24 +433,20 @@ WebSocketBuffer::State WebSocketBuffer::onControlPayload()
     }
 
     std::size_t size = _frame.size();
-    if(_frame.header().opcode() == 0x08 && size > 0)
+    _frame.setFin(true);
+    _frame.setAvail(_buffer, size);
+
+    if(_header.opcode() == Frame::Close && size > 0)
     {
-        if(size == 1)
-            fail(1002);
+        if(size == 1 || ! Frame::isValidCloseCode(_frame.closeCode()))
+            fail(Frame::ProtocolError);
 
-        Pt::uint16_t be = 0;
-        std::memcpy(&be, _frame.at(0), 2);
-        if( ! WebSocketBuffer::isValidCloseCode( Pt::beToHost(be) ) )
-            fail(1002);
-
-        const char* reason = _frame.at(2);
-        if( ! isValidUtf8(reason, size - 2) )
-            fail(1002);
+        std::size_t reasonLen = _frame.closeReasonSize();
+        if(reasonLen != 0 && ! isValidUtf8(_frame.closeReason(), reasonLen))
+            fail(Frame::ProtocolError);
     }
 
-    _frame.setFin(true);
-    _frame.setAvail(_frame.at(0), size);
-    _frame.header().clear();
+    _header.clear();
     _frameReady = true;
     return OnHeader;
 }

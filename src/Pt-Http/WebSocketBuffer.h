@@ -5,6 +5,7 @@
 #ifndef PT_HTTP_WEBSOCKETBUFFER_H
 #define PT_HTTP_WEBSOCKETBUFFER_H
 
+#include "WebSocketFrame.h"
 #include <Pt/Http/Api.h>
 #include <Pt/Http/WebSocketError.h>
 #include <Pt/Types.h>
@@ -15,141 +16,6 @@
 namespace Pt {
 
 namespace Http {
-
-/** @internal Result of one `WebSocketBuffer::import` step.
-
-    `import` returns a pointer to a member it owns, valid only until the next
-    call. `opcode` and `fin` are the current wire frame's values. `size` is
-    its total payload length, `pos` is the imported payload length, and
-    `avail` is the current get area's length starting at `data`.
-*/
-class PT_HTTP_API Frame
-{
-    public:
-        class Header
-        {
-            public:
-                Header();
-
-                void clear();
-
-                void resize(std::size_t n);
-
-                char* at(std::size_t pos)
-                { return _bytes + pos; }
-
-                std::size_t size() const
-                { return _size; }
-
-                std::size_t avail() const
-                { return _avail; }
-
-                void setAvail(std::size_t n)
-                { _avail = n; }
-
-                std::size_t remaining() const
-                { return _size - _avail; }
-
-                bool fin() const;
-
-                unsigned opcode() const;
-
-                bool isControl() const;
-
-                unsigned rsv() const;
-
-                bool masked() const;
-
-                unsigned len7() const;
-
-                unsigned payloadLength(std::size_t& n) const;
-
-                void mask(char out[4]) const;
-
-                static bool isControl(unsigned opcode);
-
-            private:
-                char _bytes[14];
-                std::size_t _size;
-                std::size_t _avail;
-        };
-
-    public:
-        enum Kind { Data, Control };
-
-        Frame();
-
-        Kind kind() const
-        { return _kind; }
-
-        unsigned opcode() const
-        { return _opcode; }
-
-        bool fin() const
-        { return _fin; }
-
-        const char* data() const
-        { return _data; }
-
-        std::size_t size() const
-        { return _size; }
-
-        std::size_t avail() const
-        { return _avail; }
-
-        std::size_t pos() const
-        { return _pos; }
-
-        std::size_t remaining() const
-        { return _size - _pos; }
-
-        void advance(std::size_t n)
-        { _pos += n; }
-
-        void setOpcode(unsigned opcode)
-        { _opcode = opcode; }
-
-        void setKind(Kind kind)
-        { _kind = kind; }
-
-        void setFin(bool fin)
-        { _fin = fin; }
-
-        void setSize(std::size_t size)
-        {
-            _size = size;
-            _avail = 0;
-            _pos = 0;
-        }
-
-        void setAvail(const char* data, std::size_t avail)
-        {
-            _data = data;
-            _avail = avail;
-        }
-
-        char* buffer()
-        { return _buffer; }
-
-        char* at(std::size_t pos)
-        { return _buffer + pos; }
-
-        static const std::size_t BufferSize = 4096;
-
-        Header& header()
-        { return _header; }
-
-    private:
-        unsigned _opcode;
-        bool _fin;
-        const char* _data;
-        std::size_t _size;
-        std::size_t _avail;
-        std::size_t _pos;
-        Kind _kind;
-        char _buffer[BufferSize];
-        Header _header;
-};
 
 /** @internal Pull parser for WebSocket frames.
 
@@ -182,12 +48,6 @@ class PT_HTTP_API WebSocketBuffer : public std::streambuf
         const Frame* import(std::streamsize n = 0);
 
         void discard();
-
-        /** @internal Returns true if @a code may appear in a close frame.
-
-            Valid are 1000 to 1003, 1007 to 1014 and 3000 to 4999.
-        */
-        static bool isValidCloseCode(unsigned code);
 
     protected:
         virtual int_type underflow();
@@ -225,6 +85,8 @@ class PT_HTTP_API WebSocketBuffer : public std::streambuf
         void unmaskPayload(char* p, std::size_t n, std::size_t pos);
 
     private:
+        static const std::size_t BufferSize = 4096;
+
         std::streambuf* _sb;
         State           _state;
         bool            _masking;
@@ -232,6 +94,8 @@ class PT_HTTP_API WebSocketBuffer : public std::streambuf
         std::size_t     _importRemaining;
 
         Frame           _frame;
+        Frame::Header   _header;
+        char            _buffer[BufferSize];
         bool            _frameReady;
 
         unsigned        _messageOpcode;
