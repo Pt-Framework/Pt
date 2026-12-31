@@ -47,7 +47,7 @@ namespace System {
     %MutexLock locks in the constructor and unlocks in the destructor,
     including during stack unwinding.
 
-    @code
+    @code{.cpp}
     class Counter
     {
         public:

@@ -526,7 +526,7 @@ class BasicTextBuffer : public BasicStreamBuffer<CharT>
     This class is a typedef of the BasicTextBuffer template for
     the unicode character type Pt::Char:
 
-    @code
+    @code{.cpp}
     typedef BasicTextBuffer<Pt::Char, char> TextBuffer;
     @endcode
 

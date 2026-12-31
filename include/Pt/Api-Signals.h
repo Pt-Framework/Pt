@@ -23,7 +23,7 @@
     (loose coupling), since the caller has no intimite knowledge of the callee. A
     simple but real example might look like this:
 
-    @code
+    @code{.cpp}
     int main()
     {
         Pt::System::Application app;
@@ -48,7 +48,7 @@
     general equality. Retain the returned %Connection and close it when no
     context is supplied.
 
-    @code
+    @code{.cpp}
     Pt::Signal<int> signal;
     Pt::Connection connection = signal +=
       Pt::slot([this](int) { add(42); });

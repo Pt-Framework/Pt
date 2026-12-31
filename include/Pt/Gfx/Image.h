@@ -70,7 +70,7 @@ namespace Gfx {
     dimensions over an external buffer. The second image does not
     own @a bits.
 
-    @code
+    @code{.cpp}
     Pt::Gfx::Argb32Image owned(64, 48);
     std::vector<Pt::uint8_t> bits(64 * 48 * 4);
     Pt::Gfx::Argb32Image wrapped(bits.data(), 64, 48);

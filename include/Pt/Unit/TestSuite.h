@@ -48,7 +48,7 @@ namespace Unit {
         %Reflectable. The implementor is supposed to write and register the
         required test methods on construction.
 
-        @code
+        @code{.cpp}
         class MyTest : public Pt::Unit::TestSuite
         {
           public:

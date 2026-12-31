@@ -55,7 +55,7 @@ class AsyncWait;
     replaces it. detach() removes the timer from the loop. The
     destructor emits no timeout after that.
 
-    @code
+    @code{.cpp}
     void onTimeout()
     {
     }

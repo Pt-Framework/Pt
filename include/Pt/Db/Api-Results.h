@@ -39,7 +39,7 @@
     is useful. Use a %Cursor when the set is large and rows should
     arrive in batches.
 
-    @code
+    @code{.cpp}
     Pt::Db::Result result = conn.select("SELECT id, name FROM users");
     for(Pt::Db::Result::ConstIterator it = result.begin();
         it != result.end(); ++it)

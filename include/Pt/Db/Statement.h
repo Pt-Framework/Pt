@@ -52,7 +52,7 @@ namespace Db {
         %beginSelect() / %endSelect() / %selectFinished() are the
         async forms. %cancel() aborts a pending operation.
 
-        @code
+        @code{.cpp}
         Pt::Db::Statement stmt = conn.prepare(
             "SELECT name FROM users WHERE id = :id");
         stmt.set("id", 1);

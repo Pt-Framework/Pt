@@ -132,7 +132,7 @@ class TcpServerImpl;
     and when the signal fires, %accept() takes the stream into a
     %TcpSocket that the acceptor owns.
 
-    @code
+    @code{.cpp}
     class Acceptor : public Pt::Connectable
     {
         public:

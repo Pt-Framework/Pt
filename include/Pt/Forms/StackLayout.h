@@ -53,7 +53,7 @@ namespace Forms {
     +------------------+
     @endcode
 
-    @code
+    @code{.cpp}
     Pt::Forms::StackLayout stack;
     stack.addItem(pageA);
     stack.addItem(pageB);

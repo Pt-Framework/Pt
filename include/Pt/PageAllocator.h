@@ -48,7 +48,7 @@ namespace Pt {
     Pt::PageAllocator::clear() clear()@endlink is called or the %PageAllocator
     is destructed. The next example illustrates this:
 
-    @code
+    @code{.cpp}
     void useAllocator(Pt::Allocator& a)
     {
         for(std::size_t n = 1; n < 16; ++n)

@@ -33,7 +33,7 @@
     stdio server reads from %std::cin and writes to %std::cout in a
     loop until %readMessage() returns empty.
 
-    @code
+    @code{.cpp}
     Pt::System::MainLoop loop;
     Pt::Mcp::StdioService mcp(serviceDef, decl, loop);
 

@@ -58,7 +58,7 @@ class EventLoop;
     in its destructor. %DetachedThread detaches in the constructor and
     destroys itself when the entry returns.
 
-    @code
+    @code{.cpp}
     class Work
     {
         public:

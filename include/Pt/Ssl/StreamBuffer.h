@@ -61,7 +61,7 @@ class Connection;
     The example opens a client buffer and sets the name that must
     appear in the peer certificate.
 
-    @code
+    @code{.cpp}
     std::iostream& ios = ...;
     Pt::Ssl::StreamBuffer sb(ctx, ios, Pt::Ssl::Connect);
     sb.setPeerName("example.com");

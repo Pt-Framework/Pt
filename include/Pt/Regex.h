@@ -125,7 +125,7 @@ class PT_API InvalidRegex : public std::runtime_error
     Pt::Char. It can then be used to match it against unicode strings as
     shown in the next example:
 
-    @code
+    @code{.cpp}
     Pt::String expr = L"[hc]ats";
     Pt::Regex regex(expr);
 
@@ -150,7 +150,7 @@ class PT_API InvalidRegex : public std::runtime_error
     at index 0 is always the input string itself. The following example
     illustrates this:
 
-    @code
+    @code{.cpp}
     Pt::String expr = L"([0-9]+)\.([0-9]+)\.([0-9]+)\.([0-9]+)";
     Pt::Regex regex(expr);
 

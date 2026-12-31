@@ -62,7 +62,7 @@ namespace Forms {
     paint call typed methods on it. %TextBlock lays out wrapped text.
     %Icon supplies pictures. Neither is a widget.
 
-    @code
+    @code{.cpp}
     Pt::Forms::Label heading;
     heading.setText("Inbox");
     heading.setAlignment(Pt::Forms::Alignment::Left);

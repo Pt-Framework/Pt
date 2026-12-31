@@ -54,7 +54,7 @@ namespace Forms {
     Track and handle are borrowable renderer primitives. The slider
     still orchestrates measure, layout, and paint through the styler.
 
-    @code
+    @code{.cpp}
     Pt::Forms::Slider volume;
     volume.setRange(0, 100);
     volume.setPosition(50);

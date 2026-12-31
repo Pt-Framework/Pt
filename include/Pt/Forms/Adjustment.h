@@ -50,7 +50,7 @@ namespace Forms {
     |      text|            |t e x t|
     @endcode
 
-    @code
+    @code{.cpp}
     editor.setAdjustment(Pt::Forms::Adjustment::Left);
     @endcode
 

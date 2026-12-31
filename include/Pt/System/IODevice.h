@@ -65,7 +65,7 @@ namespace System {
     copies bytes without consuming them. sync() commits written data
     to the device.
 
-    @code
+    @code{.cpp}
     class Reader
     {
         public:

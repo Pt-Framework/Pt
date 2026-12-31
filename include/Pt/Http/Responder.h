@@ -69,7 +69,7 @@ class Acceptor;
     writes a fixed reply. %beginSend(true) completes the reply in
     %onBeginReply(), so %onWriteReply() stays empty.
 
-    @code
+    @code{.cpp}
     class HelloResponder : public Pt::Http::Responder
     {
         public:

@@ -81,7 +81,7 @@ PT_API void jul2greg(unsigned jd, int& y, int& m, int& d);
     which yields a new date or modifies it. Dates can be subtracted, which
     yields the number of days between them, as shown in the next example:
 
-    @code
+    @code{.cpp}
     #include <Pt/Date.h>
     #include <iostream>
 

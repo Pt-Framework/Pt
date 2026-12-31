@@ -31,7 +31,7 @@
     The example is the mapping. The server, the service, and the
     declaration come from the module chapter.
 
-    @code
+    @code{.cpp}
     Pt::Mcp::HttpService mcpService(serviceDef, decl);
     Pt::Http::MapUrl servlet("/mcp", mcpService);
     server.addServlet(servlet);

@@ -138,7 +138,7 @@ class PT_HTTP_API BasicAuthentication : public Authentication
     The example stores a realm credential and applies it to a request
     that just received 401.
 
-    @code
+    @code{.cpp}
     Pt::Http::Authenticator auth;
     auth.setCredential("some-realm", Pt::Http::Credential("john", "12345"));
 

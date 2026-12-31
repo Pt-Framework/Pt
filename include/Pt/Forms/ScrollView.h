@@ -53,7 +53,7 @@ namespace Forms {
     optional %ScrollBar objects. Offset of oversized content is a
     %ScrollLayout.
 
-    @code
+    @code{.cpp}
     Pt::Forms::Label terms;
     terms.setText("These terms apply to all deliveries. "
                   "Orders ship within five working days. "

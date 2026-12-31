@@ -62,7 +62,7 @@ namespace System {
     to configure targets. The following code configures a log level and a channel
     for a target named "app.module":
 
-    @code
+    @code{.cpp}
     Pt::System::Logger::setLogLevel("app.module", Pt::System::Info);
     Pt::System::Logger::setChannel("app.module", "console://");
     @endcode
@@ -95,7 +95,7 @@ namespace System {
     log is to use the logging macros for a static logger instance. A logger 
     instance can be defined for a compilation unit and then logged to:
 
-    @code
+    @code{.cpp}
     PT_LOG_DEFINE("app.module")
 
     void foobar(int n)
@@ -121,7 +121,7 @@ namespace System {
     global logger instances:
 
 
-    @code
+    @code{.cpp}
     #include <Pt/System/Logger.h>
 
     PT_LOG_DEFINE_INSTANCE(mullog, "app.calc.multiply")
@@ -155,7 +155,7 @@ namespace System {
     code. To do so, a Logger object must be instanciated, for example as a class
     member variable and then messages can be written to it:
 
-    @code
+    @code{.cpp}
     #include <Pt/System/Logger.h>
 
     class Calculator
@@ -182,7 +182,7 @@ namespace System {
     target. It is more efficient if the log level is checked before the record
     is formatted:
 
-    @code
+    @code{.cpp}
     if( _logger.enabled(Pt::System::Info) )
     {
         Pt::System::LogMessage(_logger, Pt::System::Info) << "multipy " << a << " by " << b;
@@ -192,7 +192,7 @@ namespace System {
     The library offers a set of macros that can be used with logger instances and 
     implement this check:
 
-    @code
+    @code{.cpp}
     PT_LOGGER_BEGIN_INFO(_logger) << "multipy " << a << " by " << b;
     @endcode
 
@@ -285,7 +285,7 @@ class PT_SYSTEM_API Logger : protected Pt::NonCopyable
             format pattern string. For example, the following pattern would
             write out the time and the message for each log record:
 
-            @code
+            @code{.cpp}
             Pt::System::Logger::setPattern("%t - %m");
             @endcode
 
@@ -383,7 +383,7 @@ class PT_SYSTEM_API Logger : protected Pt::NonCopyable
     can be formatted with the stream output operator, just like for the log 
     records itself:
 
-    @code
+    @code{.cpp}
     Pt::System::Logger logger("app.module");
 
     Pt::System::LogMessage msg(logger, Pt::System::Info);
@@ -405,7 +405,7 @@ class PT_SYSTEM_API Logger : protected Pt::NonCopyable
     the same record has to be logged multiple times, because formatting has to 
     be done only once:
  
-    @code
+    @code{.cpp}
     Pt::System::Logger logger("app.module");
     Pt::System::LogMessage msg(logger, Pt::System::Info);
     msg << "pi is: " << 3.1415;

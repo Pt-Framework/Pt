@@ -73,7 +73,7 @@ class PT_SYSTEM_API SymbolNotFound : public SystemError
     symbols from it. %Library is the portable loader. It opens a library
     image and returns symbols by name.
 
-    @code
+    @code{.cpp}
     typedef int (*MyFunc)();
 
     Pt::System::Path libPath = "MyLib";
@@ -97,7 +97,7 @@ class PT_SYSTEM_API SymbolNotFound : public SystemError
     suffix() is ".so" on Linux and ".dll" on Windows. prefix() is "lib"
     on Linux and empty on Windows.
 
-    @code
+    @code{.cpp}
     Pt::System::Path libPath = Pt::System::Library::prefix();
     libPath += "MyLib";
     libPath += Pt::System::Library::suffix();

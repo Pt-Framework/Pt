@@ -52,7 +52,7 @@ namespace Forms {
     %onPressed(), %onReleased(), and %onCanceled() in a subclass to
     implement the command or choice.
 
-    @code
+    @code{.cpp}
     download.setText("&Download");
     download.clicked() += Pt::slot(*this, &MainWindow::onStartDownload);
 

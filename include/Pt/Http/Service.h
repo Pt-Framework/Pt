@@ -74,7 +74,7 @@ class Reply;
     type. The equivalent hand-written service implements
     %onGetResponder() and %onReleaseResponder() in the same way.
 
-    @code
+    @code{.cpp}
     typedef Pt::Http::BasicService<HelloResponder> HelloService;
     @endcode
 

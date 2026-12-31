@@ -29,9 +29,9 @@
     RFC 6455 GUID. Sec-WebSocket-Protocol offers subprotocol names.
     The server selects at most one of those names and writes that
     one name back. No echo means no subprotocol was agreed. After
-    that 101 the bytes on the connection are
-    WebSocket frames, not HTTP messages. A later HTTP request on the
-    same connection would be a protocol error.
+    that 101 the bytes on the connection are WebSocket frames, not
+    HTTP messages. A later HTTP request on the same connection would
+    be a protocol error.
 
     On the wire a frame has an opcode, a FIN bit, a payload length,
     and, on every frame a client writes, a four-byte masking key.
@@ -57,8 +57,6 @@
     to answer with a pong of the same payload, at most 125 bytes. A
     close frame carries a status code and an optional UTF-8 reason,
     at most 123 bytes of reason text, and starts the close handshake.
-    After a local close, no more data frames are sent. Receive
-    continues until the peer close arrives or the close timeout fires.
 
     This API keeps the HTTP split between the message and the
     connection. The HTTP owner keeps the TCP connection and the
@@ -66,20 +64,36 @@
     stream. Callers never construct a payload object. Each side of
     the conversation holds two payloads for the life of the stream:
     one that a receive fills, and one that a send writes. Those two
-    payloads may move at the same time. One send or one receive is
-    outstanding until it completes. Starting a second operation on
-    the same direction while the first is still outstanding is an
-    error.
+    payloads may move at the same time. One send and one receive may
+    be outstanding concurrently; starting a second operation on the
+    same direction while the first is still outstanding is an error.
 
-    The example writes a text payload, completes a send step, and
-    reads an incoming payload after a receive step.
+    @par Streaming messages
+    The example streams a two-part text message with %beginSend(false)
+    followed by %beginSend(true), and reads an incoming message
+    incrementally across receive steps.
 
-    @code
+    @code{.cpp}
+    bool sendFinalPart = false;
+
     void onOutputReady(Pt::Http::WebSocket& socket)
     {
         Pt::Http::WebSocketProgress progress = socket.endSend();
         if( ! progress.finished() )
-            socket.beginSend();
+        {
+            socket.beginSend(sendFinalPart);
+            return;
+        }
+
+        if( ! sendFinalPart )
+        {
+            sendFinalPart = true;
+            socket.outgoing().body() << " world";
+            socket.beginSend(true);
+            return;
+        }
+
+        socket.outgoing().clear();
     }
 
     void onInputReady(Pt::Http::WebSocket& socket)
@@ -87,10 +101,9 @@
         Pt::Http::WebSocketProgress progress = socket.endReceive();
         if(progress.body())
         {
-            std::string text;
-            text.resize( socket.incoming().available() );
-            if( ! text.empty() )
-                socket.incoming().body().read(&text[0], text.size());
+            std::string chunk(socket.incoming().available(), '\0');
+            if( ! chunk.empty() )
+                socket.incoming().body().read(&chunk[0], chunk.size());
         }
 
         if( ! progress.finished() )
@@ -106,7 +119,7 @@
 
     socket.outgoing().setType(Pt::Http::WebSocketMessage::Text);
     socket.outgoing().body() << "hello";
-    socket.beginSend();
+    socket.beginSend(false);
     socket.beginReceive();
     @endcode
 
@@ -115,28 +128,44 @@
     %Text or %Binary, write the body, and call %beginSend(). Call
     %beginSend(false) while more body will be written, then
     %beginSend(true) for the last part. %outputReady() reports that
-    data bytes were sent. %endSend() returns %WebSocketProgress. If
-    the send step is not finished, %beginSend() continues it with
-    the same completion flag. %beginReceive() fills
-    %incoming(). %inputReady() reports that data bytes were received.
-    %endReceive() returns progress. %header() means this step
-    processed the opening data opcode, so the type is known.
+    data bytes were sent, and %endSend() returns %WebSocketProgress.
+    If the current send step is not finished, call %beginSend() again
+    with the same completion flag.
+
+    %beginReceive() starts frame processing and fills %incoming().
+    %inputReady() reports that data bytes were received, and
+    %endReceive() returns %WebSocketProgress. %header() means this
+    step processed the opening data opcode, so the type is known.
     %continuation() means this step processed a later data frame of
     the same message. %body() means payload bytes were processed on
-    this step. %finished() means the data message is complete. If the receive is not
-    finished, discard the consumed body and call %beginReceive()
-    again. After %finished(), %clear() drops the body so the same
-    object can carry the next message. The server session exposes
-    the same begin and end methods and the same ready signals, with
-    %WebSocketSession&.
+    this step. %finished() means the data message is complete. While
+    a receive is not finished, discard the consumed body and call
+    %beginReceive() again. After %finished(), %clear() drops the body
+    and resets the type so the same object can carry the next message.
+    The server facade %WebSocketSession exposes the same begin and end
+    methods and the same ready signals, with %WebSocketSession&.
 
-    Heartbeats, shutdown and close are socket operations, not
-    payloads.
+    @par Control frames and shutdown
+    Heartbeats, shutdown, and close are socket operations, not data
+    messages.
 
-    @code
+    @code{.cpp}
+    void onShutdownReady(Pt::Http::WebSocket& socket)
+    {
+        try
+        {
+            socket.endShutdown();
+        }
+        catch(const Pt::System::IOError&)
+        {
+            // inspect socket.closeCode() / socket.closeReason() if needed
+        }
+
+        socket.close();
+    }
+
     socket.beginPing("are you there", 13);
     socket.beginShutdown(1000, "done");
-    socket.close();
     @endcode
 
     %beginPing() enqueues a ping frame and reports completion through
@@ -144,81 +173,97 @@
     engine with a pong of the same payload, and a received pong is
     reported through %pong(). Neither is delivered through
     %incoming(), and neither emits %inputReady() or %outputReady().
-    %beginShutdown() enqueues a close frame with a status code and a
-    reason, and reports completion through %shutdownReady() and
-    %endShutdown(). Only codes 1000 to 1003, 1007 to 1014 and 3000 to
-    4999 can be sent. The others are reserved or undefined, and a
-    received close frame with one of them fails the stream with code
-    1002. A received close is answered by the engine; a peer code
-    that must not be written is answered with 1000 rather than echoed.
-    If an incoming data message was open, its buffered body is
-    discarded. After a local shutdown, no more data frames are sent,
-    and while no receive is outstanding the engine discards incoming
-    data frames (including unread bytes still buffered in %incoming())
-    until the peer close arrives. %close() releases the stream and
-    writes no frame. It does not block. The destructor calls it.
-    A pending transfer is cancelled and the buffer is discarded.
-    The framed stream is not resumed. %beginSend() and
-    %beginReceive() then throw.
 
+    %beginShutdown() enqueues a close frame with a status code and an
+    optional UTF-8 reason, and reports completion through
+    %shutdownReady() and %endShutdown(). Only codes 1000 to 1003,
+    1007 to 1014 and 3000 to 4999 can be sent; others are reserved or
+    undefined, and a received close frame with one of them fails the
+    stream with code 1002. A received close is answered by the engine;
+    a peer code that must not be written is answered with 1000 rather
+    than echoed. After a local shutdown, no more data frames or pings
+    are sent, and while no receive is outstanding the engine discards
+    incoming data frames (including unread bytes still buffered in
+    %incoming()) until the peer close arrives or the close timeout
+    expires.
+
+    %close() releases the stream immediately and writes no frame. It
+    does not block and emits no ready signals. The destructor calls
+    it. Pending transfers are cancelled and buffers are discarded.
+    The framed stream is not resumed, and subsequent %beginSend() or
+    %beginReceive() calls throw.
+
+    @par Error reporting and lifecycle
     One protocol-end event has one reporter. An active shutdown
     reports the handshake outcome, including a protocol or I/O error
     while waiting for the peer close. In the open state, an I/O or
     protocol error on an active receive reports that receive. When
     neither reports the end, %closed() runs on the client and
-    %peerClosed() runs on the session. The application calls %close()
-    on the client, or after %endShutdown(). On the session, %close()
-    runs automatically after %peerClosed() or %shutdownReady()
-    returns, and %released() runs once the bind has ended so the
-    servlet can release the session. A direction that fails with an
-    I/O error keeps that error for subsequent begin calls on the same
-    direction without affecting the other direction. On the client,
-    an exception thrown by a ready slot leaves the event loop without
-    becoming a transfer failure or setting code 1006. On the session,
-    an %IOError from %inputReady(), %outputReady(), %pingReady() or
-    %shutdownReady() closes the session. %closeCode() and
-    %closeReason() report the close frame received from the peer; the
-    code and reason passed to %beginShutdown() are only sent. No
-    close frame leaves the code at 1006 and the reason empty, except
-    that a protocol violation detected while reading reports the code
-    of the violation.
+    %peerClosed() runs on the session. On the client, %closed()
+    releases the stream before emitting, so calling %close() there is
+    optional; call %close() after %endShutdown() completes a local
+    shutdown. On the server session, %close() runs automatically after
+    %peerClosed() or %shutdownReady() returns, and %released() runs
+    once the bind has ended so the servlet can release the session.
 
-    The handshake uses the HTTP timeout of the client or the server.
-    A finished 101 stops it on the connection. After that, the engine
-    enforces the configured data-message limit and four clocks: idle
-    timeout, keepalive ping interval, ping timeout, and close
-    timeout. Zero disables a limit or clock. On the client, idle,
-    ping interval and ping timeout default to zero; on the server
-    service, ping interval defaults to 30000 ms while idle and ping
-    timeout default to zero. Both default the close timeout to ten
-    seconds. Incoming data, pings and pongs restart the idle timeout
-    and the ping interval. Sending restarts neither. After interval
-    silence the engine writes an empty keepalive ping while open,
-    even without an outstanding receive. Only a processed pong stops
-    a ping wait; an incoming ping does not. Maintain a receive loop
-    whenever timeouts or keepalive are enabled so pongs and peer
-    closes are processed. Before shutdown, each successful
-    %beginReceive() restarts the idle timeout and renews an already
-    running ping wait.
-
-    A protocol error specific to WebSocket is a %WebSocketError,
-    which is an I/O error. Framing violations (RSV bits without a
-    negotiated extension, a reserved opcode, a continuation with no
-    open message, a new data opcode before FIN, a masking error, or
-    an unwritable close status code) fail the stream with code 1002.
+    A transport I/O error on one direction is retained for subsequent
+    begin calls on that same direction without cancelling the other
+    direction. By contrast, a WebSocket protocol violation fails the
+    framed stream immediately and is reported as %WebSocketError,
+    which derives from %IOError. Framing violations (RSV bits without
+    a negotiated extension, a reserved opcode, a continuation with no
+    open message, a new data opcode before FIN, a masking error, or an
+    unwritable close status code) fail the stream with code 1002.
     Invalid UTF-8 in a text message, checked incrementally across
     fragments even after %discard(), fails the stream with code 1007.
     A received data message whose declared size from the first data
     opcode to FIN exceeds the configured limit, including bytes
     already discarded, fails the stream with code 1009 before that
     payload is buffered. Handshake failures before the framed stream
-    opens are %HttpError.
+    opens throw %HttpError.
+
+    On the client, an exception thrown by a ready slot leaves the
+    event loop without becoming a transfer failure or setting code
+    1006. On the server session, an %IOError from %inputReady(),
+    %outputReady(), %pingReady() or %shutdownReady() closes the
+    session instead of propagating to the event loop. %closeCode() and
+    %closeReason() report the close frame received from the peer; the
+    code and reason passed to %beginShutdown() are only sent. No close
+    frame leaves the code at 1006 and the reason empty, except that a
+    protocol violation detected while reading reports the code of the
+    violation.
+
+    @par Timeouts, keepalive and limits
+    The handshake uses the HTTP timeout of the client or server. A
+    finished 101 stops that timeout on the connection. After that, the
+    engine enforces the configured incoming data-message limit and
+    four clocks: idle timeout, keepalive ping interval, ping timeout,
+    and close timeout. Zero disables a limit or clock.
+
+    Both client and server default the incoming data-message limit to
+    1 MiB and the close timeout to 10000 ms. On the client, idle
+    timeout, ping interval, and ping timeout default to zero; on the
+    server service, ping interval defaults to 30000 ms while idle and
+    ping timeout default to zero.
+
+    Incoming data, received pings, and received pongs restart the idle
+    timeout and keepalive interval; sending restarts neither. After
+    interval silence the engine writes an empty keepalive ping while
+    open, even without an outstanding receive, and does not emit
+    %pingReady(). Only a processed pong stops a ping wait; an incoming
+    ping does not. Because incoming control frames are processed only
+    while input is pumped, maintain a receive loop whenever timeouts
+    or keepalive are enabled -- even for send-only traffic -- so pongs
+    and peer closes are read promptly. Before shutdown, each
+    successful %beginReceive() restarts the idle timeout and renews an
+    already running ping wait, without starting a new ping wait or
+    changing the keepalive interval or close timeout.
 
     The HTTP owner still owns the stream. Opening a client socket
     uses the HTTP user agent of the client chapter. Accepting a
     server session uses the service mapping of the server chapter.
-    The client and server sections of this chapter take those two
-    reader tasks from the handshake onward.
+    The following client and server sections cover those two tasks
+    from the handshake onward.
 */
 
 #endif

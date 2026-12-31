@@ -153,7 +153,7 @@ class YieldAwaiter
 
     The following task sums the values of a generator:
 
-    @code
+    @code{.cpp}
     Pt::Generator<int> squares(int n)
     {
         for(int i = 1; i <= n; ++i)

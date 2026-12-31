@@ -53,7 +53,7 @@ namespace Forms {
     +---+---+---+
     @endcode
 
-    @code
+    @code{.cpp}
     Pt::Forms::GridLayout grid(Pt::Forms::GridLayout::Vertical, 3);
     grid.addItem(a);
     grid.addItem(b);

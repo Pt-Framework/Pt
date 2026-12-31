@@ -65,7 +65,7 @@ class RectI;
 
     The example constructs a clip rectangle and tests a point.
 
-    @code
+    @code{.cpp}
     Pt::Gfx::Rect r = Pt::Gfx::Rect::fromXYWH(10, 20, 100, 50);
     bool inside = r.contains(Pt::Gfx::Point(15, 25));
     @endcode

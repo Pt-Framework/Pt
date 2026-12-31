@@ -45,7 +45,7 @@ namespace Unit {
         'tearDown' for resource management. When the test is run, 'setUp'
         will be called first, then 'test' and finally 'tearDown'.
 
-        @code
+        @code{.cpp}
         class MyTest : public Pt::Unit::TestCase
         {
           public:

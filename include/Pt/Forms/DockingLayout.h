@@ -54,7 +54,7 @@ namespace Forms {
     +------------------------+
     @endcode
 
-    @code
+    @code{.cpp}
     Pt::Forms::DockingLayout content;
     content.addItem(toolbar, Pt::Forms::DockingLayout::Top);
     content.addItem(status, Pt::Forms::DockingLayout::Bottom);

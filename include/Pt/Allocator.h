@@ -41,7 +41,7 @@ namespace Pt {
     @link Pt::Allocator::deallocate() deallocate()@endlink of the Pt::Allocator
     base class. The following example tracks the amount of allocated memory:
 
-    @code
+    @code{.cpp}
     class CheckedAllocator : public Pt::Allocator
     {
         public:

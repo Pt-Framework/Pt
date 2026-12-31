@@ -61,7 +61,7 @@ namespace System {
     all been written, and when a new member is started while a streamed
     file is still open.
 
-    @code
+    @code{.cpp}
     std::ofstream out("archive.tar", std::ios::binary);
     TarWriter writer(out);
 

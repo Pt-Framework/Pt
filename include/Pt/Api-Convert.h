@@ -17,7 +17,7 @@
     be used with simple buffers or even streams, as shown in the following
     example:
 
-    @code
+    @code{.cpp}
     #include <Pt/Convert.h>
     #include <iterator>
     #include <iostream>
@@ -35,7 +35,7 @@
     then a number is parsed from a raw character buffer. Floating point
     numbers can be formatted and parsed in a similar way like integers:
 
-    @code
+    @code{.cpp}
     #include <Pt/Convert.h>
     #include <iterator>
     #include <iostream>
@@ -56,7 +56,7 @@
     conversion in a different base. The next example shows how integers in
     hex format can be parsed and formatted:
 
-    @code
+    @code{.cpp}
     #include <Pt/Convert.h>
     #include <iterator>
     #include <iostream>
@@ -87,7 +87,7 @@
     normal assignment, to protect against this. In case of an error, an
     exception of type Pt::ConversionError is thrown.
 
-    @code
+    @code{.cpp}
     #include <Pt/Convert.h>
     #include <limits>
     #include <iostream>

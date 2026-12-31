@@ -64,7 +64,7 @@ namespace Forms {
     A %LineEditor stores the text, caret, and scroll. It is not a
     widget.
 
-    @code
+    @code{.cpp}
     Pt::Forms::LineEdit name;
     name.setPlaceholderText("Full name");
     name.editingFinished() += Pt::slot(*this, &ContactForm::onNameEdited);

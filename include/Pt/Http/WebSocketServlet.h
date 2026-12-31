@@ -28,60 +28,29 @@ class WebSocketSession;
 
 /** @brief Owner of the sessions one WebSocket service creates.
 
-    %WebSocketServlet owns the live sessions of one %WebSocketService.
-    The service owns the endpoint policy and the allocator, and stays
-    the mapped HTTP service and the factory. Destroy this servlet
-    before the service, so each remaining session is released while
-    the derived service, its virtual release call, and its allocator
-    are still available. It is not a server and does not map a URL.
-    A URL mapping is still required so the handshake reaches the
-    service.
+    %WebSocketServlet owns the live %WebSocketSession instances of one
+    %WebSocketService in the @ref Pt-Http-Page-WebSocket-Server model.
+    It is not a %Server and does not map a URL; register an HTTP
+    mapping %Servlet (such as %MapUrl) separately so handshake
+    requests reach the service.
 
-    The example registers the servlet before the server starts taking
-    upgrades. The three setters are endpoint policy of the service.
-    Destroy the servlet before the service.
+    Construct this servlet with its %WebSocketService and destroy it
+    before that service. The constructor attaches the servlet so
+    upgrades can be accepted; the destructor detaches it and releases
+    every remaining session while the derived service, its virtual
+    %onReleaseSession() override, and its allocator are still intact.
+    One service allows at most one active %WebSocketServlet --
+    constructing a second throws %std::logic_error, and with no
+    attached servlet handshakes answer with `503`.
 
-    @code
-    EchoService service;
-    service.setMaxSockets(100);
-    service.setIdleTimeout(60000);
-    service.setMaxMessageSize(1 << 20);
-    Pt::Http::OriginValidator origin;
-    Pt::Http::WebSocketServlet sockets(service);
-    Pt::Http::Validator* validators[] = {&origin};
-    Pt::Http::MapUrl mapUrl("/ws", service, validators, validators + 1);
-    server.addServlet(mapUrl);
-    @endcode
-
-    Construct it with the %WebSocketService, and destroy it before
-    that service. The constructor attaches this servlet, so the
-    handshake can accept upgrades. The destructor detaches it and
-    releases every remaining session. That order is required. The
-    service destructor cannot release sessions, because by then the
-    derived object is already gone.
-
-    A session that closes is released later on the event loop, after
-    the slot that closed it has returned. The servlet takes that loop
-    from the stream of its first upgrade, which is the loop of the
-    %Server, and does not own it. An upgrade whose stream runs on
-    another loop is declined. When the loop is destroyed first, loop()
-    is null and the servlet keeps its sessions until detach() or the
-    destructor releases them. The next upgrade binds the servlet again.
-
-    One service has one active servlet. Constructing a second
-    %WebSocketServlet for the same service throws %std::logic_error.
-    With no servlet, the handshake answers the upgrade with 503 and
-    opens no stream. The service owns %setMaxSockets(),
-    %setIdleTimeout(), %setPingInterval(), %setPingTimeout(),
-    %setCloseTimeout() and %setMaxMessageSize(). The handshake takes
-    a place from the session limit of the service only after all
-    other checks have passed. The limit covers %socketCount() and the handshakes
-    that hold a place. %socketCount() is the number of sessions
-    %getSession() returned and %releaseSession() has not yet
-    released. The session base
-    copies the idle, ping-interval, ping and close timeouts and the
-    data-message limit from the service onto the connection before
-    the derived constructor runs.
+    Closed sessions are released on a later turn of the event loop,
+    after the callback that closed them has returned. The servlet
+    binds to the %EventLoop of the stream from its first upgrade (the
+    %Server loop) without owning it, and declines upgrades whose
+    stream runs on a different loop. If that event loop is destroyed
+    first, %loop() becomes null and remaining sessions stay owned
+    until %detach() or destruction releases them; the next upgrade
+    binds the servlet to a loop again.
 
     @ingroup Pt-Http-WebSocket-Server
 */

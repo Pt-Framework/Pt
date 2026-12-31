@@ -35,7 +35,7 @@
     certificate by name. Using that certificate in a %Context is the
     next chapter.
 
-    @code
+    @code{.cpp}
     Pt::Ssl::CertificateStore store;
 
     const char* password = ...;

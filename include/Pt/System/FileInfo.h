@@ -50,7 +50,7 @@ namespace System {
     constructed. It can be checked whether a file exists and what type of file
     it is, as shown in the following example:
 
-    @code
+    @code{.cpp}
     Pt::System::Path path("/tmp/logout.txt");
     Pt::System::FileInfo fi(path);
 
@@ -78,7 +78,7 @@ namespace System {
     The next example illustrates some of the non-member functions for file
     operations:
 
-    @code
+    @code{.cpp}
     try
     {
         Pt::System::Path tmp1("/tmp/tmpfile1");

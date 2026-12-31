@@ -32,7 +32,7 @@
     %accept() takes the pending stream, and the bytes then move through
     the inherited device operations.
 
-    @code
+    @code{.cpp}
     Pt::Net::TcpServer server;
     server.listen(Pt::Net::Endpoint::ip4Any(9000));
 

@@ -51,7 +51,7 @@
     The following example creates a visual hierarchy with a window, its
     content layout, and a control displayed by that layout.
 
-    @code
+    @code{.cpp}
     int main(int argc, char** argv)
     {
         Pt::Forms::Application application(argc, argv);

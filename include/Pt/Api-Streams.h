@@ -47,7 +47,7 @@
     are in progress leaves the stream's locale and error state in
     place and redirects subsequent extraction or insertion.
 
-    @code
+    @code{.cpp}
     Pt::BasicStreamBuffer<char>* buf = ...;
     Pt::BasicIStream<char> in(buf);
     char ahead[16];

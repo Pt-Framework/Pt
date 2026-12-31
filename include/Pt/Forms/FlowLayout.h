@@ -59,7 +59,7 @@ namespace Forms {
     +----------------------+
     @endcode
 
-    @code
+    @code{.cpp}
     Pt::Forms::FlowLayout row(Pt::Forms::Direction::Left);
     row.addItem(a);
     row.addItem(b);

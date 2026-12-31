@@ -56,7 +56,7 @@ namespace Forms {
     +------------------+
     @endcode
 
-    @code
+    @code{.cpp}
     Pt::Forms::ScrollLayout scroll;
     scroll.enableScrolling(true, true);
     scroll.addItem(content);

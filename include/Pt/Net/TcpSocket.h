@@ -120,7 +120,7 @@ class PT_NET_API TcpSocketOptions
     operation. The accept path is the %TcpServer pending-connection
     slot.
 
-    @code
+    @code{.cpp}
     void onConnected(Pt::Net::TcpSocket& socket)
     {
         socket.endConnect();

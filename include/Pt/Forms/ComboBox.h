@@ -63,7 +63,7 @@ namespace Forms {
     An internal %LineEditor stores the entry text and caret, but is not a
     widget. The popup list is a %Popup that hosts a %ListBox.
 
-    @code
+    @code{.cpp}
     Pt::Forms::ListBoxItem berlin;
     berlin.setText("Berlin");
 

@@ -13,7 +13,7 @@ function or method will potentially be called from one of the HTTP server thread
 The following example shows a typical XML-RPC service definition, where member
 functions are registered as XML-RPC procedures:
 
-@code
+@code{.cpp}
 class CalculatorService : public Pt::XmlRpc::ServiceDefinition
 {
   public:
@@ -51,7 +51,7 @@ name to the XML-RPC service and then processed and dispatched in the service
 to the registered procedures.
 
 
-@code
+@code{.cpp}
 int main(int argc, char** argv)
 {
     Pt::System::MainLoop loop;
@@ -84,7 +84,7 @@ otherwise the performance of the HTTP server will degrade.
 Instead, the asynchronous API allows using a Pt::System::EventLoop from
 within a XML-RPC procedure, as shown in the next example:
 
-@code
+@code{.cpp}
 class AsyncEcho : public Pt::XmlRpc::ActiveProcedure<std::string, std::string>
                 , public Pt::Connectable
 {
@@ -138,7 +138,7 @@ has finished. The service will then wake up and call onResult() to obtain the
 return value. The next example shows how the asynchronous service procedure
 is registered:
 
-@code
+@code{.cpp}
 class MyService : public Pt::XmlRpc::ServiceDefinition
 {
   public:
@@ -168,7 +168,7 @@ calling local functions, the non-blocking API uses Pt's signals and slots.
 The following example uses the blocking API to call a remote procedure,
 which expects two integer values as arguments and returns an interger value:
 
-@code
+@code{.cpp}
 int main(int argc, char** argv)
 {
   try
@@ -209,7 +209,7 @@ this, but I/O is dispatched through an event loop. Note that this is the
 preferred way of calling XML-RPC remote procedures, because even if no code
 is run concurrently, the calls can be cancelled.
 
-@code
+@code{.cpp}
 void onResult(const Pt::XmlRpc::Result<int>& r)
 {
   try

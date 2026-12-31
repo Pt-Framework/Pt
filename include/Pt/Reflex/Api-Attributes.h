@@ -17,7 +17,7 @@
     describing different aspects of a declaration. Names are case-sensitive
     and unique within one set, not globally across a %TypeManager.
 
-    @code
+    @code{.cpp}
     struct Range
     {
         int minimum;
@@ -46,7 +46,7 @@
 
     @par Registration and Ownership
 
-    @code
+    @code{.cpp}
     Pt::Reflex::PropertyInfo* property = type.registerProperty(
         manager, "volume", &Device::volume, &Device::setVolume);
     if(property)

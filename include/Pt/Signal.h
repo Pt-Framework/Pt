@@ -93,7 +93,7 @@ class PT_API SignalBase : public Connectable
     the signature of the signal. If a signal does not have any arguments the
     parameter list is left empty:
 
-    @code
+    @code{.cpp}
     Pt::Signal<> sig0;         // Signal without arguments
     Pt::Signal<int> sig1;      // Signal with one argument
     Pt::Signal<int, int> sig2; // Signal with two arguments
@@ -107,7 +107,7 @@ class PT_API SignalBase : public Connectable
     it returns. The following code example shows how a signal is connected to
     a function and a member function:
 
-    @code
+    @code{.cpp}
     class Callee : public Pt::Connectable
     {
     public:
@@ -139,7 +139,7 @@ class PT_API SignalBase : public Connectable
     which can be used to disconnect signals from slots manually. The following
     code illustrates this:
 
-    @code
+    @code{.cpp}
     void slot()
     { std::cout << "slot() called." << std::endl; }
 
@@ -164,7 +164,7 @@ class PT_API SignalBase : public Connectable
     the connected slots. This happens by calling @link Pt::Signal::send()
     send()@endlink with the appropriate arguments, if any.
 
-    @code
+    @code{.cpp}
     void tellAge(int age)
     { std::cout << "I am " << age << " years old\n"; }
 

@@ -43,7 +43,7 @@ namespace Pt {
     It also adds comparison operators, like less-than comparison, which allow to
     use it as the key for assoziative containers:
 
-    @code
+    @code{.cpp}
     // OK, TypeInfo is copyable
     std::vector<Pt::TypeInfo> typeVector;
 

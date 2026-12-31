@@ -40,7 +40,7 @@ namespace Pt {
     derived class cannot copy or assign, and neither can a caller.
     The result is a compile-time error, not a run-time failure.
 
-    @code
+    @code{.cpp}
     class MyClass : private Pt::NonCopyable
     {
         // ...

@@ -66,7 +66,7 @@ class EndpointImpl;
     any-address for a port, so the first is a remote or named host and
     the second is a local wildcard.
 
-    @code
+    @code{.cpp}
     Pt::Net::Endpoint host("example.com", 80);
     Pt::Net::Endpoint any = Pt::Net::Endpoint::ip4Any(8080);
     @endcode

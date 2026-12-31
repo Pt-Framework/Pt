@@ -84,7 +84,7 @@ class ConnectionAwaiter;
     %hasTransaction() is true while a %Transaction is active. Begin,
     commit and rollback are operations of that type.
 
-    @code
+    @code{.cpp}
     Pt::Db::Connection conn("sqlite");
     conn.open("file:app.db");
     conn.execute("CREATE TABLE IF NOT EXISTS t(id INTEGER)");

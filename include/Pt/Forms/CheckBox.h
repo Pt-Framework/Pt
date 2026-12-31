@@ -52,7 +52,7 @@ namespace Forms {
     %setRenderer() assigns a %CheckBoxRenderer. %CheckBoxState is the
     snapshot passed to paint layers.
 
-    @code
+    @code{.cpp}
     Pt::Forms::CheckBox remember;
     remember.setText("Remember me");
     remember.clicked() += Pt::slot(*this, &LoginDialog::onRememberToggled);

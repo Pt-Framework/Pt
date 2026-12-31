@@ -39,7 +39,7 @@
     hook to run `BEGIN IMMEDIATE TRANSACTION` when immediate locking
     is requested.
 
-    @code
+    @code{.cpp}
     Pt::Db::Transaction txn(conn);
     conn.execute("UPDATE accounts SET balance = balance - 10 WHERE id = 1");
     conn.execute("UPDATE accounts SET balance = balance + 10 WHERE id = 2");

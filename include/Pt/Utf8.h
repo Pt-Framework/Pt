@@ -44,7 +44,7 @@ namespace Pt {
     standard C++ algorithms, the default constructed iterator serves as
     an iterator pointing to the end of the logic sequence.
 
-    @code
+    @code{.cpp}
     std::string utf8 = "Hell\303\266 W\303\266rld!";
 
     Pt::Utf8Iterator it(utf8);
@@ -160,7 +160,7 @@ class PT_API Utf8Iterator
     characters to an UTF-8 encoded string. It can be used with standard C++
     algorithms.
 
-    @code
+    @code{.cpp}
     std::string s;
     Pt::Utf8Appender a(s);
 
@@ -247,7 +247,7 @@ class PT_API Utf8Appender
     %Utf8Convert or with a refcount greater than 0, which indicates ownership by
     the caller.
 
-    @code
+    @code{.cpp}
     // converter deletes codec
     Pt::Utf8Convert conv(new Pt::Latin1Codec);
 
@@ -255,7 +255,7 @@ class PT_API Utf8Appender
     std::string utf8 = conv.fromBytes(latin1);
     @endcode
 
-    @code
+    @code{.cpp}
     // converter doe not delete codec
     Pt::Latin1Codec codec(1);
     Pt::Utf8Convert conv(codec);
@@ -324,7 +324,7 @@ class PT_API Utf8Convert
     values above U+10FFFF are rejected. After an error, further feeds
     fail until %reset().
 
-    @code
+    @code{.cpp}
     Pt::Utf8Validator v;
     v.advance(part1, n1);
     v.advance(part2, n2);

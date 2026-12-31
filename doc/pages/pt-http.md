@@ -1,4 +1,4 @@
-\page Pt-Http-Page HTTP Clients and Servers
+@page Pt-Http-Page HTTP Clients and Servers
 
 @copydetails Pt-Http
 
@@ -65,23 +65,23 @@ This chapter covers:
 @section Pt-Http-Page-WebSocket WebSocket
 @copydetails Pt-Http-WebSocket
 
-@subsection Pt-Http-Page-WebSocketMessage WebSocketMessage
+@subsection Pt-Http-Page-WebSocketMessage WebSocket Message
 @copydetails Pt::Http::WebSocketMessage
 
-@section Pt-Http-Page-WebSocket-Client Client Sockets
+@section Pt-Http-Page-WebSocket-Client WebSocket Client
 @copydetails Pt-Http-WebSocket-Client
 
 @subsection Pt-Http-Page-WebSocketClass WebSocket
 @copydetails Pt::Http::WebSocket
 
-@section Pt-Http-Page-WebSocket-Server Server Sessions
+@section Pt-Http-Page-WebSocket-Server WebSocket Server
 @copydetails Pt-Http-WebSocket-Server
 
-@subsection Pt-Http-Page-WebSocketSession WebSocketSession
+@subsection Pt-Http-Page-WebSocketSession WebSocket Session
 @copydetails Pt::Http::WebSocketSession
 
-@subsection Pt-Http-Page-WebSocketService WebSocketService
+@subsection Pt-Http-Page-WebSocketService WebSocket Service
 @copydetails Pt::Http::WebSocketService
 
-@subsection Pt-Http-Page-WebSocketServlet WebSocketServlet
+@subsection Pt-Http-Page-WebSocketServlet WebSocket Servlet
 @copydetails Pt::Http::WebSocketServlet

@@ -51,7 +51,7 @@ namespace System {
     isCts(), and isDsr(). setBreak() and sendBreak() generate a
     break condition.
 
-    @code
+    @code{.cpp}
     Pt::System::SerialDevice device("COM1", std::ios_base::in);
     device.setBaudRate(Pt::System::SerialDevice::BaudRate9600);
     device.setCharSize(8);

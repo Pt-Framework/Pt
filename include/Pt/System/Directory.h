@@ -48,7 +48,7 @@ class Path;
     node. The special names `.` and `..` are skipped, so a loop over the
     iterator yields only the actual contents of the directory.
 
-    @code
+    @code{.cpp}
     try
     {
         Pt::System::Path path = "/tmp";

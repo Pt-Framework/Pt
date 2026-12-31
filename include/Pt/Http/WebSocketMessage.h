@@ -145,52 +145,32 @@ class WebSocketProgress
 
 /** @brief Payload of one text or binary WebSocket message.
 
-    %WebSocketMessage is the payload of one WebSocket data message. It
-    is the peer of an HTTP message, not of a request or a reply. There
-    is no header and no URL. The only type it exposes is the data type
-    of the payload: UTF-8 text, or an uninterpreted binary body.
-    Callers do not construct this object. The socket holds two of them
-    for the life of the stream, one that a receive fills and one that
-    a send writes.
+    %WebSocketMessage is the data-message container in the
+    @ref Pt-Http-Page-WebSocket model. Unlike an HTTP %Message, it has
+    no header and no URL -- only a payload type (%Text or %Binary) and
+    a streaming %body(). Callers do not construct this type; %WebSocket
+    and %WebSocketSession each own one %incoming() and one %outgoing()
+    instance for the life of the stream.
 
-    The example writes a text payload on the outgoing message and
-    reads an incoming payload after a receive step.
+    %type() is %Unknown until set. For an outgoing message, call
+    %setType() with %Text or %Binary before sending; passing %Unknown
+    throws %std::invalid_argument. For an incoming message, the engine
+    sets the type when it parses the opening data frame. A %Text
+    payload must be valid UTF-8 across the whole message, not per
+    frame, or the peer closes the stream with status code 1007.
 
-    @code
-    socket.outgoing().setType(Pt::Http::WebSocketMessage::Text);
-    socket.outgoing().body() << "hello";
-    socket.beginSend();
+    %body() is the %std::iostream holding the payload bytes. Write
+    outgoing bytes to %body() before calling %beginSend(), and query
+    %pending() for bytes still waiting to be written. After a receive
+    step completes, query %available() for readable payload bytes and
+    read them from %body().
 
-    Pt::Http::WebSocketProgress progress = socket.endReceive();
-    if(progress.body())
-    {
-        std::string text;
-        text.resize( socket.incoming().available() );
-        if( ! text.empty() )
-            socket.incoming().body().read(&text[0], text.size());
-    }
-    if( ! progress.finished() )
-        socket.incoming().discard();
-    else
-        socket.incoming().clear();
-    @endcode
-
-    %type() is %Unknown until a data type is set. %setType() is for
-    the outgoing message and accepts %Text or %Binary. The engine
-    sets the type of the incoming message when it has parsed the
-    first data frame of that message. A text body must be valid
-    UTF-8 over the whole message. %body() is the iostream. Write it
-    before the send begins. After a receive step, read the bytes
-    that step delivered. %available() is how many payload bytes can
-    be read. %pending() is how many payload bytes are waiting to be
-    sent.
-
-    %discard() drops the buffered body and leaves the type. That is
-    the call during a message that is not finished, after the
-    application has consumed what %body() holds. %clear() drops the
-    body and sets the type to %Unknown, so the same object can carry
-    the next message. After a receive that reports finished, the
-    application calls %clear().
+    %discard() drops all buffered body bytes while preserving %type(),
+    and %discard(std::size_t) drops up to a given byte count; use
+    %discard() between incomplete receive steps once the current chunk
+    has been consumed. %clear() drops the buffered body and resets
+    %type() to %Unknown so the same instance can carry the next
+    message after %WebSocketProgress::finished() is reported.
 
     @ingroup Pt-Http-WebSocket
 */

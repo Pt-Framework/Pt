@@ -61,7 +61,7 @@ namespace Pt {
     input for a text stream, which uses a Pt::Utf8Codec to decode UTF-8
     encoded text:
 
-    @code
+    @code{.cpp}
     std::istringstream iss("UTF-8 encoded text");
 
     Pt::String s;
@@ -214,7 +214,7 @@ class BasicTextIStream : public BasicIStream<CharT>
 
     The following example shows how to encode text to an UTF-8 byte sequence:
 
-    @code
+    @code{.cpp}
     std::ostringstream oss;
 
     Pt::String s = L"Hello World!";
@@ -506,7 +506,7 @@ class BasicTextStream : public BasicIOStream<CharT>
     This class is a typedef of the BasicTextIStream template for
     the unicode character type Pt::Char:
 
-    @code
+    @code{.cpp}
     typedef BasicTextIStream<Pt::Char, char> TextBuffer;
     @endcode
 
@@ -520,7 +520,7 @@ typedef BasicTextIStream<Char, char>  TextIStream;
     This class is a typedef of the BasicTextOStream template for
     the unicode character type Pt::Char:
 
-    @code
+    @code{.cpp}
     typedef BasicTextOStream<Pt::Char, char> TextBuffer;
     @endcode
 
@@ -534,7 +534,7 @@ typedef BasicTextOStream<Char, char>  TextOStream;
     This class is a typedef of the BasicTextStream template for
     the unicode character type Pt::Char:
 
-    @code
+    @code{.cpp}
     typedef BasicTextStream<Pt::Char, char> TextBuffer;
     @endcode
 

@@ -47,7 +47,7 @@ class CursorIterator;
     Do not run another operation on the same connection until the
     cursor is closed.
 
-    @code
+    @code{.cpp}
     for(const Pt::Db::Row& row : stmt.getCursor(100))
         process(row);
     @endcode

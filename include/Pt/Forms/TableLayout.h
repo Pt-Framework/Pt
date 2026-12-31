@@ -58,7 +58,7 @@ namespace Forms {
     +---------+---------------+
     @endcode
 
-    @code
+    @code{.cpp}
     Pt::Forms::TableLayout table;
     table.setColumn(0, Pt::Forms::TableLayout::Preferred);
     table.setColumn(1, Pt::Forms::TableLayout::Fill);

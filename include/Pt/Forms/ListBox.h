@@ -406,7 +406,7 @@ class ListBoxLayout : public FlowLayout
 
     Items are hosted in a %ScrollView.
 
-    @code
+    @code{.cpp}
     Pt::Forms::ListBoxItem berlin;
     berlin.setText("Berlin");
 

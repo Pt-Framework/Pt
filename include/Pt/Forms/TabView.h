@@ -138,7 +138,7 @@ class TabViewItem
 
     Pages live in a %StackLayout.
 
-    @code
+    @code{.cpp}
     Pt::Forms::Label general;
     general.setText("General settings");
 

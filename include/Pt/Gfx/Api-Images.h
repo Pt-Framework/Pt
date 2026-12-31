@@ -68,7 +68,7 @@
     The example decodes a JPEG into a runtime %Image and opens a
     crop that does not copy pixels.
 
-    @code
+    @code{.cpp}
     std::ifstream in("photo.jpg", std::ios::binary);
     Pt::Gfx::Image image;
     Pt::Gfx::JpegReader reader(in, image);

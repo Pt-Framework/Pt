@@ -49,7 +49,7 @@ namespace System {
     to std::cout. All stream output operators defined for std::ostream can
     be used including the manipulators.
 
-    @code
+    @code{.cpp}
     Pt::System::LogRecord record(Pt::System::Info);
     record << "pi is: " << 3.1415;
     @endcode
@@ -59,7 +59,7 @@ namespace System {
     target. Unneccessary formatting can be avoided by checking if the record's
     log level is enabled for the logger's target.
 
-    @code
+    @code{.cpp}
     Pt::System::Logger logger("app.module");
     
     Pt::System::LogRecord record(Pt::System::Info);
@@ -77,7 +77,7 @@ namespace System {
     Similarily, a log record can be sent multiple times to a logger or to several
     loggers:
  
-    @code
+    @code{.cpp}
     Pt::System::Logger logger1("app.module1");
     Pt::System::Logger logger2("app.module2");
     

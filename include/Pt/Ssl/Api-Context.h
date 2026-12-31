@@ -52,7 +52,7 @@
     in a store. Opening a stream with that context is the next
     chapter.
 
-    @code
+    @code{.cpp}
     Pt::Ssl::Context ctx(Pt::Ssl::TLSv1_2);
     ctx.setVerifyMode(Pt::Ssl::AlwaysVerify);
     ctx.setIdentity(store.getCertificate("Example Server"));

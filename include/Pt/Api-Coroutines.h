@@ -62,7 +62,7 @@
     The following example starts a task that waits for a timer and
     then exits the loop:
 
-    @code
+    @code{.cpp}
     Pt::Task<> delayThenExit(Pt::System::EventLoop& loop,
                              Pt::System::Timer& timer)
     {

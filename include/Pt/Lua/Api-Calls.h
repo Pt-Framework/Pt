@@ -34,7 +34,7 @@
     The example is a timer wait registered as a Lua global. The
     script must use %beginAdvance() on an event loop.
 
-    @code
+    @code{.cpp}
     class WaitCall : public Pt::Lua::BasicAsyncCall<void>
                    , public Pt::Connectable
     {

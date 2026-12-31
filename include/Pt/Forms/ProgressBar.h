@@ -50,7 +50,7 @@ namespace Forms {
     style. %setRenderer() assigns a %ProgressBarRenderer.
     %progressBarState() is the snapshot passed to paint layers.
 
-    @code
+    @code{.cpp}
     Pt::Forms::Label caption;
     caption.setText("Copying photos...");
 

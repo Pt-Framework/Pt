@@ -37,7 +37,7 @@
     serialization operators have to be implemented. The next example shows a
     simple data type and the declarations of the serialization operators:
 
-    @code
+    @code{.cpp}
     struct Address
     {
         Address()
@@ -65,7 +65,7 @@
     requires only very few allocations. The next example shows the
     definition of the serialization operator:
 
-    @code
+    @code{.cpp}
     void operator<<=(Pt::SerializationInfo& si, const Address& address)
     {
         si.addMember("country") <<= address.country;
@@ -96,7 +96,7 @@
     with their overloads of the deserialization operators. The following
     example illustrates this:
 
-    @code
+    @code{.cpp}
     void operator>>=(const Pt::SerializationInfo& si, Address& address)
     {
         si.getMember("country") >>= address.country;

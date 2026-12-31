@@ -27,26 +27,16 @@ class WebSocketChannel;
 
 /** @brief Client handshake and messages on an upgraded stream.
 
-    %WebSocket is the client side of a WebSocket upgrade. It performs
-    the HTTP handshake through an HTTP user agent and then sends and
-    receives payloads on the stream that handshake produces. Host,
-    port, event loop, timeout and TLS are settings of that agent.
-    The handshake uses the client's timeout. The socket stores a
-    reference and does not own it, so the agent must outlive the
-    socket, including a handshake that is still waiting on the loop.
-    After a finished 101 the socket formats the stream the client
-    already owns. %setIdleTimeout() bounds inbound silence,
-    %setPingInterval() a keepalive ping after inbound silence,
-    %setPingTimeout() an unanswered ping, and %setCloseTimeout()
-    a close handshake the peer never answers.
-    The client still owns the connection.
-    Closing the socket closes the stream. The socket does not own the
-    stream. A client masks every frame it writes.
+    %WebSocket is the client facade in the @ref Pt-Http-Page-WebSocket
+    model. It drives the HTTP upgrade handshake through an existing
+    %Client and then formats messages on the upgraded %Stream that
+    the client owns, masking every outgoing frame. On the server,
+    use %WebSocketSession instead.
 
-    The example completes the handshake and then writes a text
-    message.
+    The example performs the handshake, sends a text message, and
+    maintains a receive loop.
 
-    @code
+    @code{.cpp}
     void onOutputReady(Pt::Http::WebSocket& socket)
     {
         Pt::Http::WebSocketProgress progress = socket.endSend();
@@ -80,6 +70,7 @@ class WebSocketChannel;
     Pt::System::MainLoop loop;
     Pt::Net::Endpoint ep("localhost", 80);
     Pt::Http::Client client(loop, ep);
+    client.setTimeout(10000);
     Pt::Http::WebSocket socket(client);
     socket.connected() += Pt::slot(onConnected);
     socket.outputReady() += Pt::slot(onOutputReady);
@@ -88,152 +79,89 @@ class WebSocketChannel;
     loop.run();
     @endcode
 
-    Construct the socket with the %Client that performs the
-    handshake. Connect %connected() and call %beginConnect() with a
-    request path, or with a %ws:// or %wss:// URL. A request path is
-    empty or begins with /; an empty path selects /. The URL scheme
-    is compared ignoring ASCII case: ws requires a plaintext client,
-    and wss requires a client configured for TLS. Only the path and
-    query of that URL become the request URL. Host and port come from
-    the client; the URL host is not compared with the client's host.
-    The optional second argument is the Origin header.
+    @par Handshake and URLs
+    Construct %WebSocket with the %Client that performs the handshake.
+    Connect %connected() and call %beginConnect() with a request path
+    or a %ws:// or %wss:// URL. A request path is empty or begins
+    with `/`; an empty path selects `/`. The URL scheme is compared
+    ignoring ASCII case: `ws` requires a plaintext client, and `wss`
+    requires a client configured for TLS. Only the path and query of
+    the URL become the request target; host and port always come from
+    the client without comparing the URL host. The optional second
+    argument sets the Origin header.
 
-    %header() accesses the client's request header directly. Set
-    Authorization, Cookie or other application fields there before
-    %beginConnect(), while the client is idle. No separate header
-    copy is held by the socket. %reply() likewise refers to the
-    client's reply. %beginConnect() preserves these
-    fields, discards a prepared body, and sends an empty HTTP/1.1
-    GET. It resets body-framing fields and sets the Upgrade fields,
-    version, key and protocol offer itself. A nonempty Origin
-    argument replaces an existing Origin field; otherwise that
-    field is preserved. Do not edit the header during a handshake.
+    %header() accesses %Client::request()'s header directly, with no
+    separate copy. Set Authorization, Cookie, or other application
+    fields there before %beginConnect(), while the client is idle.
+    %beginConnect() preserves application fields, discards any
+    prepared request body and query parameters, sets HTTP/1.1 GET,
+    resets Trailer, and writes Connection, Upgrade,
+    Sec-WebSocket-Version 13, Sec-WebSocket-Key, and the protocol
+    offer. A nonempty Origin argument replaces a prepared Origin
+    field; otherwise an existing Origin header is preserved. Do not
+    modify the header while the handshake is pending.
 
-    %connected() reports the handshake's completion, including a
-    failure. %endConnect() accepts only status 101 with the
-    Sec-WebSocket-Accept value for the key this socket sent. The
-    reply must also list Upgrade in Connection and websocket in
-    Upgrade, ignoring case. A Sec-WebSocket-Extensions field in the
-    reply, even an empty one, fails the handshake, because the socket
-    offers no extension. A missing, empty or different Accept fails
-    before any stream is opened. HTTP whitespace around the value is
-    ignored; the value itself is case-sensitive. %endConnect() throws
-    %HttpError if the handshake failed. The error does not carry the
-    reply. %reply() is the reply of the client, with the status and
-    the header fields such as Retry-After or Set-Cookie. Read it from
-    the %connected() slot, before or after %endConnect(). It belongs
-    to the client and is not copied. It is the reply of this
-    handshake once %connected() reports a finished receive. The
-    client's reply is reset to status 200 with an empty header when
-    the handshake request finishes sending. A subsequent timeout or
-    connection loss before a reply arrives leaves these defaults.
-    Only a failure while sending can leave an earlier client reply
-    visible. After a rejected handshake, status and headers remain
-    readable until the next request on the same client finishes
-    sending. Redirects are not followed.
-    %addProtocol() offers one Sec-WebSocket-Protocol name before
-    %beginConnect(). Several calls offer several names, in order.
-    The names remain until %clearProtocols(). After a finished
-    handshake %protocol() is the single name the server echoed, or
-    empty when the server selected none. An echo that was not
-    offered fails the handshake. After that success the socket no
-    longer uses the client for messages. %close() unbinds the
-    stream. A later %beginConnect() starts a new handshake on the
-    same socket. %beginConnect() throws if a handshake is still
-    pending or a stream is still bound.
+    %addProtocol() offers one Sec-WebSocket-Protocol name in order,
+    persisting across handshakes until %clearProtocols(). After a
+    successful upgrade, %protocol() returns the single name echoed by
+    the server, or empty when none was selected. An echoed protocol
+    that was not offered fails the handshake.
 
-    The socket owns two %WebSocketMessage objects, %incoming() and
-    %outgoing(), the way a client owns a request and a reply. Set
-    the type, write the body, and call %beginSend(). Call
-    %beginSend(false) while more body will be written, then
-    %beginSend(true) for the last part. %outputReady() reports that
-    data bytes were sent. %endSend() returns %WebSocketProgress. If
-    the send step is not finished, %beginSend() continues it with
-    the same completion flag. %beginReceive() fills %incoming().
-    %inputReady() reports that data bytes were received.
-    %endReceive() returns progress. After %finished(), %clear()
-    drops the body so the same object can carry the next message.
-    %beginReceive() starts frame processing. Until then, incoming
-    frames stay in the stream. Control frames are processed while a
-    receive is outstanding. A local %beginShutdown() also keeps input
-    running until the peer replies with its close frame. The two are
-    independent: a receive started before or during a shutdown still
-    delivers what the peer sent before that reply.
+    %connected() runs when the handshake finishes, for both success
+    and failure. Call %endConnect() to observe the result. It requires
+    status 101, Upgrade and Connection naming websocket (case-insensitive),
+    no Sec-WebSocket-Extensions field (even empty, because no extension
+    is offered), and the exact case-sensitive Sec-WebSocket-Accept
+    digest (ignoring surrounding HTTP whitespace). Redirects are not
+    followed. A failure throws %HttpError or %IOError, and repeated
+    calls rethrow that error until the next %beginConnect().
 
-    Incoming data, received pings and received pongs restart the idle
-    timeout and keepalive interval. Sending restarts neither.
+    %reply() refers directly to %Client::reply(), so status codes and
+    headers such as Retry-After or Set-Cookie remain inspectable from
+    the %connected() slot before or after %endConnect(). The client
+    resets its reply to status 200 with an empty header once the
+    handshake request finishes sending; a subsequent timeout or
+    connection loss leaves those defaults, and only a failure while
+    sending can leave an earlier reply visible. After a rejected
+    handshake, the reply stays readable until the next request on the
+    same client finishes sending.
 
-    Applications using the idle timeout, keepalive interval or ping
-    timeout must maintain a receive loop, even when they only send
-    messages. Complete each receive with %endReceive(), consume or
-    discard its payload, and promptly start the next %beginReceive().
-    Otherwise pong and peer-close frames remain unread, even if the
-    peer has already sent them. Keepalive pings are still written and
-    enabled timeouts keep running during gaps between receives, so a
-    live peer can be disconnected when the application does not read.
+    @par Messages, control frames and lifecycle
+    Once %endConnect() succeeds, %WebSocket uses the upgraded stream
+    directly for %incoming(), %outgoing(), %beginSend()/%endSend(),
+    %beginReceive()/%endReceive(), %beginPing()/%endPing(), %pong(),
+    and %beginShutdown()/%endShutdown() as described in
+    @ref Pt-Http-Page-WebSocket.
 
-    Before shutdown, each successful %beginReceive() restarts the idle
-    timeout and renews an already running ping timeout, for either a
-    manual or a keepalive ping. This gives the next read a full
-    observation window after application processing, at the cost of
-    delaying detection of an unresponsive peer on each renewal. It
-    neither starts a new ping wait nor changes the keepalive interval
-    or close timeout. A receive cannot revive a protocol that a timeout
-    has already ended.
+    When the protocol ends without an outstanding local shutdown,
+    %closed() runs after the stream has already been released, so
+    calling %close() there is optional and %closeCode()/%closeReason()
+    remain readable. When a local shutdown completes through
+    %shutdownReady(), call %endShutdown() and then %close(). %close()
+    releases the stream without writing a frame and allows a later
+    %beginConnect() on the same socket. %beginConnect() throws if a
+    handshake is pending or a stream is still bound.
 
-    %setPingInterval() writes an empty keepalive ping after inbound
-    silence. It does not emit %pingReady(). No further ping is written
-    while a ping operation or timed pong wait is outstanding.
-    %setPingTimeout() bounds the pong wait for both keepalive and
-    manual pings. The wait starts at %beginPing() or at a keepalive
-    ping. A processed pong stops it; an incoming ping does not.
-    With a zero ping timeout, periodic pings can continue after
-    preceding writes complete, even without receives or replies.
-    They establish no failure deadline; an enabled idle timeout
-    still applies. Interval, ping and idle default to zero on this
-    type.
+    Destruction of the underlying stream detaches the channel and
+    ends pending transfers. Destroying %WebSocket from a ready slot is
+    safe. Exceptions thrown from ready slots propagate out of the
+    event loop rather than closing the stream with code 1006.
 
-    Ping, pong, shutdown and close are socket operations, not
-    messages.
+    @par Defaults and timeouts
+    The handshake uses the timeout of %Client; after a finished 101
+    that HTTP timeout stops and the WebSocket engine clocks take over.
+    By default, %WebSocket sets the incoming data-message limit to
+    1 MiB, the close timeout to 10000 ms, and disables the idle
+    timeout, keepalive ping interval, and ping timeout (zero).
 
-    @code
-    socket.beginPing();
-    socket.beginShutdown(1000, "done");
-    socket.close();
-    @endcode
-
-    %beginPing() enqueues a ping. %pingReady() reports that its frame
-    was written; call %endPing() from that signal to observe a write
-    error. A received ping is answered by the engine. After a close
-    frame is queued nothing further is written, so %beginPing() throws
-    and a received ping is no longer answered. A received pong
-    is reported by %pong(). Neither is delivered through %incoming().
-    %beginShutdown() enqueues a close frame with a status code and a
-    reason, then keeps reading until the peer replies. %shutdownReady()
-    reports the completed handshake; call %endShutdown() from that
-    signal to observe an error. A peer that never starts a receive
-    never replies, so %setCloseTimeout() bounds that wait. It
-    defaults to ten seconds. Zero leaves the wait unbounded.
-    A received close is answered by the engine. When no local shutdown
-    is outstanding, %closed() reports that the protocol has ended.
-    The stream is already released when that signal is emitted.
-    %beginReceive() and %beginShutdown() then throw. Calling %close()
-    is optional. An outstanding shutdown completes through
-    %shutdownReady(); call %endShutdown() and then %close().
-    %closeCode() and %closeReason() report the close frame received
-    from the peer and remain readable after the stream is released.
-    The code and reason passed to %beginShutdown() are only sent.
-    No close frame leaves the code at 1006 and the reason empty.
-    %close() releases the stream and writes no frame. It does not
-    block and emits nothing. The destructor calls it. A later
-    %beginConnect() starts a new handshake on this socket. Destruction
-    of the stream detaches the channel. The owner deletes this socket.
-    Destroying it from a ready slot is safe.
-
-    On the server the application does not construct this type. The
-    server facade is %WebSocketSession, which exposes the same
-    message operations and the same ready signals without a client
-    handshake.
+    Configure them with %setMaxMessageSize(), %setIdleTimeout(),
+    %setPingInterval(), %setPingTimeout(), and %setCloseTimeout().
+    No further ping is written while a manual ping or timed pong wait
+    is outstanding. With a zero ping timeout, periodic keepalive pings
+    may repeat after prior ping writes complete without establishing a
+    failure deadline; an enabled idle timeout still applies. Whenever
+    any timeout or keepalive is enabled, maintain a receive loop so
+    pongs and peer closes are processed.
 
     @ingroup Pt-Http-WebSocket-Client
 */
@@ -383,7 +311,11 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
         /** @brief Begins receiving into %incoming().
 
             Starts processing incoming frames. Frames received before
-            this call stay in the stream.
+            this call stay in the stream. Before shutdown, a successful
+            start restarts the idle timeout and an already running ping
+            timeout. It does not start a ping wait, change the keepalive
+            interval, or extend the close timeout. Timers do not pause
+            between receives.
 
             @throw %std::logic_error if a receive is outstanding,
             the handshake is not finished, or the stream has ended.
@@ -520,34 +452,34 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
 
         /** @brief Closes the stream when a received data message exceeds @a maxSize.
 
-            Zero disables the limit. The count is the declared payload
-            of one data message from the first data opcode to FIN. The
-            limit applies to received messages only. Sent messages are
-            not limited.
+            The default is 1 MiB. Zero disables the limit. The count is
+            the declared payload of one data message from the first data
+            opcode to FIN. The limit applies to received messages only.
+            Sent messages are not limited.
         */
         void setMaxMessageSize(std::size_t maxSize);
 
         /** @brief Sets the inbound idle timeout to @a ms.
 
-            Zero disables the idle timeout.
+            The default is zero. Zero disables the idle timeout.
         */
         void setIdleTimeout(std::size_t ms);
 
         /** @brief Sets the keepalive interval to @a ms.
 
-            Zero disables the interval.
+            The default is zero. Zero disables automatic keepalive pings.
         */
         void setPingInterval(std::size_t ms);
 
         /** @brief Closes the stream if a ping is unanswered for @a ms.
 
-            Zero disables the ping timeout.
+            The default is zero. Zero disables the ping timeout.
         */
         void setPingTimeout(std::size_t ms);
 
         /** @brief Closes the stream if a close handshake is unanswered for @a ms.
 
-            Zero leaves the wait unbounded.
+            The default is 10000 ms. Zero leaves the wait unbounded.
         */
         void setCloseTimeout(std::size_t ms);
 

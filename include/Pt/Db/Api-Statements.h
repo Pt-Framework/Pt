@@ -42,7 +42,7 @@
     aborts a pending operation on this statement. The connection
     must have been attached with %setActive() first.
 
-    @code
+    @code{.cpp}
     Pt::Db::Statement stmt = conn.prepare(
         "INSERT INTO users(name) VALUES(:name)");
     stmt.set("name", std::string("Ada"));

@@ -136,7 +136,7 @@ class PT_FORMS_API SpinBoxButton : public Button
     %SpinBoxButton is an integrated subpart, not a control the
     application places.
 
-    @code
+    @code{.cpp}
     Pt::Forms::SpinBox quantity;
     quantity.setRange(1, 99);
     quantity.setValue(1);

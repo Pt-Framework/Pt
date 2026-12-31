@@ -47,7 +47,7 @@ namespace Pt {
     the complete tree of SerializationInfo objects in memory is undesirable.
     The following example shows a specialization for std::vector:
 
-    @code
+    @code{.cpp}
     template <typename T>
     class BasicComposer< std::vector<T> > : public Composer
     {

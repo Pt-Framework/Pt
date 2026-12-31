@@ -58,7 +58,7 @@ class MenuItemBase;
     overrides for this menu. A nested menu is opened and positioned by its
     associated submenu item.
 
-    @code
+    @code{.cpp}
     Pt::Forms::Menu fileMenu;
     Pt::Forms::MenuItem openItem;
     openItem.setText("Open");

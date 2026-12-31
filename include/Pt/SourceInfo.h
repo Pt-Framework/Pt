@@ -83,7 +83,7 @@ namespace Pt {
     a %SourceInfo object conveniently, based on compiler macros such as
     %__FILE__ or %__LINE__.
 
-    @code
+    @code{.cpp}
     Pt::SourceInfo si(PT_SOURCEINFO);
 
     // print file, line and function

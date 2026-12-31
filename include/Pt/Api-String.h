@@ -30,7 +30,7 @@ namespace Pt {
     is a specialization of the std::basic_string template for the unicode
     character type Pt::Char:
 
-    @code
+    @code{.cpp}
     typedef std::basic_string<Pt::Char> String;
     @endcode
 
@@ -46,7 +46,7 @@ namespace Pt {
     streams. Three typedefs provide shorter names for the unicode capable
     string streams:
 
-    @code
+    @code{.cpp}
     typedef std::basic_istringstream<Pt::Char> IStringStream;
 
     typedef std::basic_ostringstream<Pt::Char> OStringStream;

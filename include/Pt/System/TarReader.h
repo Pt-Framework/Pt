@@ -61,7 +61,7 @@ namespace System {
     archive is then unusable from the point of the bad header, because
     the reader can no longer trust the block boundaries.
 
-    @code
+    @code{.cpp}
     TarReader reader(stream);
 
     while( ! reader.isEnd() )

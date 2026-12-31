@@ -51,7 +51,7 @@ class TestSuite;
     A protocol is assigned to a %TestSuite through the constructor or
     via %TestSuite::setProtocol().
 
-    @code
+    @code{.cpp}
     class RetryProtocol : public Pt::Unit::TestProtocol
     {
       public:
@@ -68,7 +68,7 @@ class TestSuite;
     testing. The protocol calls %TestSuite::runTest() with
     %Pt::SerializationInfo objects to pass different data each time.
 
-    @code
+    @code{.cpp}
     class MathProtocol : public Pt::Unit::TestProtocol
     {
       public:

@@ -74,7 +74,7 @@ class Channel;
     The example accepts the upgrade by opening a channel on
     the stream. A service that does not bind a channel declines it.
 
-    @code
+    @code{.cpp}
     bool onUpgrade(Pt::Http::Stream& stream,
                    const Pt::Http::Request&,
                    const Pt::Http::Reply&)

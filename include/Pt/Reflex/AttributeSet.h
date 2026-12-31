@@ -22,7 +22,7 @@ namespace Reflex {
     types, so several attributes may hold values of the same type. Attribute
     types do not need registration with a %TypeManager.
 
-    @code
+    @code{.cpp}
     Pt::Reflex::AttributeSet attributes;
     attributes.add("minimum", 0);
     attributes.add("maximum", 100);

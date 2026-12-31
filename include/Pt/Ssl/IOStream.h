@@ -64,7 +64,7 @@ namespace Ssl {
     bytes, then writes a message and flushes it so the encrypted
     output reaches the underlying stream.
 
-    @code
+    @code{.cpp}
     Pt::Ssl::IOStream& ssl = ...;
 
     for(;;)

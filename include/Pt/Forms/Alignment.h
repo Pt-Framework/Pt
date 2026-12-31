@@ -51,7 +51,7 @@ namespace Forms {
     +-----+-----+-----+
     @endcode
 
-    @code
+    @code{.cpp}
     label.setAlignment(Pt::Forms::Alignment::TopLeft);
     @endcode
 

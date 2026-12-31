@@ -54,7 +54,7 @@ class ColorF;
 
     The example constructs an opaque red and a half-transparent blue.
 
-    @code
+    @code{.cpp}
     Pt::Gfx::Color red(255, 0, 0);
     Pt::Gfx::Color blue(128, 0, 0, 255);
     @endcode

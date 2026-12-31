@@ -44,7 +44,7 @@ namespace Pt {
     with %any_cast(); the cast succeeds only when the requested type is
     the type that was stored.
 
-    @code
+    @code{.cpp}
     Pt::Any a = 5;
     int i = Pt::any_cast<int>(a);
     float f = Pt::any_cast<float>(a); // throws std::bad_cast

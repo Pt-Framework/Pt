@@ -85,12 +85,12 @@
     @ingroup Pt-Http
 */
 
-/** @defgroup Pt-Http-WebSocket-Client Client Sockets
+/** @defgroup Pt-Http-WebSocket-Client WebSocket Client
 
     @ingroup Pt-Http-WebSocket
 */
 
-/** @defgroup Pt-Http-WebSocket-Server Server Sessions
+/** @defgroup Pt-Http-WebSocket-Server WebSocket Server
 
     @ingroup Pt-Http-WebSocket
 */

@@ -22,7 +22,7 @@ namespace Pt {
     If that value is 0, as it is the case if the %TextCodec is default
     constructed, the text converter or locale will delete the codec. 
     
-    @code
+    @code{.cpp}
     Pt::TextOStream tos(new Pt::Utf8Codec);
     @endcode
     
@@ -31,7 +31,7 @@ namespace Pt {
     passing a value different from 0 to the codecs constructor, in which
     case the codec must exist at least as long as the stream that uses it:
 
-    @code
+    @code{.cpp}
     Pt::Utf8Codec codec(1);
     Pt::TextOStream tos(&codec);
     @endcode

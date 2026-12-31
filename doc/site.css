@@ -3,22 +3,22 @@
 :root {
   --pt-accent: #960032;
   --pt-accent-hover: #b0003c;
-  --pt-bg: #242424;
-  --pt-tile: #2e2e2e;
-  --pt-text: #d0d0d0;
-  --pt-heading: #eeeeee;
-  --pt-tile-text: #dedede;
-  --pt-muted: #a8a8a8;
-  --pt-muted-bright: #c8c8c8;
-  --pt-line: #484848;
+  --pt-bg: #242327;
+  --pt-tile: #2e2d32;
+  --pt-text: #d0ced6;
+  --pt-heading: #eeedf2;
+  --pt-tile-text: #dedce4;
+  --pt-muted: #a8a6af;
+  --pt-muted-bright: #c8c6ce;
+  --pt-line: #48464e;
   --pt-panel: var(--pt-tile);
   --pt-card: var(--pt-tile);
-  --pt-btn: #383838;
-  --pt-box: #2a2a2a;
+  --pt-btn: #38373d;
+  --pt-box: #2a292e;
   --pt-box-line: #3b4660;
-  --pt-box-text: #d8d8d8;
+  --pt-box-text: #d8d6de;
   --pt-symbol: #6CA5D7;
-  --pt-param: #c8c8c8;
+  --pt-param: #c8c6ce;
   --pt-word: 26px;
   --pt-logo-cut: 10px;
   --pt-logo: calc(var(--pt-word) + 2 * var(--pt-logo-cut));
@@ -1206,14 +1206,14 @@ address.footer {
 .contents a.pt-btn-ghost:visited {
   background: var(--pt-btn);
   color: var(--pt-text);
-  border: 1px solid #4a4a4a;
+  border: 1px solid #4a4850;
 }
 
 .pt-btn-ghost:hover,
 .contents a.pt-btn-ghost:hover {
   color: var(--pt-text);
-  background: #444444;
-  border-color: #555555;
+  background: #44424a;
+  border-color: #55535c;
   text-decoration: none;
 }
 
@@ -1225,7 +1225,7 @@ address.footer {
 }
 
 .pt-license-line {
-  color: #8a8a8a;
+  color: #8a8891;
   font-size: 13px;
   margin: 8px 0 0;
   padding: 0;
@@ -1234,7 +1234,7 @@ address.footer {
 
 .pt-license-line a,
 .pt-license-line a:visited {
-  color: #b0b0b0;
+  color: #b0aeb7;
 }
 
 .pt-section {
@@ -1272,7 +1272,7 @@ address.footer {
 }
 
 a.pt-card:hover {
-  border-color: #4a4a4a;
+  border-color: #4a4850;
   text-decoration: none;
 }
 

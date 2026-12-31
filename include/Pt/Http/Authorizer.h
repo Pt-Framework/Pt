@@ -113,7 +113,7 @@ class PT_HTTP_API Authorization : private Pt::NonCopyable
     so it returns a null pointer and does not need to release an
     authorization object.
 
-    @code
+    @code{.cpp}
     class AccessAuthorizer : public Pt::Http::BasicAuthorizer
     {
         public:

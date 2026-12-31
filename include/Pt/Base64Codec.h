@@ -43,7 +43,7 @@ namespace Pt {
     external character types are both @c char. The following example shows
     how text is converted to base-64:
 
-    @code
+    @code{.cpp}
     std::ostringstream oss;
 
     BasicTextOStream<char, char> b64(oss, new Base64Codec());

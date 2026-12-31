@@ -39,7 +39,7 @@
     little-endian value from a file through %leToHost() produces a
     host integer that arithmetic can use.
 
-    @code
+    @code{.cpp}
     Pt::uint32_t host = 0x01020304;
     Pt::uint32_t le = Pt::hostToLe(host);
     Pt::uint32_t back = Pt::leToHost(le);

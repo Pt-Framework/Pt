@@ -88,7 +88,7 @@ namespace Http {
     starts the exchange. The slot ends each receive step and exits the
     loop when the reply is finished.
 
-    @code
+    @code{.cpp}
     void onReplyReceived(Pt::Http::Client& client)
     {
         Pt::Http::MessageProgress progress = client.endReceive();
@@ -138,7 +138,7 @@ namespace Http {
     Identify each reply by order or by application state, because
     %Reply does not store the request URL.
 
-    @code
+    @code{.cpp}
     void onRequestSent(Pt::Http::Client& client)
     {
         Pt::Http::MessageProgress progress = client.endSend();

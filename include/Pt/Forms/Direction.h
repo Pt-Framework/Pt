@@ -41,7 +41,7 @@ namespace Forms {
     %Left and %Right are horizontal. %Top and %Bottom are vertical. The
     default is %Left.
 
-    @code
+    @code{.cpp}
     Pt::Forms::FlowLayout row(Pt::Forms::Direction::Left);
     row.setDirection(Pt::Forms::Direction::Top);
     @endcode

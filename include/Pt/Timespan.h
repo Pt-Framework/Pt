@@ -45,7 +45,7 @@ namespace Pt {
     are compared, the shorter one is considered less. Addition and subtraction
     is supported as shown in the next example:
 
-    @code
+    @code{.cpp}
     #include <Pt/Timespan.h>
     #include <iostream>
 

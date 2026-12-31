@@ -69,7 +69,7 @@ class PT_API SettingsError : public SerializationError
     %save() writes it the same way. A file is a typical source, but a
     string stream is equally valid, which is useful in tests.
 
-    @code
+    @code{.cpp}
     std::ifstream ifs("app.settings");
     Pt::TextIStream tis(ifs, new Pt::Utf8Codec);
 
@@ -112,7 +112,7 @@ class PT_API SettingsError : public SerializationError
     serialization framework uses. %Settings privately inherits
     %SerializationInfo; do not use that base as a public API.
 
-    @code
+    @code{.cpp}
     int a = 0;
     bool ok = settings["a"].get(a);
 

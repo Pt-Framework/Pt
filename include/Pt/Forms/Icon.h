@@ -128,7 +128,7 @@ class PT_FORMS_API IconProvider
     area. An empty icon produces an empty image. %minimumSize() and
     %maximumSize() return the smallest and largest registered keys.
 
-    @code
+    @code{.cpp}
     Pt::Forms::Icon icon;
     icon.addImage(Pt::Gfx::SizeF(16, 16), Pt::System::Path("app-16.png"));
     icon.addImage(Pt::Gfx::SizeF(32, 32), Pt::System::Path("app-32.png"));

@@ -49,7 +49,7 @@ namespace Pt {
     Characters can be classified or transformed using a set of functions
     similar to what can be found in the cctype header of the standard library:
 
-    @code
+    @code{.cpp}
     Pt::Char ch = 'a';
 
     // check character category

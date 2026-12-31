@@ -43,7 +43,7 @@ namespace Pt {
     Derive from %Singleton<T> with @a T equal to the derived class,
     and befriend the base so it can construct @a T:
 
-    @code
+    @code{.cpp}
     class MySingleton : public Pt::Singleton<MySingleton>
     {
         friend class Pt::Singleton<MySingleton>;

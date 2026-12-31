@@ -86,7 +86,7 @@ class Service;
     %OriginValidator accepts same-origin requests by default; use
     %OriginValidator::addOrigin() only to allow additional Origins.
 
-    @code
+    @code{.cpp}
     HelloService hello;
     Pt::Http::OriginValidator origin;
     Pt::Http::Validator* validators[] = {&origin};

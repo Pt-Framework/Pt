@@ -44,7 +44,7 @@ namespace Pt {
     SerializationInfo objects in memory. The following example shows a
     specialization for std::vector:
 
-    @code
+    @code{.cpp}
     template <typename T>
     class BasicDecomposer< std::vector<T> > : public Decomposer
     {

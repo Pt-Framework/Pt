@@ -600,7 +600,7 @@ class PT_FORMS_API FontOption : public StyleOption
     The application resets its renderers and invalidates its widgets so that
     the new appearance is applied.
 
-    @code
+    @code{.cpp}
     Pt::Forms::StyleOptions options = Pt::Forms::StyleOptions::defaults();
 
     options.set(

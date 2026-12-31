@@ -61,7 +61,7 @@ namespace Unit {
         For more control over reporter setup or test execution, a custom
         %main() function can be written instead of including TestMain.h.
 
-        @code
+        @code{.cpp}
         #include <Pt/Unit/Application.h>
         #include <Pt/Unit/Reporter.h>
 

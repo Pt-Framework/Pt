@@ -84,7 +84,7 @@
     fills the dirty rectangle. The painter does not own the context or
     the surface.
 
-    @code
+    @code{.cpp}
     Gfx::SizeF MyControl::onMeasure(const Pt::Forms::SizeLimit&)
     {
         return Gfx::SizeF(80, 24);

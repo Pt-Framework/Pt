@@ -138,7 +138,7 @@ class PT_NET_API UdpSocketOptions
     broadcast send, and the third binds, joins a group, and sends to
     that group.
 
-    @code
+    @code{.cpp}
     char buffer[256];
 
     void onBound(Pt::Net::UdpSocket& socket)
@@ -168,7 +168,7 @@ class PT_NET_API UdpSocketOptions
     loop.run();
     @endcode
 
-    @code
+    @code{.cpp}
     Pt::Net::UdpSocketOptions opts;
     opts.setBroadcast();
 
@@ -177,7 +177,7 @@ class PT_NET_API UdpSocketOptions
     sender.write("Hello", 5);
     @endcode
 
-    @code
+    @code{.cpp}
     Pt::Net::UdpSocket receiver;
     receiver.bind(Pt::Net::Endpoint::ip4Any(8000));
     receiver.joinMulticastGroup("224.0.1.1");

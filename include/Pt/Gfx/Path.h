@@ -64,7 +64,7 @@ class PathIterator;
 
     The example builds a triangle and fills it on a bitmap.
 
-    @code
+    @code{.cpp}
     Pt::Gfx::Bitmap bitmap(Pt::Gfx::SizeF(64, 64));
     Pt::Gfx::Painter painter(bitmap);
     Pt::Gfx::Path path;

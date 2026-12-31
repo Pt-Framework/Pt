@@ -50,7 +50,7 @@ namespace Pt {
     MemoryPool, the size of the records, i.e. the size of memory it can
     allocate, has to be specified.
 
-    @code
+    @code{.cpp}
     Pt::MemoryPool pool( sizeof(float), 4096 );
 
     void* p = pool.allocate();
@@ -217,7 +217,7 @@ class PT_API MemoryPool : public NonCopyable
     compared to free list based allocators, is that it is able to release
     completely unused blocks.
 
-    @code
+    @code{.cpp}
     // Contruct with max. record size, alignment and block size
     Pt::PoolAllocator allocator(32, 8, 4096);
 

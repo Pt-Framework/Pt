@@ -47,7 +47,7 @@ namespace Forms{
     +------------------------+
     @endcode
 
-    @code
+    @code{.cpp}
     label.setMargin(Pt::Forms::Spacing(8));
     layout.setPadding(Pt::Forms::Spacing(12, 8));
     @endcode

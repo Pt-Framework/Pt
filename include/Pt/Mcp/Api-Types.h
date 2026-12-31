@@ -44,7 +44,7 @@
     optional integer, then uses it as a tool parameter. The object type
     must outlive the declaration.
 
-    @code
+    @code{.cpp}
     Pt::Mcp::ObjectType query;
     query.addProperty("name", Pt::Mcp::stringType(), "Name to look up");
     query.addProperty("limit", Pt::Mcp::integerType(), "Maximum rows");

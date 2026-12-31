@@ -44,7 +44,7 @@
     @c std::iostream. %zBuffer() returns the owned buffer when a
     caller needs the buffer API directly.
 
-    @code
+    @code{.cpp}
     std::ifstream file("data.gz", std::ios::binary);
     Pt::ZIStream in(file, Pt::ZBuffer::Gzip);
     std::string text;

@@ -75,7 +75,7 @@ PT_API Time timeFromString(const std::string& s);
     as the result. Pt::Timespans can also be added or subtracted from a %Time,
     yielding a new %Time or modifying it, as shown in the following example:
 
-    @code
+    @code{.cpp}
     #include <Pt/Date.h>
     #include <iostream>
 

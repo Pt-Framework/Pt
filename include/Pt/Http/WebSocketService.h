@@ -29,89 +29,59 @@ class WebSocketServlet;
 
 /** @brief Mapped service and factory for WebSocket sessions.
 
-    %WebSocketService is the server-side factory. Map it with an HTTP
-    servlet like any other service, so the handshake request reaches
-    it. This service owns the endpoint policy and the allocator. A
-    separate %WebSocketServlet owns the live sessions. Destroy that
-    servlet before this service. Its destruction releases every
-    remaining session while the derived service is still fully
-    constructed. This destructor does not release sessions. By then
-    the derived destructor has already run, and the virtual release
-    call and the allocator are gone. This service keeps a non-owning
-    pointer to its one active servlet.
+    %WebSocketService is the HTTP %Service and session factory in the
+    @ref Pt-Http-Page-WebSocket-Server model. It validates opening
+    handshakes, owns endpoint policy and the session allocator, and
+    keeps a non-owning pointer to its one active %WebSocketServlet.
+    Destroy the servlet before this service: this destructor does not
+    release sessions because by then the derived destructor and its
+    allocator have already run.
 
-    The example is the usual server setup. The mapping servlet and
-    the session owner are different objects. The setters are
-    endpoint policy of this service.
+    @par Handshake validation and capacity
+    The handshake responder validates each incoming request before
+    reserving a session slot:
 
-    @code
-    typedef Pt::Http::BasicWebSocketService<EchoSession> EchoService;
+    - `405` with `Allow: GET` when the method is not `GET`,
+    - `400` when the HTTP version is below `1.1`,
+    - `400` when the request carries a body (`Content-Length > 0` or
+      `Transfer-Encoding: chunked`),
+    - `426` when neither `Connection: upgrade` nor an `Upgrade` header
+      is present,
+    - `400` when only one of those headers is present or `Upgrade`
+      does not list `websocket`,
+    - `426` with `Sec-WebSocket-Version: 13` when the version is not
+      `13`,
+    - `400` when `Sec-WebSocket-Key` is missing or invalid,
+    - `400` when accepted protocols are configured via %addProtocol()
+      and the request offers none of them (an empty list accepts the
+      upgrade and selects no subprotocol; a non-empty list selects the
+      first offered match),
+    - `503` when no %WebSocketServlet is attached (even if
+      %maxSockets() is zero) or the session limit is reached.
 
-    EchoService service;
-    service.setMaxSockets(100);
-    service.setIdleTimeout(60000);
-    service.setMaxMessageSize(1 << 20);
-    Pt::Http::OriginValidator origin;
-    Pt::Http::WebSocketServlet sockets(service);
-    Pt::Http::Validator* validators[] = {&origin};
-    Pt::Http::MapUrl mapUrl("/ws", service, validators, validators + 1);
-    server.addServlet(mapUrl);
-    @endcode
+    Because capacity is reserved only after those field checks pass,
+    an invalid request never consumes a session slot. The responder
+    holds its reserved slot until the server releases the responder
+    after stream handoff. Between %getSession() and that release the
+    upgrade is counted twice, so %maxSockets() is enforced early
+    rather than late. %socketCount() counts live sessions returned by
+    %getSession() and not yet passed to %releaseSession(). All policy
+    values, protocol names, counters, and the servlet pointer are
+    mutex-protected because handshakes may run on server worker
+    threads while sessions run on the server event loop.
 
-    The handshake responder answers a WebSocket upgrade with 101,
-    with 405 and Allow: GET when the method is not GET, with 400 when
-    the HTTP version is below 1.1, with 426 when the request neither
-    lists upgrade in Connection nor has an Upgrade value, with 400
-    when only one of the two is present or Upgrade does not list
-    websocket, with 503 when no servlet is attached or the session
-    limit is reached, with 400 when Sec-WebSocket-Key is missing or
-    invalid, with 426 and Sec-WebSocket-Version: 13 when
-    Sec-WebSocket-Version is not 13.
-    The responder is not the session. %addProtocol() names one
-    Sec-WebSocket-Protocol value this endpoint accepts. Several calls
-    name several accepted values. An empty list accepts
-    the upgrade and selects no name. A non-empty list selects the
-    first offered name that is also accepted, and a request that
-    offers none of them is answered with 400. %setMaxSockets(),
-    %setIdleTimeout(), %setPingInterval(), %setPingTimeout(),
-    %setCloseTimeout() and %setMaxMessageSize() are endpoint policy
-    of this service.
-    The handshake takes a place from the session limit only after all
-    other checks have passed, so an invalid handshake never takes a
-    place and is answered with its own status. The handshake responder holds that place until
-    the server releases it, which is after the server has handed over
-    the stream. Between %getSession() and that release the upgrade is
-    counted twice, so the limit is reached early and never late. The
-    counters, the servlet, the protocol list and
-    the policy values
-    are guarded by a mutex, because the handshake may run in a server
-    thread while %getSession() and %releaseSession() run in the
-    thread of the server loop. The session base
-    copies the idle, ping-interval, ping and close timeouts and the
-    data-message limit onto the connection before the derived
-    constructor runs. A missing
-    servlet is still 503 when %maxSockets() is zero. One service
-    has one active %WebSocketServlet. Constructing a second servlet
-    throws %std::logic_error.
+    After a slot is reserved and before `101` is written,
+    %onHandshake() lets a derived service inspect the request and
+    reject the upgrade with an HTTP status (closing the connection and
+    opening no stream; a status below `300` is rewritten to `500`).
 
-    After a finished 101 the HTTP server keeps the connection and
-    delivers the upgraded stream to this service. This class
-    implements that delivery and asks the servlet to create a session
-    through %getSession() with the stream, the opening request, and
-    the opening reply. %getSession() calls
-    %onGetSession() and counts a non-null session. The session binds
-    the stream in its constructor, which accepts the upgrade. A null
-    session leaves the stream unbound, and the HTTP server closes it.
-    A null return is not counted. No attached servlet is a 503 from
-    the handshake. The null check here covers only the window after a
-    finished 101 and before the stream is delivered.
+    @par Custom session factories
+    Use %BasicWebSocketService for a single session type constructed
+    with `(service, stream, reply)`. Derive %WebSocketService directly
+    when session creation depends on the opening request or needs
+    extra domain dependencies or a custom allocator.
 
-    %BasicWebSocketService is this factory for one session type.
-    Derive this class when the session type depends on the upgrade,
-    or when the session constructor needs more than the service, the
-    stream, and the opening reply.
-
-    @code
+    @code{.cpp}
     Pt::Http::WebSocketSession* ChatService::onGetSession(
         Pt::Http::Stream& stream,
         const Pt::Http::Request& request,
@@ -128,48 +98,27 @@ class WebSocketServlet;
     }
     @endcode
 
-    %onHandshake() runs before the 101 is written. Return false there
-    to reject the opening request with an HTTP status. The handshake
-    responder sends that reply and closes the connection. No stream
-    is opened. %onGetSession() does not run.
-
-    %getSession() is the factory call. It calls %onGetSession() and
-    counts a non-null session. %releaseSession() calls
-    %onReleaseSession() and drops that count. %onGetSession() creates
-    the session and %onReleaseSession() destroys it. The request
-    argument is the opening request. The reply argument is the opening
-    reply. Both are valid for that call. Copy any header the session
-    must keep. The session does not store the request or the reply.
-    The two methods must use the same allocator. A pool, or any other
-    detach, lives in the derived service. A null return from
-    %onGetSession() closes the stream after the 101 and carries no
-    HTTP status. A rejection that needs a status uses %onHandshake().
-    The servlet owns the live sessions only. This service owns the
-    endpoint policy, the allocator, and the count of sessions
-    %getSession() returned and %releaseSession() has not yet released.
-    This service does not keep a session list. %socketCount() is that
-    count.
+    %getSession() delegates to %onGetSession() and increments
+    %socketCount() for a non-null result; %releaseSession() delegates
+    to %onReleaseSession() and decrements the count. Both %Request and
+    %Reply are valid only for the duration of %onGetSession(), so copy
+    any header fields the session must keep. %onGetSession() and
+    %onReleaseSession() must use matching allocators. Returning null
+    from %onGetSession() closes the stream after the `101` with no
+    HTTP status; use %onHandshake() whenever an HTTP rejection status
+    is needed.
 
     @par Security
-    This service does not check Origin. A browser-accessible endpoint
-    needs an %OriginValidator registered in the mapping %Servlet's
-    constructor range. Without a validator, every Origin is accepted.
-
-    @code
-    Pt::Http::OriginValidator origin;
-    Pt::Http::Validator* validators[] = {&origin};
-    Pt::Http::MapUrl mapUrl("/ws", service, validators, validators + 1);
-    server.addServlet(mapUrl);
-    @endcode
-
-    Same-origin matching compares the Origin host and port with the
-    Host header. Behind a reverse proxy that rewrites Host, use
-    %OriginValidator::addOrigin() for the public Origin or
-    %OriginValidator::setSameOrigin(false) with an explicit allowlist.
-    Native clients without Origin need %OriginValidator::setRequired(false).
-    See OriginValidator.h for the validation policy. The validator runs
-    before authorization and handshake responder creation; a rejection
-    follows the ordinary HTTP reply lifecycle.
+    This service does not check `Origin`. A browser-accessible
+    endpoint requires an %OriginValidator passed to the mapping
+    %Servlet constructor (see @ref Pt-Http-Page-OriginValidator).
+    Without a validator, every Origin is accepted. Same-origin
+    matching compares the Origin host and port with the `Host` header.
+    Behind a reverse proxy that rewrites `Host`, add the public Origin
+    with %OriginValidator::addOrigin() or disable same-origin matching
+    with an explicit allowlist. Native clients that omit `Origin`
+    require %OriginValidator::setRequired(false). Validators run
+    before authorization and handshake responder creation.
 
     @par Defaults
     The endpoint defaults to 1024 sessions, no idle timeout, a
@@ -178,10 +127,10 @@ class WebSocketServlet;
     disables automatic keepalive pings. The zero ping timeout is the
     safe default for sessions that pause reading; it does not
     guarantee detection of dead peers or release of their session
-    slots. A positive %setPingTimeout() requires a receive loop,
-    even for sessions that only send application messages.
+    slots. A positive %setPingTimeout() requires a receive loop, even
+    for sessions that only send application messages.
 
-    @see OriginValidator, OriginValidator.h
+    @see OriginValidator
 
     @ingroup Pt-Http-WebSocket-Server
 */
@@ -472,11 +421,11 @@ class PT_HTTP_API WebSocketService : public Service
 
         /** @brief Takes a place for a handshake.
 
-            Called before the request is checked, so a rejected
-            handshake keeps the place until its responder is
-            destroyed. Returns false when no servlet is attached or
-            the sessions and pending handshakes already reach
-            %maxSockets().
+            Called after the request field checks pass, before
+            %onHandshake(), so an accepted or %onHandshake()-rejected
+            upgrade holds the place until its responder is destroyed.
+            Returns false when no servlet is attached or the sessions
+            and pending handshakes already reach %maxSockets().
         */
         bool reservePending();
 

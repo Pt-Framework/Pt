@@ -64,7 +64,7 @@
     The example paints into a bitmap, then reads the result as an
     image. The painter does not own the bitmap.
 
-    @code
+    @code{.cpp}
     Pt::Gfx::Bitmap bitmap(Pt::Gfx::SizeF(320, 240));
     Pt::Gfx::Painter painter(bitmap);
     painter.setBrush(Pt::Gfx::Brush(Pt::Gfx::Color(255, 255, 255)));

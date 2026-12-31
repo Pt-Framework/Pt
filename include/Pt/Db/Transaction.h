@@ -60,13 +60,13 @@ class AsyncRollback;
     %onGetRollbackSql() to supply backend-specific SQL. A null return
     lets the backend use its default.
 
-    @code
+    @code{.cpp}
     Pt::Db::Transaction txn(conn);
     conn.execute("UPDATE t SET n = n + 1");
     txn.commit();
     @endcode
 
-    @code
+    @code{.cpp}
     Pt::Db::Transaction txn(conn, false);
     co_await txn.beginAsync();
     co_await conn.executeAsync("INSERT INTO t VALUES (1)");

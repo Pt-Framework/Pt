@@ -92,7 +92,7 @@
     is a %BasicService for a responder type that the next sections
     implement, and the loop runs the server.
 
-    @code
+    @code{.cpp}
     Pt::System::MainLoop loop;
     Pt::Http::Server server(loop, Pt::Net::Endpoint::ip4Any(80));
 

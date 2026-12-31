@@ -106,7 +106,7 @@ class AwaiterBase
     The following awaiter starts a device operation and resumes when
     the device signals completion:
 
-    @code
+    @code{.cpp}
     class AsyncOp : public Pt::Awaiter
     {
         public:
@@ -579,7 +579,7 @@ class ThisTask
     have cancelled the task, %TaskContext::isCancelled() tells whether
     to stop working.
 
-    @code
+    @code{.cpp}
     Pt::Task<> work()
     {
         const Pt::TaskContext ctx = co_await Pt::TaskContext::current();
@@ -838,7 +838,7 @@ class FinalAwaiter
     An outer coroutine can co_await an inner %Task. The co_await
     expression is the inner result:
 
-    @code
+    @code{.cpp}
     Pt::Task<int> inner()
     {
         co_return 41;

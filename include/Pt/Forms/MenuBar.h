@@ -56,7 +56,7 @@ class MenuBar;
     style during invalidation. %setBackground() and %setContour() supply local
     overrides for this menu bar.
 
-    @code
+    @code{.cpp}
     Pt::Forms::MenuBarItem fileItem;
     fileItem.setText("File");
 

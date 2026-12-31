@@ -60,7 +60,7 @@ namespace Forms {
     layout, and paint call typed methods on the styler. %ButtonState is the
     snapshot passed to paint layers.
 
-    @code
+    @code{.cpp}
     Pt::Forms::PushButton send;
     send.setText("&Send");
     send.clicked() += Pt::slot(*this, &MailComposer::onSend);

@@ -179,7 +179,7 @@ class ArgBaseT<std::string> : public ArgBase
     %Arg of interest has been constructed, @a argv still holds
     the program name and any leftover operands.
 
-    @code
+    @code{.cpp}
     int main(int argc, char* argv[])
     {
         Pt::Arg<int> n(argc, argv, 'n', 0);
@@ -192,7 +192,7 @@ class ArgBaseT<std::string> : public ArgBase
     switches group: @c -abc is @c -a, @c -b and @c -c. A short
     switch can be turned off explicitly with @c -x-.
 
-    @code
+    @code{.cpp}
     Pt::Arg<bool> debug(argc, argv, "--debug");
     if (debug)
         std::cout << "debug flag is set" << std::endl;

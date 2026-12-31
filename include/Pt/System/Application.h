@@ -59,7 +59,7 @@ class ApplicationImpl;
     directories. setEnvVar(), unsetEnvVar(), and getEnvVar() change
     the environment.
 
-    @code
+    @code{.cpp}
     int main(int argc, char* argv[])
     {
         Pt::System::Application app(argc, argv);

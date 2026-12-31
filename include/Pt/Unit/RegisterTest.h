@@ -41,7 +41,7 @@ namespace Unit {
     template to an Unit::Application at program initialisation.
     A typical example looks like this:
 
-    @code
+    @code{.cpp}
         class MyTest : public Unit::TestCase
         { ... };
 

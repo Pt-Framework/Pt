@@ -55,7 +55,7 @@
     API, and decides separately what to do with an owner id that the
     local system may not have.
 
-    @code
+    @code{.cpp}
     std::ofstream out("tree.tar", std::ios::binary);
     TarWriter writer(out);
 

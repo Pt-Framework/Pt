@@ -59,7 +59,7 @@
     with schemas, and serves them over HTTP. The stdio path is the
     same declaration and definition with %StdioService.
 
-    @code
+    @code{.cpp}
     class DemoDefinition : public Pt::Remoting::ServiceDefinition
     {
       public:

@@ -83,7 +83,7 @@
     the stream is connected. Reading and writing application data
     is the %IOStream chapter.
 
-    @code
+    @code{.cpp}
     std::iostream& ios = ...;
     Pt::Ssl::IOStream ssl(ctx, ios, Pt::Ssl::Connect);
 

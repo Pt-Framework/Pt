@@ -114,7 +114,7 @@ class DelegateBase : public Connectable
     parameter list of the Delegate determines its signature, where the first
     parameter represents the return type:
 
-    @code
+    @code{.cpp}
     Pt::Delegate<int> del0;           // Delegate only returns int
     Pt::Delegate<int, int> del1;      // Delegate with one argument
     Pt::Delegate<int, int, int> del2; // Delegate with two arguments
@@ -127,7 +127,7 @@ class DelegateBase : public Connectable
     the current connection will be closed and the delegate is connected to its
     new target.
 
-    @code
+    @code{.cpp}
     int slotA()
     { return 5; }
 
@@ -157,7 +157,7 @@ class DelegateBase : public Connectable
     invoke()@endlink, where the return value is ignored, but if the delegate
     is not connected, no exception will be thrown.
 
-    @code
+    @code{.cpp}
     int slot()
     { return 5; }
 

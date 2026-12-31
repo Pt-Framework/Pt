@@ -33,7 +33,7 @@
     A cursor holds the statement's result stream. Do not run another
     operation on the same connection until the cursor is closed.
 
-    @code
+    @code{.cpp}
     Pt::Db::Cursor cursor = stmt.getCursor(100);
     for(const Pt::Db::Row& row : cursor)
         process(row);

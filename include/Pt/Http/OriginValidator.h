@@ -31,7 +31,7 @@ namespace Http {
     until its calls have finished. For WebSocket, use the mapping %Servlet,
     not the %WebSocketServlet that owns sessions.
 
-    @code
+    @code{.cpp}
     Pt::Http::OriginValidator policy;
     Pt::Http::Validator* validators[] = {&policy};
     Pt::Http::MapUrl mapping("/resource", service, validators, validators + 1);

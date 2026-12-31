@@ -47,7 +47,7 @@
     connection. Begin, commit and rollback are operations of
     %Transaction, not of %Connection.
 
-    @code
+    @code{.cpp}
     Pt::Db::Connection conn("sqlite");
     conn.open("file:app.db");
     Pt::Db::Result users = conn.select("SELECT id, name FROM users");

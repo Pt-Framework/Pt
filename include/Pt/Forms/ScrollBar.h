@@ -58,7 +58,7 @@ namespace Forms {
     primitives. The bar still orchestrates measure, layout, and paint
     through the styler.
 
-    @code
+    @code{.cpp}
     Pt::Forms::ScrollBar volume(Pt::Forms::ScrollBar::Horizontal);
     volume.setRange(0, 100);
     volume.setPosition(50);

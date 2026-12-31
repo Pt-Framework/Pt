@@ -50,7 +50,7 @@ namespace System {
     is required, a %FileDevice can be used on its own, as shown in the following
     example:
 
-    @code
+    @code{.cpp}
     void onOpen(Pt::System::FileDevice& file);
 
     void onOutput(Pt::System::IODevice& device);
@@ -88,7 +88,7 @@ namespace System {
     opened()@endlink is sent when the file was opened. It is connected to the
     slot shown in the next example:
 
-    @code
+    @code{.cpp}
     void onOpen(Pt::System::FileDevice& file)
     {
         file.endOpen();
@@ -104,7 +104,7 @@ namespace System {
     when data was written to the file. A slot is connected to that signal to
     handle output:
 
-    @code
+    @code{.cpp}
     void onOutput(Pt::System::IODevice& device)
     {
         std::size_t n = device.endWrite();

@@ -54,7 +54,7 @@ namespace Forms {
     +------------------+
     @endcode
 
-    @code
+    @code{.cpp}
     Pt::Forms::CanvasLayout canvas;
     canvas.addItem(a, Gfx::PointF(16, 16), Gfx::SizeF(80, 24));
     canvas.addItem(b, Gfx::PointF(80, 40), Gfx::SizeF(64, 24));

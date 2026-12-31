@@ -32,7 +32,7 @@
     A plugin that needs another allocator derives from %Plugin and
     overrides create and destroy.
 
-    @code
+    @code{.cpp}
     class Greeter
     {
         public:
@@ -67,7 +67,7 @@
     instances by feature. The application loads and unloads plugins
     through the manager.
 
-    @code
+    @code{.cpp}
     Pt::System::PluginManager<Greeter> manager;
     manager.loadPlugin("PluginList", "/path/to/plugin.so");
 

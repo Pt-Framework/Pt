@@ -78,7 +78,7 @@
     to install a different look. Derive a %Renderer to draw a control
     family. Derive a %Styler only when adding a new control family.
 
-    @code
+    @code{.cpp}
     Pt::Forms::StyleOptions options = Pt::Forms::StyleOptions::defaults();
     options.set(
         Pt::Forms::AccentColorOption(Pt::Gfx::Color(20, 140, 250))

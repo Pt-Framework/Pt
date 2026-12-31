@@ -145,7 +145,7 @@
     target named "app" to write records with a threshold level of Pt::System::Info
     to a log file:
 
-    @code
+    @code{.cpp}
     Pt::System::Logger::setLogLevel("app", Pt::System::Info);
     Pt::System::Logger::setChannel("app", "file:///myfile.log");
     Pt::System::Logger::setPattern("[%c] %t - %m");

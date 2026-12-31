@@ -33,7 +33,7 @@ namespace System {
     returns. The slot of ready() then does the work from a clean
     stack.
 
-    @code
+    @code{.cpp}
     Pt::System::MainLoop loop;
     Pt::System::Yield yield;
     yield.ready() += Pt::slot(onLater);

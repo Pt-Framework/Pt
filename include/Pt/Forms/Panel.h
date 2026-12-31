@@ -64,7 +64,7 @@ class Painter;
     call typed methods on it. The content control is laid out in the inner
     rectangle after the frame.
 
-    @code
+    @code{.cpp}
     Pt::Forms::Label status;
     status.setText("Ready");
 

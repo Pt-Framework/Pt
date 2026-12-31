@@ -55,14 +55,21 @@ The engine is the only layer that writes or parses frames:
   oversized messages before buffering their payload.
 - Protocol extensions, when supported, are negotiated during the
   handshake and applied by the engine before message payloads become
-  visible.
+  visible. Without a negotiated extension, set RSV bits or unsolicited
+  extension headers fail the stream or handshake (fail-closed).
+
+Input is pull-driven: the engine reads from the stream only while a
+receive or a local close handshake is active. That provides natural
+backpressure without a separate unread-buffer limit, and explains why
+control-frame processing depends on an active receive loop.
 
 ## Full duplex and control plane
 
 Sending and receiving are independent directions, with at most one
 outstanding operation per direction. Starting, completing, or failing
-one direction never cancels the other (see
-[io-duplex.md](io-duplex.md)).
+one direction with a transport I/O error never cancels the other (see
+[io-duplex.md](io-duplex.md)). By contrast, a framing or protocol
+violation invalidates the framed stream as a whole.
 
 Ping, pong, and close form a control plane separate from data
 messages. Control frames interleaved between data fragments are
@@ -90,10 +97,19 @@ responder runs. A rejected handshake opens no stream and leaves the
 HTTP reply available for inspection; neither the HTTP client nor the
 WebSocket facade follows redirects implicitly.
 
+On the server, handshake checks and policy hooks may execute on a
+server worker thread and must remain non-blocking, so shared policy
+state on the service must be thread-safe. Once the upgraded stream is
+bound, all operations and callbacks of that session are serialized on
+one event loop.
+
 Once the upgrade completes, HTTP request and keep-alive timeouts stop
 for that stream and WebSocket engine clocks take over: inbound idle
 silence, periodic keepalive ping interval, unanswered ping deadline,
-and close-handshake deadline.
+and close-handshake deadline. Idle and keepalive clocks track peer
+(inbound) activity only; local sends never reset them, and starting a
+receive refreshes active observation windows without extending close
+or keepalive intervals.
 
 ## Lifecycle and error reporting
 
@@ -104,9 +120,10 @@ Ending a WebSocket separates three distinct concerns:
 2. Observing protocol end (peer close, timeout, or EOF when no local
    close handshake is active).
 3. Closing and unbinding the underlying stream (cancelling pending
-   transfers without emitting ready signals; on the server, deferring
-   session destruction to a later turn of the stream's event loop so
-   closing from a callback is safe).
+   transfers without emitting ready signals; closing or destroying a
+   facade from a ready callback is safe on both client and server,
+   with server session destruction deferred to a later turn of the
+   stream's event loop).
 
 One protocol-end event has one reporter. An active close handshake
 reports handshake completion or failure. Otherwise, in the open

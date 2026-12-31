@@ -62,7 +62,7 @@ class PointI;
     The example builds a logical point and converts it to an integer
     pixel position by rounding.
 
-    @code
+    @code{.cpp}
     Pt::Gfx::Point p(10.4, 20.6);
     Pt::Gfx::PointI pixel = p.round();
     @endcode

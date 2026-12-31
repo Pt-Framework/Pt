@@ -58,7 +58,7 @@ class SizeI;
     The example builds a logical size and converts it to an integer
     pixel size by rounding.
 
-    @code
+    @code{.cpp}
     Pt::Gfx::Size s(320.0, 240.0);
     Pt::Gfx::SizeI pixels = s.round();
     @endcode

@@ -111,7 +111,9 @@ block with that feature's chapter. A class chapter is the detailed
 description on the class declaration, with `@ingroup` for each group
 in which the type has a role.
 
-Use `@code` for examples. Use `@par` to title a subtopic in a long
+Use `@code{.cpp}` for C++ examples (an explicit language suffix keeps
+syntax highlighting active when `@copydetails` embeds the block into a
+Markdown module page). Use `@par` to title a subtopic in a long
 chapter (ownership, geometry, events). Do not use `@section` or
 `@subsection` inside a group or class comment; those commands belong on
 pages.
@@ -249,7 +251,7 @@ subject, not from a minimum amount of prose.
 
     ...
 
-    @code
+    @code{.cpp}
     ...
     @endcode
 */
@@ -271,7 +273,7 @@ class MyClass
 
 ## Examples
 
-Use a focused `@code` example when it helps a reader understand a
+Use a focused `@code{.cpp}` example when it helps a reader understand a
 workflow, an ownership rule, ordering, error handling, or another
 non-obvious contract. Put the example before the prose it supports.
 
