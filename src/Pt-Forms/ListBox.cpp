@@ -31,6 +31,7 @@
 #include <Pt/Forms/PaintContext.h>
 #include <Pt/Forms/Painter.h>
 #include <Pt/Forms/StyleOptions.h>
+#include <algorithm>
 
 namespace Pt {
 
@@ -153,7 +154,6 @@ void ListBoxItem::onActionKey(const KeyEvent& kev)
     else if( kev.isRelease() )
         onReleased();
 }
-
 
 void ListBoxItem::onShortcut(const Key& key)
 {
@@ -285,7 +285,7 @@ bool ListBoxItem::onScrollEvent(const ScrollEvent& ev)
 
 void ListBoxItem::setBackground(const Gfx::Brush& b)
 {
-    _listItemStyle.setBackground(b);
+    _styler.setBackground(b);
     _hasBackground = true;
     invalidate();
 }
@@ -293,68 +293,54 @@ void ListBoxItem::setBackground(const Gfx::Brush& b)
 
 const Gfx::Color& ListBoxItem::textColor() const
 {
-    return _listItemStyle.textColor();
+    return _styler.textColor();
 }
 
 
 void ListBoxItem::setTextColor(const Gfx::Color& color)
 {
-    _listItemStyle.setTextColor(color);
+    _styler.setTextColor(color);
     invalidate();
 }
 
 
 Gfx::Font ListBoxItem::font() const
 {
-    return _listItemStyle.font();
+    return _styler.font();
 }
 
 
 void ListBoxItem::setFont(const Gfx::Font& f)
 {
-    _listItemStyle.setFont(f);
+    _styler.setFont(f);
     invalidate();
 }
 
 
 void ListBoxItem::setFontSize(std::size_t size)
 {
-    _listItemStyle.setFontSize(size);
+    _styler.setFontSize(size);
     invalidate();
 }
 
 
 void ListBoxItem::setFontWeight(Gfx::Font::Weight weight)
 {
-    _listItemStyle.setFontWeight(weight);
+    _styler.setFontWeight(weight);
     invalidate();
 }
 
 
 void ListBoxItem::setFontSlant(Gfx::Font::Slant slant)
 {
-    _listItemStyle.setFontSlant(slant);
+    _styler.setFontSlant(slant);
     invalidate();
 }
 
 
 void ListBoxItem::setRenderer(ListItemRenderer* renderer)
 {
-    const Style& style = Application::instance().style();
-    const StyleOptions& options = Application::instance().styleOptions();
-
-    _listItemStyle.setRenderer(renderer);
-    _listItemStyle.bind(style, options);
-
-    _picture.reset(Gfx::Image());
-    _measuredIconSz = Gfx::SizeF();
-    _measuredTextSz = Gfx::SizeF();
-    _fontMetrics = Gfx::FontMetrics();
-    _iconRect = Gfx::RectF();
-    _textRect = Gfx::RectF();
-    _iconPos = Gfx::PointF();
-    _textPos = Gfx::PointF();
-
+    _styler.setRenderer(renderer);
     invalidate();
 }
 
@@ -366,11 +352,11 @@ void ListBoxItem::onInvalidate()
     const Style& style = Application::instance().style();
     const StyleOptions& options = Application::instance().styleOptions();
 
-    if( _listItemStyle.bind(style, options) )
+    if( _styler.bind(style, options) )
     {
         _picture.reset(Gfx::Image());
-        _measuredIconSz = Gfx::SizeF();
-        _measuredTextSz = Gfx::SizeF();
+        _measuredIconSize = Gfx::SizeF();
+        _measuredTextSize = Gfx::SizeF();
         _fontMetrics = Gfx::FontMetrics();
         _iconRect = Gfx::RectF();
         _textRect = Gfx::RectF();
@@ -393,22 +379,26 @@ void ListBoxItem::onInvalidate()
 }
 
 
-Gfx::SizeF ListBoxItem::onMeasure(const SizePolicy& p)
+Gfx::SizeF ListBoxItem::onMeasure(const SizeLimit& limit)
 {
-    const Painter* painter = _listItemStyle.textPainter(surface());
+    Base::onMeasure(limit);
+
+    const Painter* painter = _styler.textPainter(surface());
     if( ! painter )
     {
         _fontMetrics = Gfx::FontMetrics();
-        return Gfx::SizeF(0, 0);
+        _measuredIconSize = Gfx::SizeF();
+        _measuredTextSize = Gfx::SizeF();
+        return Gfx::SizeF( padding().leftRight(), padding().topBottom() );
     }
 
     _fontMetrics = painter->fontMetrics();
 
-    _measuredIconSz = onMeasureIcon();
-    _measuredTextSz = onMeasureText(_text);
+    _measuredIconSize = onMeasureIcon();
+    _measuredTextSize = onMeasureText(_text);
 
-    Gfx::SizeF contentSize = onMeasureContent(p, _measuredIconSz, _measuredTextSz);
-    Gfx::SizeF frameSize = _listItemStyle.measureFrame(surface(), contentSize);
+    Gfx::SizeF contentSize = onMeasureContent(limit, _measuredIconSize, _measuredTextSize);
+    Gfx::SizeF frameSize = _styler.measureFrame(surface(), contentSize);
 
     return Gfx::SizeF( frameSize.width() + padding().leftRight(),
                        frameSize.height() + padding().topBottom() );
@@ -432,7 +422,7 @@ Gfx::SizeF ListBoxItem::onMeasureText(const String& text)
     if( text.empty() )
         return Gfx::SizeF(0, 0);
 
-    const Painter* painter = _listItemStyle.textPainter(surface());
+    const Painter* painter = _styler.textPainter(surface());
     if( ! painter )
         return Gfx::SizeF(0, 0);
 
@@ -441,11 +431,11 @@ Gfx::SizeF ListBoxItem::onMeasureText(const String& text)
 }
 
 
-Gfx::SizeF ListBoxItem::onMeasureContent(const SizePolicy& /*policy*/,
-                                         const Gfx::SizeF& iconSz,
-                                         const Gfx::SizeF& textSz)
+Gfx::SizeF ListBoxItem::onMeasureContent(const SizeLimit& /*limit*/,
+                                         const Gfx::SizeF& iconSize,
+                                         const Gfx::SizeF& textSize)
 {
-    return _listItemStyle.measureContent(surface(), iconSz, textSz);
+    return _styler.measureContent(surface(), iconSize, textSize);
 }
 
 
@@ -453,55 +443,60 @@ void ListBoxItem::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
-    Gfx::RectF contentRect( Gfx::PointF(padding().left(), padding().top()),
-                           Gfx::SizeF(rect.width() - padding().leftRight(),
-                                      rect.height() - padding().topBottom()) );
+    double innerWidth = std::max(0.0, rect.width() - padding().leftRight());
+    double innerHeight = std::max(0.0, rect.height() - padding().topBottom());
 
-    Gfx::RectF innerRect = _listItemStyle.layoutFrame(surface(), contentRect);
+    Gfx::RectF contentRect( Gfx::PointF( padding().left(), padding().top() ),
+                            Gfx::SizeF(innerWidth, innerHeight) );
+    contentRect = scaling().align(contentRect);
+
+    Gfx::RectF innerRect = _styler.layoutFrame(surface(), contentRect);
 
     Gfx::RectF iconRect;
     Gfx::RectF textRect;
-    onLayoutContent(innerRect, _measuredIconSz, _measuredTextSz, _fontMetrics, iconRect, textRect);
+    onLayoutContent(innerRect, _measuredIconSize, _measuredTextSize, _fontMetrics, iconRect, textRect);
 
     _iconRect = iconRect;
 
     if( ! _picture.empty() )
     {
         Gfx::SizeF pictureSize = scaling().toLogical( _picture.size() );
-        double pictureXOff = (iconRect.width() - pictureSize.width()) / 2;
-        double pictureYOff = (iconRect.height() - pictureSize.height()) / 2;
-        _iconPos.setX(iconRect.x() + pictureXOff);
-        _iconPos.setY(iconRect.y() + pictureYOff);
+        double dx = (iconRect.width() - pictureSize.width()) / 2.0;
+        double dy = (iconRect.height() - pictureSize.height()) / 2.0;
+        Gfx::PointF iconPos(iconRect.x() + dx, iconRect.y() + dy);
+        _iconPos = scaling().align(iconPos);
     }
 
     _textRect = textRect;
 
     if( ! _text.empty() )
     {
-        double textY = textRect.y() + (textRect.height() - _fontMetrics.height()) / 2.0 + _fontMetrics.ascent();
-        _textPos.setX(textRect.x());
-        _textPos.setY(textY);
+        double textY = textRect.y()
+                     + (textRect.height() - _fontMetrics.height()) / 2.0
+                     + _fontMetrics.ascent();
+        Gfx::PointF textPos(textRect.x(), textY);
+        _textPos = scaling().align(textPos);
     }
 }
 
 
 void ListBoxItem::onLayoutContent(const Gfx::RectF& innerRect,
-                                   const Gfx::SizeF& iconSz,
-                                   const Gfx::SizeF& textSz,
+                                   const Gfx::SizeF& iconSize,
+                                   const Gfx::SizeF& textSize,
                                    const Gfx::FontMetrics& /*fm*/,
                                    Gfx::RectF& iconRect,
                                    Gfx::RectF& textRect)
 {
-    _listItemStyle.layoutContent(surface(), innerRect, iconSz, textSz, iconRect, textRect);
+    _styler.layoutContent(surface(), innerRect, iconSize, textSize, iconRect, textRect);
 }
 
 
 void ListBoxItem::onPaint(PaintContext& context, const Gfx::RectF& /*rect*/)
 {
-    ListItemState st = getState();
-    onPaintBackground(context, st);
-    onPaintHighlight(context, st);
-    onPaintContent(context, st);
+    ListItemState state = listItemState();
+    onPaintBackground(context, state);
+    onPaintHighlight(context, state);
+    onPaintContent(context, state);
 }
 
 
@@ -511,7 +506,7 @@ void ListBoxItem::onPaintBackground(PaintContext& context,
     if(_hasBackground)
     {
         Gfx::RectF widgetRect( Gfx::PointF(0, 0), size() );
-        _listItemStyle.renderBackground(context, widgetRect, state);
+        _styler.renderBackground(context, widgetRect, state);
     }
 }
 
@@ -522,7 +517,7 @@ void ListBoxItem::onPaintHighlight(PaintContext& context,
     if( state.isSelected() || state.isHighlighted() )
     {
         Gfx::RectF widgetRect( Gfx::PointF(0, 0), size() );
-        _listItemStyle.renderHighlight(context, widgetRect, state);
+        _styler.renderHighlight(context, widgetRect, state);
     }
 }
 
@@ -539,12 +534,12 @@ void ListBoxItem::onPaintIcon(PaintContext& context,
                               const Gfx::RectF& iconRect,
                               const Pixmap& picture,
                               const Gfx::PointF& iconPos,
-                              const ListItemState& st)
+                              const ListItemState& state)
 {
     if( picture.empty() )
         return;
 
-    _listItemStyle.renderIcon(context, iconRect, picture, iconPos, st);
+    _styler.renderIcon(context, iconRect, picture, iconPos, state);
 }
 
 
@@ -553,23 +548,23 @@ void ListBoxItem::onPaintText(PaintContext& context,
                               const String& text,
                               const Gfx::PointF& textPos,
                               const Gfx::FontMetrics& /*fm*/,
-                              const ListItemState& st)
+                              const ListItemState& state)
 {
     if( text.empty() )
         return;
 
-    _listItemStyle.renderText(context, textRect, text, textPos, st);
+    _styler.renderText(context, textRect, text, textPos, state);
 }
 
 
-ListItemState ListBoxItem::getState() const
+ListItemState ListBoxItem::listItemState() const
 {
-    ListItemState st;
-    st.setEnabled( isEnabled() );
-    st.setHighlighted( _isHovered );
-    st.setFocused( hasFocus() );
-    st.setSelected( _isSelected );
-    return st;
+    ListItemState state;
+    state.setEnabled( isEnabled() );
+    state.setHighlighted( _isHovered );
+    state.setFocused( hasFocus() );
+    state.setSelected( _isSelected );
+    return state;
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -594,13 +589,10 @@ Pt::Signal<ListBoxItem&>& ListBoxLayout::selected()
 }
 
 
-void ListBoxLayout::onAddControl(Control& control)
-{
-}
-
-
 void ListBoxLayout::onRemoveControl(Control& control)
 {
+    Base::onRemoveControl(control);
+
     ListBoxItem& item = static_cast<ListBoxItem&>(control);
 
     _selectedItems.erase( std::remove(_selectedItems.begin(),
@@ -637,7 +629,7 @@ ListBox::ListBox()
 , _hasFrame(true)
 {
     _scrollView.setContent(_layout);
-    _scrollView.setContentMode(SizePolicy::Fixed, SizePolicy::Preferred);
+    _scrollView.setFitContent(true, false);
     add(_scrollView);
 }
 
@@ -723,6 +715,7 @@ void ListBox::setContour(const Gfx::Pen& pen)
 void ListBox::setFrame(bool b)
 {
     _hasFrame = b;
+    relayout();
     repaint();
 }
 
@@ -741,24 +734,19 @@ void ListBox::scrollY(int ypos)
 
 int ListBox::maximumX() const
 {
-    return _scrollView.maximumX() + _scrollView.margin().leftRight();
+    return static_cast<int>( _scrollView.maximumX() + _scrollView.margin().leftRight() );
 }
 
 
 int ListBox::maximumY() const
 {
-    return _scrollView.maximumY() + _scrollView.margin().topBottom();
+    return static_cast<int>( _scrollView.maximumY() + _scrollView.margin().topBottom() );
 }
 
 
 void ListBox::setRenderer(ListBoxRenderer* renderer)
 {
-    const Style& style = Application::instance().style();
-    const StyleOptions& options = Application::instance().styleOptions();
-
     _styler.setRenderer(renderer);
-    _styler.bind(style, options);
-
     invalidate();
 }
 
@@ -775,29 +763,27 @@ void ListBox::onInvalidate()
 }
 
 
-Gfx::SizeF ListBox::onMeasure(const SizePolicy& policy)
+Gfx::SizeF ListBox::onMeasure(const SizeLimit& limit)
 {
-    double hspace = padding().leftRight() + _scrollView.margin().leftRight();
-    double vspace = padding().topBottom() + _scrollView.margin().topBottom();
+    Base::onMeasure(limit);
+
+    const Spacing& scrollMargin = _scrollView.margin();
+    double hspace = padding().leftRight() + scrollMargin.leftRight();
+    double vspace = padding().topBottom() + scrollMargin.topBottom();
 
     if(_hasFrame)
     {
-        Gfx::SizeF frameSize = _styler.measureFrame(surface(), Gfx::SizeF(0, 0));
+        Gfx::SizeF frameSize = _styler.measureFrame( surface(), Gfx::SizeF(0, 0) );
         hspace += frameSize.width();
         vspace += frameSize.height();
     }
 
-    SizePolicy contentPolicy( policy.horizontal(), policy.vertical() );
-    contentPolicy.setWidth( policy.size().width() - hspace );
-    contentPolicy.setHeight( policy.size().height() - vspace );
+    SizeLimit contentLimit = limit.inset(hspace, vspace);
+    Gfx::SizeF contentSize = _scrollView.measure(contentLimit);
+    contentSize.addWidth(hspace);
+    contentSize.addHeight(vspace);
 
-    _scrollView.measure(contentPolicy);
-    Gfx::SizeF prefSize = _scrollView.preferredSize();
-
-    prefSize.setWidth( maximumX() + hspace );
-    prefSize.setHeight( maximumY() + vspace );
-
-    return prefSize;
+    return contentSize;
 }
 
 
@@ -805,40 +791,45 @@ void ListBox::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
-    Gfx::RectF widgetRect( Gfx::PointF(0, 0), size() );
+    Gfx::RectF widgetRect( Gfx::PointF(0, 0), rect.size() );
     Gfx::RectF contentRect = widgetRect;
 
     if(_hasFrame)
         contentRect = _styler.layoutFrame(surface(), widgetRect);
 
-    Gfx::PointF pos(contentRect.x() + _scrollView.margin().left(),
-                    contentRect.y() + _scrollView.margin().top());
+    const Spacing& scrollMargin = _scrollView.margin();
+    double innerWidth = std::max(0.0, contentRect.width() - padding().leftRight());
+    double innerHeight = std::max(0.0, contentRect.height() - padding().topBottom());
 
-    Gfx::SizeF sz(contentRect.width() - _scrollView.margin().leftRight(),
-                  contentRect.height() - _scrollView.margin().topBottom());
+    Gfx::PointF pos( contentRect.x() + padding().left() + scrollMargin.left(),
+                     contentRect.y() + padding().top() + scrollMargin.top() );
+
+    double viewWidth = std::max(0.0, innerWidth - scrollMargin.leftRight());
+    double viewHeight = std::max(0.0, innerHeight - scrollMargin.topBottom());
+
+    Gfx::SizeF viewSize(viewWidth, viewHeight);
+    viewSize = _scrollView.layoutSize(viewSize);
 
     _scrollView.move(pos);
-    _scrollView.resize(sz);
+    _scrollView.resize(viewSize);
 }
 
 
-void ListBox::onPaint(PaintContext& context, const Gfx::RectF& /*rect*/)
+void ListBox::onPaint(PaintContext& context, const Gfx::RectF& rect)
 {
+    Base::onPaint(context, rect);
+
     ListBoxState state;
     state.setEnabled( isEnabled() );
     state.setFocused( hasFocus() );
 
     Gfx::RectF widgetRect( Gfx::PointF(0, 0), size() );
 
-    if( _hasBackground )
-    {
+    if(_hasBackground)
         _styler.renderBackground(context, widgetRect, state);
-    }
 
-    if( _hasFrame )
-    {
+    if(_hasFrame)
         _styler.renderChrome(context, widgetRect, state);
-    }
 }
 
 } // namespace

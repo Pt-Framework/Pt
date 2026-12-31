@@ -125,8 +125,7 @@ class WindowFrame : public Widget
 
         virtual void onSetAbove(Window& w, bool above) = 0;
 
-        virtual void onSetSizeLimits(Window& w, const Gfx::SizeF& minSize,
-                                                const Gfx::SizeF& maxSize) = 0;
+        virtual void onSetSizeLimits(Window& w, const SizeLimit& limit) = 0;
 
         virtual void onAutoCenter(Window& w, const Gfx::SizeF* size) = 0;
 

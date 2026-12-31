@@ -312,7 +312,7 @@ void MenuItemBase::onInvalidate()
 }
 
 
-Pt::Gfx::SizeF MenuItemBase::onMeasure(const Pt::Forms::SizePolicy& policy)
+Pt::Gfx::SizeF MenuItemBase::onMeasure(const Pt::Forms::SizeLimit& /*limit*/)
 {
     Painter _painter(surface());
     _painter.setFont(_font);
@@ -358,7 +358,7 @@ void MenuItemBase::onPaint(PaintContext& context, const Pt::Gfx::RectF& rect)
     double iconX = (iconPadding() - icon().width()) / 2;
     double iconY = (size().height() - icon().height()) / 2;
 
-    Pt::Gfx::PointF iconPos(iconX, iconY);
+    Pt::Gfx::PointF iconPos = scaling().align( Pt::Gfx::PointF(iconX, iconY) );
 
     const Gfx::CompositionMode prevMode = painter.compositionMode();
     painter.setCompositionMode(Gfx::CompositionMode::SourceOver);
@@ -374,7 +374,7 @@ void MenuItemBase::onPaint(PaintContext& context, const Pt::Gfx::RectF& rect)
     double textX = padding().left() + _iconWidth;
     double textY = (size().height() - fontMet.height()) / 2;
     textY += fontMet.ascent();
-    Pt::Gfx::PointF textPos(textX, textY);
+    Pt::Gfx::PointF textPos = scaling().align( Pt::Gfx::PointF(textX, textY) );
 
     painter.drawText(textPos, _text);
 
@@ -398,7 +398,7 @@ void MenuItemBase::onPaint(PaintContext& context, const Pt::Gfx::RectF& rect)
         double skX = size().width() - skm.advance() - padding().right();
         double skY = (size().height() - fontMet.height()) / 2;
         skY += fontMet.ascent();
-        Pt::Gfx::PointF skPos(skX, skY);
+        Pt::Gfx::PointF skPos = scaling().align( Pt::Gfx::PointF(skX, skY) );
 
         painter.drawText(skPos, skText);
     }
@@ -406,8 +406,8 @@ void MenuItemBase::onPaint(PaintContext& context, const Pt::Gfx::RectF& rect)
     // separator
     if (_hasSeparator)
     {
-        Pt::Gfx::PointF from(textX, size().height());
-        Pt::Gfx::PointF to(size().width(), size().height());
+        Pt::Gfx::PointF from = scaling().align( Pt::Gfx::PointF(textX, size().height()) );
+        Pt::Gfx::PointF to = scaling().align( Pt::Gfx::PointF(size().width(), size().height()) );
 
         painter.setPen(this->contour());
         painter.drawLine(from, to);

@@ -1,11 +1,11 @@
-/* Copyright (C) 2015 Marc Boris Duerner 
+/* Copyright (C) 2015 Marc Boris Duerner
    Copyright (C) 2015 Laurentiu-Gheorghe Crisan
-  
+
   This library is free software; you can redistribute it and/or
   modify it under the terms of the GNU Lesser General Public
   License as published by the Free Software Foundation; either
   version 2.1 of the License, or (at your option) any later version.
-  
+
   As a special exception, you may use this file as part of a free
   software library without restriction. Specifically, if other files
   instantiate templates or use macros or inline functions from this
@@ -15,15 +15,15 @@
   License. This exception does not however invalidate any other
   reasons why the executable file might be covered by the GNU Library
   General Public License.
-  
+
   This library is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
   Lesser General Public License for more details.
-  
+
   You should have received a copy of the GNU Lesser General Public
   License along with this library; if not, write to the Free Software
-  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, 
+  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
   MA 02110-1301 USA
 */
 
@@ -60,9 +60,9 @@ void FlowLayout::removeItem(Control& control)
 
 
 void FlowLayout::setDirection(Direction d)
-{ 
+{
     _direction = d;
-    
+
     relayout();
 }
 
@@ -70,37 +70,33 @@ void FlowLayout::setDirection(Direction d)
 void FlowLayout::setCenter(bool b)
 {
     _center = b;
+
+    relayout();
 }
 
 
 void FlowLayout::setReverse(bool b)
 {
     _reverse = b;
+
+    relayout();
 }
 
 
-Gfx::SizeF FlowLayout::onMeasure(const SizePolicy& policy)
+Gfx::SizeF FlowLayout::onMeasure(const SizeLimit& limit)
 {
-    Base::onMeasure(policy);
+    Base::onMeasure(limit);
 
     switch(_direction)
     {
         default:
         case Direction::Left:
-            return onMeasureHorizontal(policy);
-            break;
-
         case Direction::Right:
-            return onMeasureHorizontal(policy);
-            break;
+            return onMeasureHorizontal(limit);
 
         case Direction::Top:
-            return onMeasureVertical(policy);
-            break;
-
         case Direction::Bottom:
-            return onMeasureVertical(policy);
-            break;
+            return onMeasureVertical(limit);
     }
 
     return Gfx::SizeF();
@@ -111,444 +107,235 @@ void FlowLayout::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
+    double innerWidth = rect.width() - padding().leftRight();
+    double innerHeight = rect.height() - padding().topBottom();
+
     switch(_direction)
     {
         default:
         case Direction::Left:
-            onLayoutLeft(rect, _center);
+        {
+            double posX = padding().left();
+
+            if(_center)
+            {
+                double offset = std::max(0.0, innerWidth - itemsWidth()) / 2;
+                posX += scaling().align(offset);
+            }
+
+            if(_reverse)
+                onLayoutHorizontal( controls().rbegin(), controls().rend(), posX, innerHeight );
+            else
+                onLayoutHorizontal( controls().begin(), controls().end(), posX, innerHeight );
             break;
+        }
 
         case Direction::Right:
-            onLayoutRight(rect, _center);
+        {
+            double totalWidth = itemsWidth();
+            double posRight = rect.width() - padding().right();
+
+            if(_center)
+            {
+                double offset = std::max(0.0, innerWidth - totalWidth) / 2;
+                posRight -= scaling().align(offset);
+            }
+
+            double posX = posRight - totalWidth;
+
+            if(_reverse)
+                onLayoutHorizontal( controls().begin(), controls().end(), posX, innerHeight );
+            else
+                onLayoutHorizontal( controls().rbegin(), controls().rend(), posX, innerHeight );
             break;
+        }
 
         case Direction::Top:
-            onLayoutTop(rect, _center);
+        {
+            double posY = padding().top();
+
+            if(_center)
+            {
+                double offset = std::max(0.0, innerHeight - itemsHeight()) / 2;
+                posY += scaling().align(offset);
+            }
+
+            if(_reverse)
+                onLayoutVertical( controls().rbegin(), controls().rend(), posY, innerWidth );
+            else
+                onLayoutVertical( controls().begin(), controls().end(), posY, innerWidth );
             break;
+        }
 
         case Direction::Bottom:
-            onLayoutBottom(rect, _center);
+        {
+            double totalHeight = itemsHeight();
+            double posBottom = rect.height() - padding().bottom();
+
+            if(_center)
+            {
+                double offset = std::max(0.0, innerHeight - totalHeight) / 2;
+                posBottom -= scaling().align(offset);
+            }
+
+            double posY = posBottom - totalHeight;
+
+            if(_reverse)
+                onLayoutVertical( controls().begin(), controls().end(), posY, innerWidth );
+            else
+                onLayoutVertical( controls().rbegin(), controls().rend(), posY, innerWidth );
             break;
+        }
     }
 }
 
 
-Gfx::SizeF FlowLayout::onMeasureHorizontal(const SizePolicy& policy)
+Gfx::SizeF FlowLayout::onMeasureHorizontal(const SizeLimit& limit)
 {
-    std::vector<Control*>::const_iterator it = controls().begin();
-    std::vector<Control*>::const_iterator end = controls().end();
-
+    SizeLimit innerLimit = limit.inset( padding() );
     Gfx::SizeF contentSize;
 
-    for( ; it != end; ++it)
+    for( Control* item : controls() )
+    {
+        if( ! item->isVisible() )
+            continue;
+
+        const Spacing& itemMargin = item->margin();
+        SizeLimit itemLimit = innerLimit.inset(itemMargin);
+        itemLimit = itemLimit.withUnboundedWidth();
+
+        const Gfx::SizeF& itemSize = item->measure(itemLimit);
+        double width = itemSize.width() + itemMargin.leftRight();
+        double height = itemSize.height() + itemMargin.topBottom();
+
+        contentSize.addWidth(width);
+
+        if( height > contentSize.height() )
+            contentSize.setHeight(height);
+    }
+
+    contentSize.addWidth( padding().leftRight() );
+    contentSize.addHeight( padding().topBottom() );
+    return contentSize;
+}
+
+
+Gfx::SizeF FlowLayout::onMeasureVertical(const SizeLimit& limit)
+{
+    SizeLimit innerLimit = limit.inset( padding() );
+    Gfx::SizeF contentSize;
+
+    for( Control* item : controls() )
+    {
+        if( ! item->isVisible() )
+            continue;
+
+        const Spacing& itemMargin = item->margin();
+        SizeLimit itemLimit = innerLimit.inset(itemMargin);
+        itemLimit = itemLimit.withUnboundedHeight();
+
+        const Gfx::SizeF& itemSize = item->measure(itemLimit);
+        double width = itemSize.width() + itemMargin.leftRight();
+        double height = itemSize.height() + itemMargin.topBottom();
+
+        if( width > contentSize.width() )
+            contentSize.setWidth(width);
+
+        contentSize.addHeight(height);
+    }
+
+    contentSize.addWidth( padding().leftRight() );
+    contentSize.addHeight( padding().topBottom() );
+    return contentSize;
+}
+
+
+double FlowLayout::itemsWidth() const
+{
+    double total = 0;
+
+    for( Control* item : controls() )
+    {
+        if( ! item->isVisible() )
+            continue;
+
+        total += item->preferredSize().width();
+        total += item->margin().leftRight();
+    }
+
+    return total;
+}
+
+
+double FlowLayout::itemsHeight() const
+{
+    double total = 0;
+
+    for( Control* item : controls() )
+    {
+        if( ! item->isVisible() )
+            continue;
+
+        total += item->preferredSize().height();
+        total += item->margin().topBottom();
+    }
+
+    return total;
+}
+
+
+template <typename Iter>
+void FlowLayout::onLayoutHorizontal(Iter begin, Iter end, double posX, double innerHeight)
+{
+    for(Iter it = begin; it != end; ++it)
     {
         Control* item = *it;
-        
-        if( ! item->isVisible() )
-            continue;  
-
-        Gfx::SizeF itemSize( policy.width(), 
-                             policy.size().height() - 
-                             padding().topBottom() - 
-                             item->margin().topBottom() );
-
-        SizePolicy itemPolicy(SizePolicy::Preferred, policy.vertical());
-        itemPolicy.setSize(itemSize);
-        item->measure(itemPolicy);
-        
-        Gfx::SizeF prefSize = item->preferredSize();
-        prefSize.addWidth( item->margin().leftRight() );
-        prefSize.addHeight( padding().topBottom() + item->margin().topBottom() );
-
-        contentSize.addWidth( prefSize.width() );
-        contentSize.setHeight( std::max(contentSize.height(), 
-                                        prefSize.height()) );
-    }
-
-    contentSize.addWidth( padding().leftRight() );
-    contentSize.addHeight( padding().topBottom() );
-    return contentSize;
-}
-
-
-Gfx::SizeF FlowLayout::onMeasureVertical(const SizePolicy& policy)
-{
-    std::vector<Control*>::const_iterator it = controls().begin();
-    std::vector<Control*>::const_iterator end = controls().end();
-
-    Gfx::SizeF contentSize;
-
-    for( ; it != end; ++it)
-    {
-        Control* item = *it; 
 
         if( ! item->isVisible() )
-            continue; 
+            continue;
 
-        Gfx::SizeF itemSize( policy.size().width() - 
-                             padding().leftRight() -
-                             item->margin().leftRight(), 
-                             policy.height() );
+        const Spacing& itemMargin = item->margin();
+        double width = item->preferredSize().width();
+        double height = std::max(0.0, innerHeight - itemMargin.topBottom());
 
-        SizePolicy itemPolicy(policy.horizontal(), SizePolicy::Preferred);
-        itemPolicy.setSize(itemSize);                  
-        item->measure(itemPolicy);
-  
-        Gfx::SizeF prefSize = item->preferredSize();
-        prefSize.addWidth( padding().leftRight() + item->margin().leftRight() );
-        prefSize.addHeight( item->margin().topBottom() );
+        Gfx::PointF pos( posX + itemMargin.left(),
+                         padding().top() + itemMargin.top() );
 
-        contentSize.setWidth( std::max(contentSize.width(), 
-                                       prefSize.width())  );
-        contentSize.addHeight( prefSize.height() );
-    }
+        Gfx::SizeF itemSize(width, height);
+        itemSize = item->layoutSize(itemSize);
 
-    contentSize.addWidth( padding().leftRight() );
-    contentSize.addHeight( padding().topBottom() );
-    return contentSize;
-}
+        item->move(pos);
+        item->resize(itemSize);
 
-
-void FlowLayout::onLayoutLeft(const Gfx::RectF& rect, bool center)
-{
-    double posX = padding().left();
-    
-    if(center)
-    {
-        double itemsWidth = 0;
-
-        std::vector<Pt::Forms::Control*>::const_iterator it;
-        for(it = controls().begin(); it != controls().end(); ++it)
-        {
-          Control* item = *it;
-          itemsWidth += item->preferredSize().width();
-          itemsWidth += item->margin().leftRight();
-        }
-
-        posX = (rect.width() - itemsWidth) / 2;
-    }
-
-    if (!_reverse)
-    {
-        std::vector<Control*>::const_iterator it = controls().begin();
-        std::vector<Control*>::const_iterator end = controls().end();
-
-        for (; it != end; ++it)
-        {
-            Control* item = *it;
-
-            if (!item->isVisible())
-                continue;
-
-            double x = posX + item->margin().left();
-            double y = padding().top() + item->margin().top();
-
-            posX += item->preferredSize().width() +
-                    item->margin().leftRight();
-
-            Gfx::SizeF itemSize(item->preferredSize().width(),
-                                rect.size().height() -
-                                padding().top() -
-                                padding().bottom() -
-                                item->margin().top() -
-                                item->margin().bottom());
-
-            Gfx::PointF pos(x, y);
-
-            item->move(pos);
-            item->resize(itemSize);
-        }
-    }
-    else
-    {
-        std::vector<Control*>::const_reverse_iterator it = controls().rbegin();
-        std::vector<Control*>::const_reverse_iterator end = controls().rend();
-
-        for (; it != end; ++it)
-        {
-            Control* item = *it;
-
-            if (!item->isVisible())
-                continue;
-
-            double x = posX + item->margin().left();
-            double y = padding().top() + item->margin().top();
-
-            posX += item->preferredSize().width() +
-                    item->margin().leftRight();
-
-            Gfx::SizeF itemSize(item->preferredSize().width(),
-                                rect.size().height() -
-                                padding().top() -
-                                padding().bottom() -
-                                item->margin().top() -
-                                item->margin().bottom());
-
-            Gfx::PointF pos(x, y);
-
-            item->move(pos);
-            item->resize(itemSize);
-        }
+        posX += width + itemMargin.leftRight();
     }
 }
 
 
-void FlowLayout::onLayoutRight(const Gfx::RectF& rect, bool center)
+template <typename Iter>
+void FlowLayout::onLayoutVertical(Iter begin, Iter end, double posY, double innerWidth)
 {
-    double posRight  = rect.width() - padding().right();
-
-    if(center)
+    for(Iter it = begin; it != end; ++it)
     {
-        double itemsWidth = 0;
+        Control* item = *it;
 
-        std::vector<Pt::Forms::Control*>::const_iterator it;
-        for(it = controls().begin(); it != controls().end(); ++it)
-        {
-          Control* item = *it;
-          itemsWidth += item->preferredSize().width();
-          itemsWidth += item->margin().leftRight();
-        }
+        if( ! item->isVisible() )
+            continue;
 
-        posRight -= (rect.width() - itemsWidth) / 2;
-    }
+        const Spacing& itemMargin = item->margin();
+        double width = std::max(0.0, innerWidth - itemMargin.leftRight());
+        double height = item->preferredSize().height();
 
-    if (!_reverse)
-    {
-        std::vector<Control*>::const_iterator it = controls().begin();
-        std::vector<Control*>::const_iterator end = controls().end();
+        Gfx::PointF pos( padding().left() + itemMargin.left(),
+                         posY + itemMargin.top() );
 
-        for (; it != end; ++it)
-        {
-            Control* item = *it;
+        Gfx::SizeF itemSize(width, height);
+        itemSize = item->layoutSize(itemSize);
 
-            if (!item->isVisible())
-                continue;
+        item->move(pos);
+        item->resize(itemSize);
 
-            posRight -= item->preferredSize().width();
-            posRight -= item->margin().right();
-
-            double x = posRight;
-            double y = padding().top() + item->margin().top();
-
-            posRight -= item->margin().left();
-
-            Gfx::SizeF itemSize(item->preferredSize().width(),
-                rect.size().height() -
-                padding().top() -
-                padding().bottom() -
-                item->margin().top() -
-                item->margin().bottom());
-
-            Gfx::PointF pos(x, y);
-
-            item->move(pos);
-            item->resize(itemSize);
-        }
-    }
-    else
-    {
-        std::vector<Control*>::const_reverse_iterator it = controls().rbegin();
-        std::vector<Control*>::const_reverse_iterator end = controls().rend();
-
-        for (; it != end; ++it)
-        {
-            Control* item = *it;
-
-            if (!item->isVisible())
-                continue;
-
-            posRight -= item->preferredSize().width();
-            posRight -= item->margin().right();
-
-            double x = posRight;
-            double y = padding().top() + item->margin().top();
-
-            posRight -= item->margin().left();
-
-            Gfx::SizeF itemSize(item->preferredSize().width(),
-                rect.size().height() -
-                padding().top() -
-                padding().bottom() -
-                item->margin().top() -
-                item->margin().bottom());
-
-            Gfx::PointF pos(x, y);
-
-            item->move(pos);
-            item->resize(itemSize);
-        }
-    }
-}
-
-
-void FlowLayout::onLayoutTop(const Gfx::RectF& rect, bool center)
-{
-    double posTop = padding().top();
-    
-    if(center)
-    {
-        double itemsHeight = 0;
-
-        std::vector<Pt::Forms::Control*>::const_iterator it;
-        for(it = controls().begin(); it != controls().end(); ++it)
-        {
-          Control* item = *it;
-          itemsHeight += item->preferredSize().height();
-          itemsHeight += item->margin().topBottom();
-        }
-
-        posTop = (rect.height() - itemsHeight) / 2;
-    }
-
-    if (!_reverse)
-    {
-        std::vector<Control*>::const_iterator it = controls().begin();
-        std::vector<Control*>::const_iterator end = controls().end();
-
-        for (; it != end; ++it)
-        {
-            Control* item = *it;
-
-            if (!item->isVisible())
-                continue;
-
-            double x = padding().left() + item->margin().left();
-            double y = posTop + item->margin().top();
-
-            posTop += item->preferredSize().height() +
-                item->margin().topBottom();
-
-            Gfx::SizeF itemSize(rect.size().width() -
-                padding().left() -
-                padding().right() -
-                item->margin().left() -
-                item->margin().right(),
-                item->preferredSize().height());
-
-            Gfx::PointF pos(x, y);
-
-            item->move(pos);
-            item->resize(itemSize);
-        }
-    }
-    else
-    {
-        std::vector<Control*>::const_reverse_iterator it = controls().rbegin();
-        std::vector<Control*>::const_reverse_iterator end = controls().rend();
-
-        for (; it != end; ++it)
-        {
-            Control* item = *it;
-
-            if (!item->isVisible())
-                continue;
-
-            double x = padding().left() + item->margin().left();
-            double y = posTop + item->margin().top();
-
-            posTop += item->preferredSize().height() +
-                item->margin().topBottom();
-
-            Gfx::SizeF itemSize(rect.size().width() -
-                padding().left() -
-                padding().right() -
-                item->margin().left() -
-                item->margin().right(),
-                item->preferredSize().height());
-
-            Gfx::PointF pos(x, y);
-
-            item->move(pos);
-            item->resize(itemSize);
-        }
-    }
-}
-
-
-void FlowLayout::onLayoutBottom(const Gfx::RectF& rect, bool center)
-{
-    double posBottom = rect.height() - padding().bottom();
-
-    if(center)
-    {
-        double itemsHeight = 0;
-
-        std::vector<Pt::Forms::Control*>::const_iterator it;
-        for(it = controls().begin(); it != controls().end(); ++it)
-        {
-          Control* item = *it;
-          itemsHeight += item->preferredSize().height();
-          itemsHeight += item->margin().topBottom();
-        }
-
-        posBottom -= (rect.height() - itemsHeight) / 2;
-    }
-
-    if (!_reverse)
-    {
-        std::vector<Control*>::const_iterator it = controls().begin();
-        std::vector<Control*>::const_iterator end = controls().end();
-
-        for (; it != end; ++it)
-        {
-            Control* item = *it;
-
-            if (!item->isVisible())
-                continue;
-
-            posBottom -= item->preferredSize().height();
-            posBottom -= item->margin().bottom();
-
-            double x = padding().left() + item->margin().left();
-            double y = posBottom;
-
-            posBottom -= item->margin().top();
-
-            Gfx::SizeF itemSize(rect.size().width() -
-                padding().left() -
-                padding().right() -
-                item->margin().left() -
-                item->margin().right(),
-                item->preferredSize().height());
-
-            Gfx::PointF pos(x, y);
-
-            item->move(pos);
-            item->resize(itemSize);
-        }
-    }
-    else
-    {
-        std::vector<Control*>::const_reverse_iterator it = controls().rbegin();
-        std::vector<Control*>::const_reverse_iterator end = controls().rend();
-
-        for (; it != end; ++it)
-        {
-            Control* item = *it;
-
-            if (!item->isVisible())
-                continue;
-
-            posBottom -= item->preferredSize().height();
-            posBottom -= item->margin().bottom();
-
-            double x = padding().left() + item->margin().left();
-            double y = posBottom;
-
-            posBottom -= item->margin().top();
-
-            Gfx::SizeF itemSize(rect.size().width() -
-                padding().left() -
-                padding().right() -
-                item->margin().left() -
-                item->margin().right(),
-                item->preferredSize().height());
-
-            Gfx::PointF pos(x, y);
-
-            item->move(pos);
-            item->resize(itemSize);
-        }
+        posY += height + itemMargin.topBottom();
     }
 }
 

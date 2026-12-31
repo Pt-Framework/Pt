@@ -161,9 +161,9 @@ class PT_FORMS_API Panel : public Control
 
         /** @brief Measures the content or icon and the frame.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
-        /** @brief Places the content control in the inner rectangle.
+        /** @brief Places the content control and optional icon in the inner rectangle.
         */
         virtual void onLayout(const Gfx::RectF& rect);
 
@@ -205,6 +205,8 @@ class PT_FORMS_API Panel : public Control
         bool              _hasFrame;
         Icon              _icon;
         Gfx::SizeF        _iconSize;
+        Gfx::SizeF        _measuredIconSize;
+        Gfx::PointF       _iconPos;
         Gfx::RectF        _contentRect;
         Pixmap            _picture;
         Alignment         _imageAlignment;

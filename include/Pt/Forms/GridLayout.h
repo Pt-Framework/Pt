@@ -66,6 +66,8 @@ namespace Forms {
 */
 class PT_FORMS_API GridLayout : public Layout
 {
+    typedef Layout Base;
+
     public:
         /** @brief Wrapping axis of the grid.
         */
@@ -106,20 +108,28 @@ class PT_FORMS_API GridLayout : public Layout
     protected:
         /** @brief Measures uniform cells from the largest preferred child.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places children in wrapping cells of uniform size.
         */
         virtual void onLayout(const Gfx::RectF& rect);
 
     private:
-        Gfx::SizeF onMeasureVertical(const SizePolicy& policy);
+        std::size_t onMeasureSpan(std::size_t visibleCount,
+                                  const Gfx::SizeF& cellSize,
+                                  const SizeLimit& innerLimit) const;
 
-        Gfx::SizeF onMeasureHorizontal(const SizePolicy& policy);
+        std::size_t onLayoutSpan(std::size_t visibleCount,
+                                 const Gfx::SizeF& cellSize,
+                                 const Gfx::SizeF& innerSize) const;
 
-        void onLayoutVertical(const Gfx::SizeF& itemSize, const Gfx::RectF& rect);
+        void onLayoutVertical(const Gfx::SizeF& cellSize,
+                              std::size_t columns,
+                              double innerWidth);
 
-        void onLayoutHorizontal(const Gfx::SizeF& itemSize, const Gfx::RectF& rect);
+        void onLayoutHorizontal(const Gfx::SizeF& cellSize,
+                                std::size_t rows,
+                                double innerHeight);
 
     private:
         Orientation _orientation;

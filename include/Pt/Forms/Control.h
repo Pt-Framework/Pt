@@ -31,6 +31,7 @@
 #define PT_FORMS_CONTROL_H
 
 #include <Pt/Forms/View.h>
+#include <Pt/Forms/SizeLimit.h>
 #include <Pt/Forms/SizePolicy.h>
 #include <Pt/Forms/Spacing.h>
 #include <Pt/Forms/Style.h>
@@ -89,15 +90,16 @@ class Key;
     front to back. %raise() moves a direct child to the front. Controls
     forward repaint and relayout requests to their parent, which converts
     the requested local region to its own coordinates. A control measures
-    under the supplied %SizePolicy and caches the preferred size until
-    content, policy, limits, or scaling invalidate it. Its layout hook
-    assigns geometry to its direct children.
+    under the supplied %SizeLimit according to its %SizePolicy and
+    %sizeLimit(), and caches the preferred size until content, policy,
+    limits, or scaling invalidate it. Its layout hook assigns geometry to
+    its direct children using %layoutSize().
 
     The default measurement returns an empty size and the default layout
     does not assign child geometry. A derived container measures its content
-    in %onMeasure() and places each child with %move() and %resize() in
-    %onLayout(). Call %relayout() after a content change that affects size
-    or geometry and %invalidate() after a visual-only change.
+    in %onMeasure() and places each child with %move(), %layoutSize(), and
+    %resize() in %onLayout(). Call %relayout() after a content change that
+    affects size or geometry and %invalidate() after a visual-only change.
 
     Once associated with a form, a control may take part in focus traversal,
     action keys, shortcuts, and mnemonics. Override %onMeasure(),
@@ -343,13 +345,13 @@ class PT_FORMS_API Control : public View
         */
         const Gfx::RectF geometry() const;
 
-        /** @brief Returns this control's requested size policy.
+        /** @brief Returns this control's sizing policy.
         */
         const SizePolicy& sizePolicy() const;
 
-        /** @brief Sets this control's requested size policy and requests relayout.
+        /** @brief Sets this control's sizing policy and requests relayout.
 
-            The policy size is aligned to the current device scaling.
+            The policy keeps unaligned logical dimensions.
         */
         void setSizePolicy(const SizePolicy& policy);
 
@@ -357,15 +359,23 @@ class PT_FORMS_API Control : public View
         */
         Gfx::SizeF preferredSize() const;
 
-        /** @brief Measures the preferred size under parent constraint @a policy.
+        /** @brief Measures the preferred size under parent bounds @a parentLimit.
 
-            The control combines its own policy with the stricter parent modes,
-            applies its minimum size, and caches the resulting preferred size.
-            Fixed dimensions override the measured result; maximum dimensions
-            cap it. The result remains cached until content, policy, limits,
-            or scaling invalidates measurement.
+            Derives an effective limit from @a parentLimit, %sizePolicy(), and
+            %sizeLimit(), calls %onMeasure(), applies the effective limit to
+            the result via %SizeLimit::apply(), aligns to the device pixel
+            grid, and caches the result until invalidated or measured with a
+            different limit.
         */
-        Gfx::SizeF measure(const SizePolicy& policy);
+        Gfx::SizeF measure(const SizeLimit& parentLimit);
+
+        /** @brief Computes the assigned layout size for available @a cell.
+
+            Respects %sizePolicy() and %sizeLimit() without modifying this
+            control. %Fixed axes keep %preferredSize(), %Preferred axes cap at
+            @a cell, and %Fill axes fill @a cell within %sizeLimit().
+        */
+        Gfx::SizeF layoutSize(const Gfx::SizeF& cell) const;
 
         /** @brief Invalidates this control's measurement and layout.
 
@@ -375,16 +385,16 @@ class PT_FORMS_API Control : public View
         void relayout();
 
     protected:
-        /** @brief Measures intrinsic content for effective policy @a policy.
+        /** @brief Measures intrinsic content for effective inner @a limit.
 
-            Return the preferred local content size. The default implementation
-            returns `(0, 0)`.
+            Return the intrinsic logical content, padding, and chrome size.
+            The default implementation returns `(0, 0)`.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Processes a pending layout event.
 
-            The base implementation aligns the control geometry to the device
+            The base implementation aligns the local bounds to the device
             pixel grid, calls %onLayoutEvent(), and queues layout events for
             direct children. Overrides that retain this sequence must call the
             base implementation.
@@ -438,8 +448,7 @@ class PT_FORMS_API Control : public View
     protected:
         /** @brief Requests relayout after local size limits change.
         */
-        virtual void onSetSizeLimits(const Gfx::SizeF& minSize,
-                                     const Gfx::SizeF& maxSize);
+        virtual void onSetSizeLimits(const SizeLimit& limit);
 
     protected:
         /** @brief Propagates a surface assignment to direct children.
@@ -577,7 +586,10 @@ class PT_FORMS_API Control : public View
         */
         virtual void onRescaleEvent(const RescaleEvent& ev);
 
-        /** @brief Aligns local spacing and size-policy values to @a scaling.
+        /** @brief Updates local scaling to @a scaling, invalidates, and requests relayout.
+
+            Logical %sizePolicy(), %margin(), and %padding() values are
+            preserved without rounding.
         */
         virtual void onRescale(double scaling);
 
@@ -764,7 +776,7 @@ class PT_FORMS_API Control : public View
         bool                         _isMeasureInvalid;
 
         SizePolicy                   _sizePolicy;
-        SizePolicy                   _lastPolicy;
+        SizeLimit                    _lastLimit;
         Gfx::SizeF                   _preferredSize;
 
         bool                         _hasFocus;

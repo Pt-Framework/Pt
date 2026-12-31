@@ -32,7 +32,6 @@
 
 #include <Pt/Forms/Api.h>
 #include <Pt/Forms/Layout.h>
-#include <map>
 
 namespace Pt {
 
@@ -123,21 +122,19 @@ class PT_FORMS_API DockingLayout : public Layout
         void setDockingStyle(Control& control, DockMode ds);
 
     protected:
-        /** @brief Handles attachment of @a control.
-        */
-        virtual void onAddControl(Control& control);
-
-        /** @brief Removes the stored dock mode for @a control.
-        */
-        virtual void onRemoveControl(Control& control);
-
         /** @brief Measures docked children and leftover Fill space.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Assigns edge docks, then leftover space to Fill children.
         */
         virtual void onLayout(const Gfx::RectF& rect);
+
+    private:
+        DockMode dockMode(const Control& item) const;
+
+        void onLayoutItem(Control& item, double x, double y,
+                          double width, double height);
 
     private:
         DockMode _defaultDocking;

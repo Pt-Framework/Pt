@@ -211,8 +211,8 @@ ScrollViewPage::ScrollViewPage()
     setPageDescription(
         "Content larger than the viewport. ScrollLayout is the engine behind this.");
 
-    SizePolicy policy(SizePolicy::Any, SizePolicy::Fixed);
-    policy.setHeight(36);
+    SizePolicy policy;
+    policy.setVertical(SizePolicy::Fixed, 36);
 
     for(int n = 0; n < 16; ++n)
     {
@@ -226,9 +226,7 @@ ScrollViewPage::ScrollViewPage()
     }
 
     _content.setPadding(5);
-
-    SizePolicy contentPolicy(SizePolicy::Preferred, SizePolicy::Preferred);
-    _content.setSizePolicy(contentPolicy);
+    _content.setSizePolicy( SizePolicy::preferred() );
 
     _view.setScrollBars(true);
     _view.setContent(_content);

@@ -502,18 +502,17 @@ void WindowImpl::onSetAbove(Window& /*w*/, bool /*above*/)
 }
 
 
-void WindowImpl::onSetSizeLimits(Window& /*w*/, const Gfx::SizeF& minSize,
-                                 const Gfx::SizeF& maxSize)
+void WindowImpl::onSetSizeLimits(Window& /*w*/, const SizeLimit& limit)
 {
     if( ! _xdgToplevel )
         return;
 
     xdg_toplevel_set_min_size(_xdgToplevel,
-                              static_cast<int32_t>(minSize.width()),
-                              static_cast<int32_t>(minSize.height()));
+                              static_cast<int32_t>( limit.minimumWidth() ),
+                              static_cast<int32_t>( limit.minimumHeight() ));
     xdg_toplevel_set_max_size(_xdgToplevel,
-                              static_cast<int32_t>(maxSize.width()),
-                              static_cast<int32_t>(maxSize.height()));
+                              limit.hasMaximumWidth()  ? static_cast<int32_t>( limit.maximumWidth() )  : 0,
+                              limit.hasMaximumHeight() ? static_cast<int32_t>( limit.maximumHeight() ) : 0);
 }
 
 
@@ -1034,18 +1033,7 @@ Gfx::SizeF WindowImpl::onResize(Window& w, const Gfx::SizeF& s)
     // allocates the pixmap at the correct physical size using the already-set
     // canvas scale factor.
     Gfx::SizeF alignedSize = scaling().align(s);
-
-    if( alignedSize.width() > w.maximumSize().width() )
-        alignedSize.setWidth( w.maximumSize().width() );
-
-    if( alignedSize.height() > w.maximumSize().height() )
-        alignedSize.setHeight( w.maximumSize().height() );
-
-    if( alignedSize.width() < w.minimumSize().width() )
-        alignedSize.setWidth( w.minimumSize().width() );
-
-    if( alignedSize.height() < w.minimumSize().height() )
-        alignedSize.setHeight( w.minimumSize().height() );
+    alignedSize = w.sizeLimit().apply(alignedSize);
 
     if( alignedSize.width() > 0 && alignedSize.height() > 0 )
     {

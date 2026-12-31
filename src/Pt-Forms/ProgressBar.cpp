@@ -33,6 +33,7 @@
 #include <Pt/Forms/PaintContext.h>
 #include <Pt/Forms/Painter.h>
 #include <Pt/Gfx/Painter.h>
+#include <algorithm>
 
 namespace Pt {
 
@@ -43,6 +44,7 @@ ProgressBar::ProgressBar()
 , _min(0)
 , _max(100)
 {
+    setSizePolicy( SizePolicy(SizePolicy::Fill, SizePolicy::Preferred) );
 }
 
 
@@ -207,13 +209,6 @@ void ProgressBar::setFontSlant(Gfx::Font::Slant slant)
 void ProgressBar::setRenderer(ProgressBarRenderer* renderer)
 {
     _styler.setRenderer(renderer);
-    _styler.bind(Application::instance().style(), Application::instance().styleOptions());
-
-    _barRect = Gfx::RectF();
-    _textRect = Gfx::RectF();
-    _trackRect = Gfx::RectF();
-    _chunkRect = Gfx::RectF();
-
     invalidate();
 }
 
@@ -246,13 +241,15 @@ void ProgressBar::onInvalidate()
 }
 
 
-Gfx::SizeF ProgressBar::onMeasure(const SizePolicy& policy)
+Gfx::SizeF ProgressBar::onMeasure(const SizeLimit& limit)
 {
-    Gfx::SizeF contentSize(policy.width(), 0);
-    Gfx::SizeF sz = _styler.measureFrame(surface(), contentSize);
+    Base::onMeasure(limit);
 
-    return Gfx::SizeF( sz.width() + padding().leftRight(),
-                       sz.height() + padding().topBottom() );
+    Gfx::SizeF barSize = _styler.measureBar(surface());
+    Gfx::SizeF frameSize = _styler.measureFrame(surface(), barSize);
+
+    return Gfx::SizeF( frameSize.width() + padding().leftRight(),
+                       frameSize.height() + padding().topBottom() );
 }
 
 
@@ -260,10 +257,17 @@ void ProgressBar::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
+    double innerWidth = std::max(0.0, rect.width() - padding().leftRight());
+    double innerHeight = std::max(0.0, rect.height() - padding().topBottom());
+
+    Gfx::RectF chromeRect( Gfx::PointF( padding().left(), padding().top() ),
+                           Gfx::SizeF(innerWidth, innerHeight) );
+    chromeRect = scaling().align(chromeRect);
+
     Gfx::SizeF barSize = _styler.measureBar(surface());
     Gfx::SizeF textSize(0, 0);
 
-    _styler.layoutChrome(surface(), Gfx::RectF(size()), barSize, textSize, _barRect, _textRect);
+    _styler.layoutChrome(surface(), chromeRect, barSize, textSize, _barRect, _textRect);
 
     float ratio = progress();
     _styler.layoutBar(surface(), _barRect, ratio, _trackRect, _chunkRect);

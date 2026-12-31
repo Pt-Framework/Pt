@@ -29,6 +29,7 @@
 #ifndef PT_FORMS_CANVASLAYOUT_H
 #define PT_FORMS_CANVASLAYOUT_H
 
+#include <Pt/Forms/Api.h>
 #include <Pt/Forms/Layout.h>
 #include <Pt/Gfx/Point.h>
 #include <Pt/Gfx/Size.h>
@@ -40,9 +41,11 @@ namespace Forms {
 
 /** @brief Arranges children at stored positions and sizes.
 
-    Each child keeps the position and size given to %addItem(). The canvas
-    adds its padding to those positions. The preferred size is the bounding
-    box of the stored rectangles plus padding.
+    Each visible child keeps the position and size given to %addItem(). When
+    the stored size is empty, the child is measured unbounded and placed at
+    its preferred size. The canvas adds its padding to those positions. The
+    preferred size is the bounding box of the resolved rectangles plus
+    padding.
 
     @code
     +------------------+
@@ -132,7 +135,7 @@ class PT_FORMS_API CanvasLayout : public Layout
 
         /** @brief Measures the bounding box of stored child rectangles.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places each child at its stored position and size.
         */
@@ -141,7 +144,7 @@ class PT_FORMS_API CanvasLayout : public Layout
     private:
         typedef std::map<Control*, LayoutParams> ItemMap;
 
-        std::map<Control*, LayoutParams> _items;
+        ItemMap _items;
 };
 
 } // namespace

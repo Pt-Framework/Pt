@@ -45,6 +45,7 @@ ComboBox::ComboBox()
 , _isButtonHighlighted(false)
 , _pendingCursorX(-1)
 {
+    setSizePolicy( SizePolicy(SizePolicy::Fill, SizePolicy::Preferred) );
     setFocusPolicy(Control::AcceptFocus);
 
     _popup.setContent(&_items);
@@ -153,11 +154,9 @@ void ComboBox::showPopup()
 {
     _popup.setMaximumHeight(_maxHeight);
 
-    SizePolicy policy(SizePolicy::Fixed, SizePolicy::Preferred);
-    policy.setWidth( size().width() );
-    policy.setHeight(0);
-
-    _popup.autoSize(policy);
+    SizeLimit limit = SizeLimit().withExactWidth( size().width() )
+                                 .withMaximumHeight(_maxHeight);
+    _popup.autoSize(limit);
 
     Gfx::PointF popupPos(0, size().height() );
     popupPos = this->toGlobal(popupPos);
@@ -301,13 +300,6 @@ void ComboBox::setFontSlant(Gfx::Font::Slant slant)
 void ComboBox::setRenderer(ComboBoxRenderer* renderer)
 {
     _styler.setRenderer(renderer);
-    _styler.bind(Application::instance().style(),
-                         Application::instance().styleOptions());
-
-    _entryRect.clear();
-    _buttonRect.clear();
-    _textRect.clear();
-    _cursorRect.clear();
     invalidate();
 }
 
@@ -355,13 +347,23 @@ void ComboBox::onInvalidate()
 }
 
 
-Gfx::SizeF ComboBox::onMeasure(const SizePolicy& policy)
+Gfx::SizeF ComboBox::onMeasure(const SizeLimit& limit)
 {
-    Gfx::SizeF contentSize(policy.width(), 0);
-    Gfx::SizeF chromeSize = _styler.measureFrame(surface(), contentSize);
+    Base::onMeasure(limit);
 
-    return Gfx::SizeF( chromeSize.width() + padding().leftRight(),
-                       chromeSize.height() + padding().topBottom() );
+    Gfx::SizeF contentSize;
+    const Painter* painter = _styler.textPainter(surface());
+    if(painter)
+    {
+        Gfx::FontMetrics fm = painter->fontMetrics();
+        double textHeight = fm.ascent() + fm.descent();
+        contentSize.set(textHeight * 6.0, textHeight);
+    }
+
+    Gfx::SizeF frameSize = _styler.measureFrame(surface(), contentSize);
+
+    return Gfx::SizeF( frameSize.width() + padding().leftRight(),
+                       frameSize.height() + padding().topBottom() );
 }
 
 
@@ -369,7 +371,7 @@ void ComboBox::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
-    Gfx::RectF contentRect( Gfx::PointF(0, 0), size() );
+    Gfx::RectF contentRect( Gfx::PointF(0, 0), rect.size() );
     _styler.layoutChrome(surface(), contentRect, _entryRect,
                          _buttonRect, _textRect);
 

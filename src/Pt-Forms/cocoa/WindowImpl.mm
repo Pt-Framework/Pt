@@ -43,6 +43,8 @@
 #include <Pt/Forms/WindowStateEvent.h>
 #include <Pt/Forms/PaintEvent.h>
 
+#include <cfloat>
+
 @interface PtWindow : NSWindow
 {
     Pt::Forms::WindowImpl* _windowImpl;
@@ -676,19 +678,15 @@ void WindowImpl::onWindowStateEvent(const WindowStateEvent& ev)
 }
 
 
-void WindowImpl::onSetSizeLimits(Window& w, const Gfx::SizeF& minSizeF,
-                                            const Gfx::SizeF& maxSizeF)
+void WindowImpl::onSetSizeLimits(Window& /*w*/, const SizeLimit& limit)
 {
-    //std::clog << "onSetSizeLimits: " << minSizeF.width() << "x" << minSizeF.height()
-    //                          << " " << maxSizeF.width() << "x" << maxSizeF.height() << std::endl;
-
-    Gfx::SizeF minAppKit = toNative(minSizeF);
-    Gfx::SizeF maxAppKit = toNative(maxSizeF);
-
+    Gfx::SizeF minAppKit = toNative( Gfx::SizeF( limit.minimumWidth(), limit.minimumHeight() ) );
     NSSize minSize = NSMakeSize( minAppKit.width(), minAppKit.height() );
     [_window setMinSize:minSize];
 
-    NSSize maxSize = NSMakeSize( maxAppKit.width(), maxAppKit.height() );
+    Gfx::SizeF maxAppKit = toNative( Gfx::SizeF( limit.maximumWidth(), limit.maximumHeight() ) );
+    NSSize maxSize = NSMakeSize( limit.hasMaximumWidth()  ? maxAppKit.width()  : FLT_MAX,
+                                 limit.hasMaximumHeight() ? maxAppKit.height() : FLT_MAX );
     [_window setMaxSize:maxSize];
 }
 

@@ -34,6 +34,7 @@
 #include <Pt/Forms/PaintContext.h>
 #include <Pt/Forms/Painter.h>
 #include <Pt/Gfx/Painter.h>
+#include <algorithm>
 
 namespace Pt {
 
@@ -45,6 +46,7 @@ Slider::Slider()
 , _max(100)
 , _isHighlighted(false)
 {
+    setSizePolicy( SizePolicy(SizePolicy::Fill, SizePolicy::Preferred) );
 }
 
 
@@ -202,14 +204,7 @@ void Slider::setFontSlant(Gfx::Font::Slant slant)
 
 void Slider::setRenderer(SliderRenderer* renderer)
 {
-    const Style& style = Application::instance().style();
-    const StyleOptions& options = Application::instance().styleOptions();
-
     _sliderStyler.setRenderer(renderer);
-    _sliderStyler.bind(style, options);
-    _trackRect = Gfx::RectF();
-    _handleRect = Gfx::RectF();
-
     invalidate();
 }
 
@@ -240,13 +235,21 @@ void Slider::onInvalidate()
 }
 
 
-Gfx::SizeF Slider::onMeasure(const SizePolicy& policy)
+Gfx::SizeF Slider::onMeasure(const SizeLimit& limit)
 {
-    Gfx::SizeF contentSize(policy.width(), 0);
-    Gfx::SizeF sz = _sliderStyler.measureFrame(surface(), contentSize);
+    Base::onMeasure(limit);
 
-    return Gfx::SizeF( sz.width() + padding().leftRight(),
-                       sz.height() + padding().topBottom() );
+    Gfx::SizeF trackSize  = _sliderStyler.measureTrack(surface());
+    Gfx::SizeF handleSize = _sliderStyler.measureHandle(surface());
+
+    double width = std::max( trackSize.width(), handleSize.width() );
+    double height = std::max( trackSize.height(), handleSize.height() );
+    Gfx::SizeF contentSize(width, height);
+
+    Gfx::SizeF frameSize = _sliderStyler.measureFrame(surface(), contentSize);
+
+    return Gfx::SizeF( frameSize.width() + padding().leftRight(),
+                       frameSize.height() + padding().topBottom() );
 }
 
 
@@ -254,10 +257,17 @@ void Slider::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
+    double innerWidth = std::max(0.0, rect.width() - padding().leftRight());
+    double innerHeight = std::max(0.0, rect.height() - padding().topBottom());
+
+    Gfx::RectF chromeRect( Gfx::PointF( padding().left(), padding().top() ),
+                           Gfx::SizeF(innerWidth, innerHeight) );
+    chromeRect = scaling().align(chromeRect);
+
     Gfx::SizeF trackSize  = _sliderStyler.measureTrack(surface());
     Gfx::SizeF handleSize = _sliderStyler.measureHandle(surface());
 
-    _sliderStyler.layoutChrome(surface(), Gfx::RectF(size()),
+    _sliderStyler.layoutChrome(surface(), chromeRect,
                                trackSize, handleSize, _trackRect, _handleRect);
 }
 

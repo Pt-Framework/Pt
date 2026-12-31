@@ -30,15 +30,13 @@
 #include <Pt/Forms/ScrollLayout.h>
 #include <Pt/Forms/PaintContext.h>
 
-//#define PT_SCROLL_LAYOUT_OLD 1
-
 namespace Pt {
 
 namespace Forms {
 
 ScrollLayout::ScrollLayout()
-: _hmode(SizePolicy::Any)
-, _vmode(SizePolicy::Any)
+: _fitX(false)
+, _fitY(false)
 , _scrollByX(0)
 , _scrollByY(0)
 , _enableX(true)
@@ -100,28 +98,12 @@ void ScrollLayout::scrollX(double posX)
 
     double delta = xpos - _scrollPos.x();
 
-#ifdef PT_SCROLL_LAYOUT_OLD
-    for( size_t i = 0; i < controls().size();  ++i)
-    {
-        Control* control =  controls().at(i);
-
-        Gfx::PointF pos = control->position();
-        pos.subX(delta);
-        control->move(pos);
-    }
-
-    _scrollPos.setX(xpos);
-    _scrolledX.send(xpos);
-    
-    update();
-#else
     _scrollByX += delta;
 
     _scrollPos.setX(xpos);
     _scrolledX.send(xpos);
 
     relayout();
-#endif
 }
 
 
@@ -139,28 +121,12 @@ void ScrollLayout::scrollY(double posY)
 
     double delta = ypos - _scrollPos.y();
 
-#ifdef PT_SCROLL_LAYOUT_OLD
-    for( size_t i = 0; i < controls().size();  ++ i)
-    {
-        Control* control =  controls().at(i);
-
-        Gfx::PointF pos = control->position();
-        pos.subY(delta);
-        control->move(pos);
-    }
-
-    _scrollPos.setY(ypos);
-    _scrolledY.send(ypos);
-
-    update();
-#else    
     _scrollByY += delta;
 
     _scrollPos.setY(ypos);
     _scrolledY.send(ypos);
 
     relayout();
-#endif
 }
 
 
@@ -188,27 +154,40 @@ Pt::Signal<double>& ScrollLayout::scrolledY()
 }
 
 
-void ScrollLayout::setContentMode(SizePolicy::Mode horizontal,
-                                  SizePolicy::Mode vertical)
+void ScrollLayout::setFitContent(bool horizontal, bool vertical)
 {
-    _hmode = horizontal;
-    _vmode = vertical;
+    _fitX = horizontal;
+    _fitY = vertical;
 
     relayout();
 }
 
 
-Gfx::SizeF ScrollLayout::onMeasure(const SizePolicy& policy)
+Gfx::SizeF ScrollLayout::onMeasure(const SizeLimit& limit)
 {
-    std::vector<Control*>::const_iterator it;
-    for(it = controls().begin() ; it != controls().end(); ++it)
-    {
-        Control* item = *it;
+    Base::onMeasure(limit);
 
-        SizePolicy itemPolicy(_hmode, _vmode);
-        itemPolicy.setSize( policy.size() );
-        item->measure(itemPolicy);
-   }
+    SizeLimit itemLimit = limit;
+
+    if( ! _fitX )
+    {
+        itemLimit = itemLimit.withUnboundedWidth();
+        itemLimit = itemLimit.withMinimumWidth( limit.minimumWidth() );
+    }
+
+    if( ! _fitY )
+    {
+        itemLimit = itemLimit.withUnboundedHeight();
+        itemLimit = itemLimit.withMinimumHeight( limit.minimumHeight() );
+    }
+
+    for( Control* item : controls() )
+    {
+        if( ! item->isVisible() )
+            continue;
+
+        item->measure(itemLimit);
+    }
 
     double maxWidth = 0;
     double maxHeight = 0;
@@ -216,29 +195,32 @@ Gfx::SizeF ScrollLayout::onMeasure(const SizePolicy& policy)
     for(size_t i = 0; i < controls().size(); ++i)
     {
         Control* control = controls().at(i);
+        if( ! control->isVisible() )
+            continue;
 
-        const Gfx::PointF& wpos = control->position();
-        const Gfx::SizeF& wsize = control->preferredSize();
+        const Gfx::PointF& itemPos = control->position();
+        const Gfx::SizeF& itemSize = control->preferredSize();
 
-        maxWidth = std::max( maxWidth, wpos.x() +
-                                       wsize.width() +
-                                       _scrollPos.x() - _scrollByX);
+        double itemRight = itemPos.x() + itemSize.width() + _scrollPos.x() - _scrollByX;
+        double itemBottom = itemPos.y() + itemSize.height() + _scrollPos.y() - _scrollByY;
 
-        maxHeight = std::max( maxHeight, wpos.y() +
-                                         wsize.height() +
-                                         _scrollPos.y() - _scrollByY);
+        if(itemRight > maxWidth)
+            maxWidth = itemRight;
+
+        if(itemBottom > maxHeight)
+            maxHeight = itemBottom;
     }
 
     _maxX = maxWidth;
     _maxY = maxHeight;
 
-    if(_hmode == SizePolicy::Fixed)
-        _maxX = std::min(_maxX, policy.size().width());
+    if( _fitX && limit.hasMaximumWidth() )
+        _maxX = std::min( _maxX, limit.maximumWidth() );
 
-    if(_vmode == SizePolicy::Fixed)
-        _maxY = std::min(_maxY, policy.size().height());
+    if( _fitY && limit.hasMaximumHeight() )
+        _maxY = std::min( _maxY, limit.maximumHeight() );
 
-    return policy.size();
+    return Gfx::SizeF(_maxX, _maxY);
 }
 
 
@@ -246,19 +228,12 @@ void ScrollLayout::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
-#ifdef PT_SCROLL_LAYOUT_OLD
     std::vector<Control*>::const_iterator it;
     for(it = controls().begin() ; it != controls().end(); ++it)
     {
         Control* control = *it;
-        control->layout( control->position(), control->preferredSize() );
-    }
-#else
-    std::vector<Control*>::const_iterator it;
-    for(it = controls().begin() ; it != controls().end(); ++it)
-    {
-        Control* control = *it;
-
+        if( ! control->isVisible() )
+            continue;
 
         Gfx::PointF pos = control->position();
         pos.subX(_scrollByX);
@@ -270,7 +245,6 @@ void ScrollLayout::onLayout(const Gfx::RectF& rect)
 
     _scrollByX = 0;
     _scrollByY = 0;
-#endif
 }
 
 

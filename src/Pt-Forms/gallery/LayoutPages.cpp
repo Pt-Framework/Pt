@@ -59,7 +59,7 @@ FlowLayoutPage::FlowLayoutPage()
         _cells[n].setText(names[n]);
         _cells[n].setAlignment(Alignment::Center);
         _cells[n].setBackground(colors[n]);
-        _cells[n].setMinimumSize(60, 40);
+        _cells[n].setSizeLimit( SizeLimit::atLeast(60, 40) );
         _cells[n].setMargin(4);
         _sample.addItem(_cells[n]);
     }
@@ -284,7 +284,7 @@ GridLayoutPage::GridLayoutPage()
         _cells[n].setContour( Gfx::Color(80, 100, 120) );
         _cells[n].setFrame(true);
         _cells[n].setMargin(4);
-        _cells[n].setMinimumSize(60, 40);
+        _cells[n].setSizeLimit( SizeLimit::atLeast(60, 40) );
         _body.addItem(_cells[n]);
     }
 

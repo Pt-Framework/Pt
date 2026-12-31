@@ -178,8 +178,7 @@ class WorkspaceManager : public WindowManager
         virtual void onSetAbove(WorkspaceFrame& w, bool above);
 
         virtual void onSetSizeLimits(WorkspaceFrame& w,
-                                     const Gfx::SizeF& minSize,
-                                     const Gfx::SizeF& maxSize);
+                                     const SizeLimit& limit);
 
         virtual void onAutoCenter(WindowFrame& w, const Gfx::SizeF* size);
 

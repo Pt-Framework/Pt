@@ -234,7 +234,7 @@ class PT_FORMS_API ComboBox : public Control
     protected:
         /** @brief Measures the entry, button, and frame.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places the entry, button, and text in @a rect.
         */

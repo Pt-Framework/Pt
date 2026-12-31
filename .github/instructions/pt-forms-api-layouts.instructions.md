@@ -10,7 +10,7 @@ description: "Forms layout containers, child arrangement, sizing, spacing, and a
   `include/Pt/Forms/CanvasLayout.h`
 - Dock child controls at edges or fill the available area:
   `include/Pt/Forms/DockingLayout.h`
-- Flow child controls horizontally or vertically with wrapping:
+- Arrange child controls in a single horizontal row or vertical column:
   `include/Pt/Forms/FlowLayout.h`
 - Arrange child controls in a grid:
   `include/Pt/Forms/GridLayout.h`

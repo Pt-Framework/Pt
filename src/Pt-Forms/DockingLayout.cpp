@@ -28,8 +28,7 @@
 */
 
 #include <Pt/Forms/DockingLayout.h>
-#include <Pt/Forms/PaintContext.h>
-#include <Pt/Forms/Application.h>
+#include <algorithm>
 
 namespace Pt {
 
@@ -50,149 +49,133 @@ void DockingLayout::addItem(Control& control, DockMode d)
 {
     add(control);
 
-    control.setOption( DockingOption( d) );
+    control.setOption( DockingOption(d) );
 }
 
 
 void DockingLayout::removeItem(Control& control)
 {
-  remove(control);
+    remove(control);
 }
 
 
 void DockingLayout::setDockingStyle(Control& control, DockMode d)
 {
-    control.setOption( DockingOption(d ) );
+    control.setOption( DockingOption(d) );
+
+    relayout();
 }
 
 
-void DockingLayout::onAddControl(Control& control)
+DockingLayout::DockMode DockingLayout::dockMode(const Control& item) const
 {
+    const DockingOption* docking = item.findOption<DockingOption>();
+    return docking ? docking->value() : _defaultDocking;
 }
 
 
-void DockingLayout::onRemoveControl(Control& control)
+Gfx::SizeF DockingLayout::onMeasure(const SizeLimit& limit)
 {
-}
+    Base::onMeasure(limit);
 
+    SizeLimit remaining = limit.inset( padding() );
 
-Gfx::SizeF DockingLayout::onMeasure(const SizePolicy& policy)
-{
-    Gfx::SizeF fillSize = policy.size();
-    fillSize.subWidth( padding().leftRight() );
-    fillSize.subHeight( padding().topBottom() );
-
-    Control* fillWidget = 0;
-    bool hasDockedLeftRight = false;
-    bool hasDockedTopBottom = false;
-
-    std::vector<Control*>::const_iterator it;
-    std::vector<Control*>::const_iterator end = controls().end();
-
-    for(it = controls().begin(); it != end; ++it)
+    for( Control* item : controls() )
     {
-        if( ! (*it)->isVisible() )
+        if( ! item->isVisible() )
             continue;
 
-        const DockingOption* docking = (*it)->findOption<DockingOption>();
-        DockMode d = docking ? docking->value() : _defaultDocking;
+        const Spacing& itemMargin = item->margin();
 
-        double hspace = padding().leftRight() + (*it)->margin().leftRight();
-        double vspace = padding().topBottom() + (*it)->margin().topBottom();
-
-        switch(d)
+        switch( dockMode(*item) )
         {
-            case DockingLayout::Fill:
-                fillWidget = *it;
-                break;
-
             case DockingLayout::Left:
             case DockingLayout::Right:
             {
-                SizePolicy itemPolicy(SizePolicy::Preferred, SizePolicy::Preferred);
-                itemPolicy.setWidth( policy.size().width() - hspace );
-                itemPolicy.setHeight( fillSize.height() - (*it)->margin().topBottom() );
+                SizeLimit itemLimit = remaining.inset(itemMargin);
+                itemLimit = itemLimit.withUnboundedWidth();
 
-                (*it)->measure(itemPolicy);
-                Gfx::SizeF itemSize = (*it)->preferredSize();
-
-                double itemWidth = itemSize.width() + (*it)->margin().leftRight();
-                fillSize.subWidth(itemWidth);
+                const Gfx::SizeF& itemSize = item->measure(itemLimit);
+                double width = itemSize.width() + itemMargin.leftRight();
+                remaining = remaining.inset(width, 0.0);
                 break;
             }
 
             case DockingLayout::Top:
             case DockingLayout::Bottom:
             {
-                SizePolicy itemPolicy(SizePolicy::Preferred, SizePolicy::Preferred);
-                itemPolicy.setWidth( fillSize.width() - (*it)->margin().leftRight() );
-                itemPolicy.setHeight( policy.size().height() - vspace );
+                SizeLimit itemLimit = remaining.inset(itemMargin);
+                itemLimit = itemLimit.withUnboundedHeight();
 
-                (*it)->measure(itemPolicy);
-                Gfx::SizeF itemSize = (*it)->preferredSize();
-
-                double itemHeight = itemSize.height() + (*it)->margin().topBottom();
-                fillSize.subHeight(itemHeight);
+                const Gfx::SizeF& itemSize = item->measure(itemLimit);
+                double height = itemSize.height() + itemMargin.topBottom();
+                remaining = remaining.inset(0.0, height);
                 break;
             }
+
+            default:
+                break;
         }
     }
 
     Gfx::SizeF contentSize;
 
-    if(fillWidget)
+    for( Control* item : controls() )
     {
-        SizePolicy itemPolicy(policy.horizontal(), policy.vertical());
-        itemPolicy.setWidth( fillSize.width() - fillWidget->margin().leftRight() );
-        itemPolicy.setHeight( fillSize.height() - fillWidget->margin().topBottom() );
-
-        fillWidget->measure(itemPolicy);
-        Gfx::SizeF itemSize = fillWidget->preferredSize();
-
-        double itemWidth = itemSize.width() + fillWidget->margin().leftRight();
-        double itemHeight = itemSize.height() + fillWidget->margin().topBottom();
-
-        contentSize.addWidth(itemWidth);
-        contentSize.addHeight(itemHeight);
-    }
-
-    std::vector<Control*>::const_reverse_iterator rit;
-    std::vector<Control*>::const_reverse_iterator rend = controls().rend();
-
-    for(rit = controls().rbegin(); rit != rend; ++rit)
-    {
-        if( ! (*rit)->isVisible() )
+        if( ! item->isVisible() )
             continue;
 
-        const DockingOption* docking = (*rit)->findOption<DockingOption>();
-        DockMode d = docking ? docking->value() : _defaultDocking;
+        if( dockMode(*item) != DockingLayout::Fill )
+            continue;
 
-         switch(d)
+        const Spacing& itemMargin = item->margin();
+        SizeLimit itemLimit = remaining.inset(itemMargin);
+        const Gfx::SizeF& itemSize = item->measure(itemLimit);
+
+        double width = itemSize.width() + itemMargin.leftRight();
+        double height = itemSize.height() + itemMargin.topBottom();
+
+        if( width > contentSize.width() )
+            contentSize.setWidth(width);
+
+        if( height > contentSize.height() )
+            contentSize.setHeight(height);
+    }
+
+    auto rit = controls().rbegin();
+    auto rend = controls().rend();
+
+    for( ; rit != rend; ++rit)
+    {
+        Control* item = *rit;
+
+        if( ! item->isVisible() )
+            continue;
+
+        const Spacing& itemMargin = item->margin();
+        const Gfx::SizeF& itemSize = item->preferredSize();
+
+        double width = itemSize.width() + itemMargin.leftRight();
+        double height = itemSize.height() + itemMargin.topBottom();
+
+        switch( dockMode(*item) )
         {
-
             case DockingLayout::Left:
             case DockingLayout::Right:
-            {
-                Gfx::SizeF itemSize = (*rit)->preferredSize();
-                double itemWidth = itemSize.width() + (*rit)->margin().leftRight();
-                double itemHeight = itemSize.height() + (*rit)->margin().topBottom();
-
-                contentSize.addWidth(itemWidth);
-                contentSize.setHeight( std::max<double>(contentSize.height(), itemHeight) );
+                contentSize.addWidth(width);
+                if( height > contentSize.height() )
+                    contentSize.setHeight(height);
                 break;
-            }
 
             case DockingLayout::Top:
             case DockingLayout::Bottom:
-            {
-                Gfx::SizeF itemSize = (*rit)->preferredSize();
-                double itemWidth = itemSize.width() + (*rit)->margin().leftRight();
-                double itemHeight = itemSize.height() + (*rit)->margin().topBottom();
-
-                contentSize.setWidth( std::max<double>(contentSize.width(), itemWidth) );
-                contentSize.addHeight(itemHeight);
+                if( width > contentSize.width() )
+                    contentSize.setWidth(width);
+                contentSize.addHeight(height);
                 break;
-            }
+
+            default:
+                break;
         }
     }
 
@@ -206,143 +189,106 @@ void DockingLayout::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
-    std::vector<Control*>::const_iterator it = this->controls().begin();
-    std::vector<Control*>::const_iterator end = this->controls().end();
-
     double posLeft   = padding().left();
     double posTop    = padding().top();
     double posRight  = rect.width() - padding().right();
     double posBottom = rect.height() - padding().bottom();
     bool hasFilled   = false;
 
-    for( ; it != end; ++it)
+    for( Control* item : controls() )
     {
-        if( ! (*it)->isVisible() )
+        if( ! item->isVisible() )
             continue;
 
-        const DockingOption* docking = (*it)->findOption<DockingOption>();
-        DockMode d = docking ? docking->value() : _defaultDocking;
+        const Spacing& itemMargin = item->margin();
+        const Gfx::SizeF& preferred = item->preferredSize();
 
-        switch(d)
+        switch( dockMode(*item) )
         {
-            default:
             case DockingLayout::Fill:
                 hasFilled = true;
                 break;
 
             case DockingLayout::Left:
             {
-                double x = posLeft + (*it)->margin().left();
-                double y = posTop  + (*it)->margin().top();
+                double width = preferred.width() + itemMargin.leftRight();
+                double height = posBottom - posTop;
 
-                posLeft += (*it)->preferredSize().width() + (*it)->margin().leftRight();
-
-                Gfx::SizeF itemSize( (*it)->preferredSize().width(),
-                                     (posBottom - posTop) -
-                                     (*it)->margin().topBottom() );
-
-                Gfx::PointF pos(x, y);
-
-                (*it)->move(pos);
-                (*it)->resize(itemSize);
+                onLayoutItem(*item, posLeft, posTop, width, height);
+                posLeft += width;
                 break;
             }
 
             case DockingLayout::Top:
             {
-                double x = posLeft + (*it)->margin().left();
-                double y = posTop  + (*it)->margin().top();
+                double width = posRight - posLeft;
+                double height = preferred.height() + itemMargin.topBottom();
 
-                posTop += (*it)->preferredSize().height() + (*it)->margin().topBottom();
-
-                Gfx::SizeF itemSize( (posRight - posLeft) - (*it)->margin().leftRight(),
-                                     (*it)->preferredSize().height() );
-
-                Gfx::PointF pos(x, y);
-
-                (*it)->move(pos);
-                (*it)->resize(itemSize);
-
+                onLayoutItem(*item, posLeft, posTop, width, height);
+                posTop += height;
                 break;
             }
 
             case DockingLayout::Right:
             {
-                posRight -= (*it)->preferredSize().width()  + (*it)->margin().right();
+                double width = preferred.width() + itemMargin.leftRight();
+                double height = posBottom - posTop;
 
-                double x = posRight;
-                double y = posTop + (*it)->margin().top();
-
-                posRight -=  (*it)->margin().left();
-
-                Gfx::SizeF itemSize( (*it)->preferredSize().width(),
-                                     (posBottom - posTop) -
-                                     (*it)->margin().topBottom() );
-
-                Gfx::PointF pos(x, y);
-
-                (*it)->move(pos);
-                (*it)->resize(itemSize);
+                posRight -= width;
+                onLayoutItem(*item, posRight, posTop, width, height);
                 break;
             }
 
             case DockingLayout::Bottom:
             {
-                //
-                // TODO: align preferred size also in all other cases
-                //
-                const Gfx::Scaling& scaling = (*it)->scaling();
+                double width = posRight - posLeft;
+                double height = preferred.height() + itemMargin.topBottom();
 
-                double preferredHeight = scaling.align( (*it)->preferredSize().height() );
-
-                posBottom -= preferredHeight + (*it)->margin().bottom();
-
-                double x = posLeft + (*it)->margin().left();
-                double y = posBottom;
-
-                posBottom -= (*it)->margin().top();
-
-                Gfx::SizeF itemSize( (posRight - posLeft) - (*it)->margin().leftRight(),
-                                     preferredHeight );
-
-                Gfx::PointF pos(x, y);
-
-                (*it)->move(pos);
-                (*it)->resize(itemSize);
+                posBottom -= height;
+                onLayoutItem(*item, posLeft, posBottom, width, height);
                 break;
             }
+
+            default:
+                break;
         }
     }
 
     if( ! hasFilled )
         return;
 
-    Gfx::SizeF fillSize(posRight - posLeft,
-                        posBottom - posTop);
+    double fillWidth = posRight - posLeft;
+    double fillHeight = posBottom - posTop;
 
-    for(it = controls().begin(); it != end; ++it)
+    for( Control* item : controls() )
     {
+        if( ! item->isVisible() )
+            continue;
 
-        const DockingOption* docking = (*it)->findOption<DockingOption>();
-        DockMode d = docking ? docking->value() : _defaultDocking;
+        if( dockMode(*item) != DockingLayout::Fill )
+            continue;
 
-        if(d == DockingLayout::Fill)
-        {
-            if( ! (*it)->isVisible() )
-                continue;
-
-            const Spacing& margin = (*it)->margin();
-
-            Gfx::PointF pos(posLeft + margin.left(),
-                            posTop + margin.top());
-
-            Gfx::SizeF itemSize( fillSize.width() - margin.leftRight(),
-                                 fillSize.height() - margin.topBottom()  );
-
-            (*it)->move(pos);
-            (*it)->resize(itemSize);
-        }
+        onLayoutItem(*item, posLeft, posTop, fillWidth, fillHeight);
     }
+}
+
+
+void DockingLayout::onLayoutItem(Control& item, double x, double y,
+                                 double width, double height)
+{
+    const Spacing& itemMargin = item.margin();
+
+    Gfx::PointF pos( x + itemMargin.left(),
+                     y + itemMargin.top() );
+
+    double itemWidth = std::max(0.0, width - itemMargin.leftRight());
+    double itemHeight = std::max(0.0, height - itemMargin.topBottom());
+
+    Gfx::SizeF itemSize(itemWidth, itemHeight);
+    itemSize = item.layoutSize(itemSize);
+
+    item.move(pos);
+    item.resize(itemSize);
 }
 
 } // namespace

@@ -192,7 +192,7 @@ class PT_FORMS_API ScrollBar : public Control
 
         /** @brief Measures the track, handle, and buttons.
         */
-        Gfx::SizeF onMeasure(const SizePolicy& s);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Updates the position from a pointer press or drag.
         */

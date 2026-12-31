@@ -42,6 +42,7 @@ MenuBar::MenuBar()
 : _layout(Direction::Left)
 , _currentItem(0)
 {
+    setSizePolicy( SizePolicy(SizePolicy::Fill, SizePolicy::Preferred) );
     Base::add(_layout);
 }
 
@@ -190,9 +191,7 @@ void MenuBar::onItemClicked(MenuItemBase& item)
         menuPos = item.toGlobal(menuPos);
         menu->move(menuPos);
 
-        Pt::Forms::SizePolicy policy(Pt::Forms::SizePolicy::Preferred, Pt::Forms::SizePolicy::Preferred);
-        //menu->setAutoSize(policy);
-        menu->autoSize(policy);
+        menu->autoSize();
 
         menu->setAbove(true);
         menu->show();
@@ -216,17 +215,17 @@ void MenuBar::onInvalidate()
 }
 
 
-Pt::Gfx::SizeF MenuBar::onMeasure(const Pt::Forms::SizePolicy& policy)
+Pt::Gfx::SizeF MenuBar::onMeasure(const Pt::Forms::SizeLimit& limit)
 {
-    double hspace = padding().leftRight() + _layout.margin().leftRight();
-    double vspace = padding().topBottom() + _layout.margin().topBottom();
+    const Spacing& layoutMargin = _layout.margin();
+    double hspace = padding().leftRight() + layoutMargin.leftRight();
+    double vspace = padding().topBottom() + layoutMargin.topBottom();
 
-    Pt::Forms::SizePolicy contentPolicy = policy;
-    contentPolicy.setWidth( policy.size().width() - hspace );
-    contentPolicy.setHeight( policy.size().height() - vspace );
-
-    _layout.measure(contentPolicy);
-    return _layout.preferredSize();
+    SizeLimit contentLimit = limit.inset(hspace, vspace);
+    Pt::Gfx::SizeF contentSize = _layout.measure(contentLimit);
+    contentSize.addWidth(hspace);
+    contentSize.addHeight(vspace);
+    return contentSize;
 }
 
 
@@ -234,19 +233,21 @@ void MenuBar::onLayout(const Pt::Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
+    const Spacing& layoutMargin = _layout.margin();
+    Pt::Gfx::PointF pos( padding().left() + layoutMargin.left(),
+                         padding().top() + layoutMargin.top() );
 
-    Pt::Gfx::PointF pos(padding().left() + _layout.margin().left(),
-                    padding().top()  + _layout.margin().top());
+    double hspace = padding().leftRight() + layoutMargin.leftRight();
+    double vspace = padding().topBottom() + layoutMargin.topBottom();
 
-    double hspace = padding().leftRight() + _layout.margin().leftRight();
-    double vspace = padding().topBottom() + _layout.margin().topBottom();
+    double cellWidth = std::max(0.0, rect.width() - hspace);
+    double cellHeight = std::max(0.0, rect.height() - vspace);
 
-    Pt::Gfx::SizeF size;
-    size.setWidth( rect.width() - hspace );
-    size.setHeight( rect.height() - vspace );
+    Pt::Gfx::SizeF cell(cellWidth, cellHeight);
+    Pt::Gfx::SizeF layoutSize = _layout.layoutSize(cell);
 
     _layout.move(pos);
-    _layout.resize(size);
+    _layout.resize(layoutSize);
 }
 
 

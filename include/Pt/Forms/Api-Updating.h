@@ -16,12 +16,44 @@
     Call %Control::relayout() after a content or policy change that affects
     size or geometry.
 
-    Layouting has two passes, not two pipelines. Measure is inside-out:
-    %Control::measure() / %onMeasure() compute a preferred size under a
-    %SizePolicy and cache it until content, policy, limits, or scaling
-    invalidate it. Layout is outside-in: %onLayout() assigns child geometry
-    in the available rectangle with %move() and %resize(). A layout event
-    then requests a repaint.
+    Layouting has two passes, not two pipelines. Measure is bottom-up
+    under top-down %SizeLimit bounds: %Control::measure() derives an
+    effective limit from the parent %SizeLimit, the control's %SizePolicy
+    (per-axis %Preferred, %Fixed, or %Fill sizing intent), and its
+    %Widget::sizeLimit(), calls %onMeasure(), applies that limit to the
+    measured content size, aligns to the pixel grid, and caches the result
+    until content, policy, limits, or scaling invalidate it.
+    Layout is top-down: %onLayout() assigns child geometry in the available
+    rectangle using %move(), %Control::layoutSize(), and %resize(). A
+    layout event then requests a repaint.
+
+    @par Measure and Layout Contract
+
+    Layouting separates four quantities: parent bounds (%SizeLimit), widget
+    limits (%Widget::sizeLimit()), child sizing intent (%SizePolicy), and
+    assigned geometry (%move() / %resize()).
+
+    During %Control::measure(), the control derives an effective %SizeLimit
+    from the parent limit and its own %SizePolicy (%Fixed axes become exact,
+    %Preferred axes clear the parent minimum, %Fill axes keep the parent
+    extent) and constrains it with %Widget::sizeLimit().apply() before
+    calling %onMeasure(). %onMeasure() returns only the intrinsic logical
+    content, padding, and chrome size. %Control::measure() applies the
+    effective limit via %SizeLimit::apply(), aligns to the physical pixel
+    grid, and caches the result until content, policy, limits, or scaling
+    invalidate it.
+
+    During %onLayout(), containers compute each visible child's cell and
+    assign `%child->resize( child->layoutSize(cell) )` so %Fixed and
+    %Preferred children keep their resolved dimensions while %Fill children
+    expand within their %sizeLimit(). %resize() never mutates %sizePolicy(),
+    and %onRescale() preserves logical %sizePolicy() dimensions without
+    cumulative rounding drift.
+
+    Controls default to `(%Fill, %Fill)`. Single-row or bar controls
+    (%MenuBar, %LineEdit, %SpinBox, %ComboBox, %Slider, %ProgressBar,
+    horizontal %ScrollBar) default to `(%Fill, %Preferred)`, and vertical
+    %ScrollBar defaults to `(%Preferred, %Fill)`.
 
     Painting is not synchronous. %Widget::repaint() queues a local dirty
     region. A %PaintEvent carries that rectangle down visible content after
@@ -53,7 +85,7 @@
     the surface.
 
     @code
-    Gfx::SizeF MyControl::onMeasure(const Pt::Forms::SizePolicy&)
+    Gfx::SizeF MyControl::onMeasure(const Pt::Forms::SizeLimit&)
     {
         return Gfx::SizeF(80, 24);
     }
@@ -63,7 +95,7 @@
         if(_content)
         {
             _content->move(rect.topLeft());
-            _content->resize(rect.size());
+            _content->resize( _content->layoutSize( rect.size() ) );
         }
     }
 

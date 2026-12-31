@@ -29,6 +29,7 @@
 #ifndef Pt_Forms_TabView_H
 #define Pt_Forms_TabView_H
 
+#include <Pt/Forms/Api.h>
 #include <Pt/Forms/Control.h>
 #include <Pt/Forms/TabViewStyler.h>
 #include <Pt/Forms/StackLayout.h>
@@ -259,7 +260,7 @@ class PT_FORMS_API TabView : public Control
 
         /** @brief Measures the tabs and current page.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places the tabs and current page in @a rect.
         */
@@ -281,29 +282,15 @@ class PT_FORMS_API TabView : public Control
                                    const Gfx::RectF& contentRect,
                                    const Gfx::RectF& activeTabRect,
                                    const TabViewState& state);
+    private:
+        Gfx::SizeF onMeasureTabs();
+
+        void onLayoutTabs(const Gfx::RectF& rect);
+
+        void onPaintTabs(PaintContext& context);
 
     private:
         std::size_t hitTab(const Gfx::PointF& pos) const;
-
-        /** @brief Measures all tab labels on @a surface.
-        */
-        Gfx::SizeF measureTabs(PaintSurface& surface);
-
-        /** @brief Lays out all tab labels within @a rect.
-        */
-        void layoutTabs(PaintSurface& surface, const Gfx::RectF& rect);
-
-        /** @brief Renders all tab labels with @a enabled state.
-        */
-        void renderTabs(PaintContext& context, bool enabled);
-
-        /** @brief Renders one tab label for @a state.
-        */
-        void renderTab(PaintContext& context,
-                       const Gfx::RectF& tabRect,
-                       const Pt::String& text,
-                       const Gfx::PointF& textPos,
-                       const TabViewItemState& state);
 
         const Gfx::RectF& currentTabRect() const;
 
@@ -313,9 +300,10 @@ class PT_FORMS_API TabView : public Control
         StackLayout              _stack;
         std::vector<TabViewItem> _tabs;
         std::size_t              _current;
+        Gfx::SizeF               _tabBarSize;
         Gfx::RectF               _tabBarRect;
 
-        TabViewStyler            _tabViewStyler;
+        TabViewStyler            _styler;
         bool                     _hasBackground;
         bool                     _hasFrame;
 };

@@ -175,7 +175,7 @@ class PT_FORMS_API Label : public Control
     protected:
         /** @brief Measures the caption or icon and the frame.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places the caption or icon in @a rect.
         */

@@ -97,9 +97,7 @@ void Menu::onItemTriggered(MenuItemBase& item)
         Pt::Gfx::PointF menuPos = item.toGlobal(topRight);
         menu->move(menuPos);
 
-        Pt::Forms::SizePolicy policy(Pt::Forms::SizePolicy::Preferred, Pt::Forms::SizePolicy::Preferred);
-        //menu->setAutoSize(policy);
-        menu->autoSize(policy);
+        menu->autoSize();
 
         menu->setAbove(true);
         menu->show();

@@ -52,8 +52,8 @@ class StubControl : public Control
         std::size_t measureCount() const
         { return _measureCount; }
 
-        const SizePolicy& lastPolicy() const
-        { return _lastPolicy; }
+        const SizeLimit& lastLimit() const
+        { return _lastLimit; }
 
         const Gfx::SizeF& lastResize() const
         { return _lastResize; }
@@ -62,15 +62,15 @@ class StubControl : public Control
         { onShow(shown); }
 
     protected:
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy)
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit)
         {
             ++_measureCount;
-            _lastPolicy = policy;
+            _lastLimit = limit;
 
-            if(_wrapArea > 0 && policy.width() > 0)
+            if( _wrapArea > 0 && limit.hasMaximumWidth() && limit.maximumWidth() > 0 )
             {
                 return Gfx::SizeF( _size.width(),
-                                   _wrapArea / policy.width() );
+                                   _wrapArea / limit.maximumWidth() );
             }
 
             return _size;
@@ -86,7 +86,7 @@ class StubControl : public Control
         Gfx::SizeF  _size;
         double      _wrapArea;
         std::size_t _measureCount;
-        SizePolicy  _lastPolicy;
+        SizeLimit   _lastLimit;
         Gfx::SizeF  _lastResize;
 };
 
@@ -129,6 +129,16 @@ class TableLayoutTest : public Unit::TestSuite
                                             &TableLayoutTest::LeftoverClamp);
             Unit::TestSuite::registerMethod("RemoveItem", *this,
                                             &TableLayoutTest::RemoveItem);
+            Unit::TestSuite::registerMethod("UnboundedFill", *this,
+                                            &TableLayoutTest::UnboundedFill);
+            Unit::TestSuite::registerMethod("AtMostFill", *this,
+                                            &TableLayoutTest::AtMostFill);
+            Unit::TestSuite::registerMethod("AtLeastFill", *this,
+                                            &TableLayoutTest::AtLeastFill);
+            Unit::TestSuite::registerMethod("BoundedFill", *this,
+                                            &TableLayoutTest::BoundedFill);
+            Unit::TestSuite::registerMethod("ChildPolicyInFillTrack", *this,
+                                            &TableLayoutTest::ChildPolicyInFillTrack);
         }
 
     protected:
@@ -142,9 +152,7 @@ class TableLayoutTest : public Unit::TestSuite
             table.addItem(top, 0, 0);
             table.addItem(bottom, 1, 0);
 
-            SizePolicy policy(SizePolicy::Preferred, SizePolicy::Preferred);
-            policy.setSize(1000, 1000);
-            table.measure(policy);
+            table.measure( SizeLimit::atMost(1000, 1000) );
 
             PT_UNIT_ASSERT_NEAR(table.preferredSize().width(), 80.0);
             PT_UNIT_ASSERT_NEAR(table.preferredSize().height(), 20.0);
@@ -162,9 +170,7 @@ class TableLayoutTest : public Unit::TestSuite
             table.addItem(preferred, 0, 0);
             table.addItem(fill, 1, 0);
 
-            SizePolicy policy(SizePolicy::Preferred, SizePolicy::Preferred);
-            policy.setSize(200, 200);
-            table.measure(policy);
+            table.measure( SizeLimit::exactly(200, 200) );
 
             PT_UNIT_ASSERT_NEAR(fill.preferredSize().height(), 160.0);
             PT_UNIT_ASSERT_NEAR(table.preferredSize().height(), 200.0);
@@ -186,12 +192,10 @@ class TableLayoutTest : public Unit::TestSuite
             table.addItem(preferred, 0, 0);
             table.addItem(flow, 1, 0);
 
-            SizePolicy policy(SizePolicy::Preferred, SizePolicy::Preferred);
-            policy.setSize(200, 200);
-            table.measure(policy);
+            table.measure( SizeLimit::exactly(200, 200) );
 
-            PT_UNIT_ASSERT_NEAR(inner.lastPolicy().height(), 160.0);
-            PT_UNIT_ASSERT(inner.lastPolicy().height() < 200.0);
+            PT_UNIT_ASSERT_NEAR(inner.lastLimit().maximumHeight(), 160.0);
+            PT_UNIT_ASSERT(inner.lastLimit().maximumHeight() < 200.0);
         }
 
         void Wrap()
@@ -205,11 +209,10 @@ class TableLayoutTest : public Unit::TestSuite
             table.setRow(0, TableLayout::Preferred);
             table.addItem(wrap, 0, 1);
 
-            SizePolicy policy(SizePolicy::Preferred, SizePolicy::Preferred);
-            policy.setSize(100, 1000);
-            table.measure(policy);
+            table.measure( SizeLimit().withExactWidth(100)
+                                      .withMaximumHeight(1000) );
 
-            PT_UNIT_ASSERT_NEAR(wrap.lastPolicy().width(), 70.0);
+            PT_UNIT_ASSERT_NEAR(wrap.lastLimit().maximumWidth(), 70.0);
             PT_UNIT_ASSERT_NEAR(table.preferredSize().height(), 10.0);
             PT_UNIT_ASSERT_NEAR(table.preferredSize().width(), 100.0);
         }
@@ -225,9 +228,7 @@ class TableLayoutTest : public Unit::TestSuite
             table.addItem(visible, 1, 0);
             hidden.setShown(false);
 
-            SizePolicy policy(SizePolicy::Preferred, SizePolicy::Preferred);
-            policy.setSize(1000, 1000);
-            table.measure(policy);
+            table.measure( SizeLimit::atMost(1000, 1000) );
 
             PT_UNIT_ASSERT_NEAR(table.preferredSize().height(), 10.0);
         }
@@ -244,9 +245,7 @@ class TableLayoutTest : public Unit::TestSuite
             table.addItem(top, 0, 0);
             table.addItem(bottom, 1, 0);
 
-            SizePolicy policy(SizePolicy::Preferred, SizePolicy::Preferred);
-            policy.setSize(100, 101);
-            table.measure(policy);
+            table.measure( SizeLimit::exactly(100, 101) );
 
             const double topH = top.preferredSize().height();
             const double bottomH = bottom.preferredSize().height();
@@ -266,9 +265,7 @@ class TableLayoutTest : public Unit::TestSuite
             table.addItem(preferred, 0, 0);
             table.addItem(fill, 1, 0);
 
-            SizePolicy policy(SizePolicy::Preferred, SizePolicy::Preferred);
-            policy.setSize(40, 40);
-            table.measure(policy);
+            table.measure( SizeLimit::exactly(40, 40) );
             table.layoutRect( Gfx::RectF(40, 40) );
 
             PT_UNIT_ASSERT(fill.lastResize().width() >= 0);
@@ -285,16 +282,131 @@ class TableLayoutTest : public Unit::TestSuite
             table.removeItem(item);
             PT_UNIT_ASSERT_NOTHROW( table.removeItem(item) );
 
-            SizePolicy policy(SizePolicy::Preferred, SizePolicy::Preferred);
-            policy.setSize(200, 200);
-            table.measure(policy);
+            SizeLimit limit = SizeLimit::atMost(200, 200);
+            table.measure(limit);
             PT_UNIT_ASSERT_NEAR(table.preferredSize().width(), 0.0);
             PT_UNIT_ASSERT_NEAR(table.preferredSize().height(), 0.0);
 
             table.addItem(item, 0, 0);
-            table.measure(policy);
+            table.measure(limit);
             PT_UNIT_ASSERT_NEAR(table.preferredSize().width(), 50.0);
             PT_UNIT_ASSERT_NEAR(table.preferredSize().height(), 50.0);
+        }
+
+        void UnboundedFill()
+        {
+            Application app;
+            TestTable table;
+            StubControl label( Gfx::SizeF(60, 24) );
+            StubControl editor( Gfx::SizeF(120, 30) );
+
+            table.setColumn(0, TableLayout::Preferred);
+            table.setColumn(1, TableLayout::Fill);
+            table.setRow(0, TableLayout::Fill);
+            table.addItem(label, 0, 0);
+            table.addItem(editor, 0, 1);
+
+            table.measure( SizeLimit::unbounded() );
+
+            PT_UNIT_ASSERT_NEAR(table.preferredSize().width(), 180.0);
+            PT_UNIT_ASSERT_NEAR(table.preferredSize().height(), 30.0);
+        }
+
+        void AtMostFill()
+        {
+            Application app;
+            TestTable table;
+            StubControl label( Gfx::SizeF(60, 24) );
+            StubControl editor( Gfx::SizeF(120, 30) );
+
+            table.setColumn(0, TableLayout::Preferred);
+            table.setColumn(1, TableLayout::Fill);
+            table.setRow(0, TableLayout::Fill);
+            table.addItem(label, 0, 0);
+            table.addItem(editor, 0, 1);
+
+            table.measure( SizeLimit::atMost(500, 400) );
+
+            PT_UNIT_ASSERT_NEAR(table.preferredSize().width(), 180.0);
+            PT_UNIT_ASSERT_NEAR(table.preferredSize().height(), 30.0);
+        }
+
+        void AtLeastFill()
+        {
+            Application app;
+            TestTable table;
+            StubControl label( Gfx::SizeF(60, 24) );
+            StubControl editor( Gfx::SizeF(100, 30) );
+
+            table.setColumn(0, TableLayout::Preferred);
+            table.setColumn(1, TableLayout::Fill);
+            table.setRow(0, TableLayout::Fill);
+            table.addItem(label, 0, 0);
+            table.addItem(editor, 0, 1);
+
+            // Short content expands Fill tracks to satisfy floor
+            table.measure( SizeLimit::atLeast(300, 200) );
+            PT_UNIT_ASSERT_NEAR(table.preferredSize().width(), 300.0);
+            PT_UNIT_ASSERT_NEAR(table.preferredSize().height(), 200.0);
+            PT_UNIT_ASSERT_NEAR(editor.preferredSize().width(), 240.0);
+            PT_UNIT_ASSERT_NEAR(editor.preferredSize().height(), 200.0);
+
+            // Content exceeding floor grows without clipping
+            StubControl big( Gfx::SizeF(400, 300) );
+            table.removeItem(editor);
+            table.addItem(big, 0, 1);
+            table.measure( SizeLimit::atLeast(300, 200) );
+            PT_UNIT_ASSERT_NEAR(table.preferredSize().width(), 460.0);
+            PT_UNIT_ASSERT_NEAR(table.preferredSize().height(), 300.0);
+        }
+
+        void BoundedFill()
+        {
+            Application app;
+            TestTable table;
+            StubControl item( Gfx::SizeF(100, 40) );
+
+            table.setColumn(0, TableLayout::Fill);
+            table.setRow(0, TableLayout::Fill);
+            table.addItem(item, 0, 0);
+
+            // Below min -> expands to min
+            table.measure( SizeLimit::bounded( Gfx::SizeF(200, 100), Gfx::SizeF(400, 300) ) );
+            PT_UNIT_ASSERT_NEAR(table.preferredSize().width(), 200.0);
+            PT_UNIT_ASSERT_NEAR(table.preferredSize().height(), 100.0);
+
+            // Above max -> capped at max
+            StubControl huge( Gfx::SizeF(600, 500) );
+            table.removeItem(item);
+            table.addItem(huge, 0, 0);
+            table.measure( SizeLimit::bounded( Gfx::SizeF(200, 100), Gfx::SizeF(400, 300) ) );
+            PT_UNIT_ASSERT_NEAR(table.preferredSize().width(), 400.0);
+            PT_UNIT_ASSERT_NEAR(table.preferredSize().height(), 300.0);
+        }
+
+        void ChildPolicyInFillTrack()
+        {
+            Application app;
+            TestTable table;
+            StubControl fixedChild( Gfx::SizeF(200, 200) );
+            fixedChild.setSizePolicy( SizePolicy::fixed(80, 24) );
+
+            StubControl prefChild( Gfx::SizeF(60, 20) );
+            prefChild.setSizePolicy( SizePolicy::preferred() );
+
+            table.setColumn(0, TableLayout::Fill);
+            table.setColumn(1, TableLayout::Fill);
+            table.setRow(0, TableLayout::Fill);
+            table.addItem(fixedChild, 0, 0);
+            table.addItem(prefChild, 0, 1);
+
+            table.measure( SizeLimit::exactly(400, 100) );
+            table.layoutRect( Gfx::RectF(400, 100) );
+
+            PT_UNIT_ASSERT_NEAR(fixedChild.lastResize().width(), 80.0);
+            PT_UNIT_ASSERT_NEAR(fixedChild.lastResize().height(), 24.0);
+            PT_UNIT_ASSERT_NEAR(prefChild.lastResize().width(), 60.0);
+            PT_UNIT_ASSERT_NEAR(prefChild.lastResize().height(), 20.0);
         }
 };
 

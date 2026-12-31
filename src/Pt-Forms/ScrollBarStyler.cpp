@@ -341,6 +341,26 @@ Gfx::SizeF ScrollBarStyler::measureFrame(PaintSurface& surface,
 }
 
 
+Gfx::SizeF ScrollBarStyler::measureTrack(PaintSurface& surface,
+                                         Direction direction) const
+{
+    if( ! _renderer )
+        return Gfx::SizeF();
+
+    return _renderer->measureTrack(surface, direction);
+}
+
+
+Gfx::SizeF ScrollBarStyler::measureHandle(PaintSurface& surface,
+                                          Direction direction) const
+{
+    if( ! _renderer )
+        return Gfx::SizeF();
+
+    return _renderer->measureHandle(surface, direction);
+}
+
+
 Gfx::SizeF ScrollBarStyler::measureButton(PaintSurface& surface,
                                           Direction direction) const
 {

@@ -248,9 +248,6 @@ void Label::onResizeEvent(const ResizeEvent& ev)
 void Label::setRenderer(PanelRenderer* renderer)
 {
     _styler.setRenderer(renderer);
-    _styler.bind(Application::instance().style(), Application::instance().styleOptions());
-
-    _iconInvalid = true;
     invalidate();
 }
 
@@ -262,7 +259,8 @@ void Label::onInvalidate()
     const StyleOptions& options = Application::instance().styleOptions();
     const Style& style = Application::instance().style();
 
-    _styler.bind(style, options);
+    if( _styler.bind(style, options) )
+        _iconInvalid = true;
 
     if(_iconInvalid)
     {
@@ -284,45 +282,49 @@ void Label::onInvalidate()
 }
 
 
-Gfx::SizeF Label::onMeasure(const SizePolicy& policy)
+Gfx::SizeF Label::onMeasure(const SizeLimit& limit)
 {
-    Gfx::SizeF contentSize;
+    double hspace = padding().leftRight();
+    double vspace = padding().topBottom();
 
     if( _text.empty() )
     {
-        if( _iconSize.isEmpty() )
-            _measuredIconSize = surface().scaling().toLogical(_pixmap.size());
-        else
-            _measuredIconSize = _iconSize;
+        _measuredIconSize = _iconSize.isEmpty() ? scaling().toLogical( _pixmap.size() )
+                                                : _iconSize;
 
-        contentSize = _measuredIconSize;
+        Gfx::SizeF paddedSize( _measuredIconSize.width() + hspace,
+                               _measuredIconSize.height() + vspace );
+        return _styler.measureFrame(surface(), paddedSize);
     }
-    else
+
+    _measuredIconSize = Gfx::SizeF();
+
+    const Painter* painter = _styler.textPainter(surface());
+    if( ! painter )
+        return _styler.measureFrame( surface(), Gfx::SizeF(hspace, vspace) );
+
+    const Gfx::FontMetrics fontMetrics = painter->fontMetrics();
+
+    TextBlock block;
+    block.setAdjustment( adjustment() );
+
+    Gfx::SizeF frameSize = _styler.measureFrame( surface(), Gfx::SizeF(0, 0) );
+
+    if( limit.hasMaximumWidth() )
     {
-        const Gfx::Scaling& scaling = surface().scaling();
-        const Painter* painter = _styler.textPainter(surface());
-        if(painter)
-        {
-            const Gfx::FontMetrics fontMetrics = painter->fontMetrics();
-
-            TextBlock block;
-            block.setAdjustment(adjustment());
-            block.setMaxWidth(policy.size().width());
-            block.setLineSpacing(scaling.align(fontMetrics.height() / 3.0));
-            block.layout(*painter, _text);
-
-            double w = block.size().width() + scaling.toLogical(0.5);
-            double h = block.size().height() + scaling.toLogical(0.5);
-
-            _measuredIconSize = Gfx::SizeF();
-            contentSize = Gfx::SizeF(scaling.align(w), scaling.align(h));
-        }
+        SizeLimit contentLimit = limit.inset( hspace + frameSize.width(),
+                                              vspace + frameSize.height() );
+        block.setMaxWidth( contentLimit.maximumWidth() );
     }
 
-    Gfx::SizeF paddedSize(contentSize.width() + padding().leftRight(),
-                          contentSize.height() + padding().topBottom());
+    block.setLineSpacing( scaling().align(fontMetrics.height() / 3.0) );
+    block.layout(*painter, _text);
 
-    return _styler.measureFrame(surface(), paddedSize);
+    double w = scaling().align( block.size().width() + scaling().toLogical(0.5) );
+    double h = scaling().align( block.size().height() + scaling().toLogical(0.5) );
+
+    return Gfx::SizeF( w + hspace + frameSize.width(),
+                       h + vspace + frameSize.height() );
 }
 
 
@@ -330,16 +332,16 @@ void Label::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
-    _contentRect = _styler.layoutFrame(surface(), Gfx::RectF(size()));
+    _contentRect = _styler.layoutFrame( surface(), Gfx::RectF( rect.size() ) );
 
     double left = _contentRect.left() + padding().left();
     double top = _contentRect.top() + padding().top();
     double contentWidth = _contentRect.width() - padding().leftRight();
     double contentHeight = _contentRect.height() - padding().topBottom();
 
-    Gfx::RectF innerRect(Gfx::PointF(left, top), Gfx::SizeF(contentWidth, contentHeight));
+    Gfx::RectF innerRect( Gfx::PointF(left, top), Gfx::SizeF(contentWidth, contentHeight) );
 
-    if(_text.empty())
+    if( _text.empty() )
     {
         double picW = _measuredIconSize.width();
         double picH = _measuredIconSize.height();
@@ -387,12 +389,11 @@ void Label::onLayout(const Gfx::RectF& rect)
                 break;
         }
 
-        _iconPos = surface().scaling().align( Gfx::PointF(innerRect.left() + x,
-                                                          innerRect.top() + y) );
+        _iconPos = scaling().align( Gfx::PointF(innerRect.left() + x,
+                                                innerRect.top() + y) );
     }
     else
     {
-        const Gfx::Scaling& scaling = surface().scaling();
         const Painter* painter = _styler.textPainter(surface());
         if( ! painter )
         {
@@ -402,12 +403,12 @@ void Label::onLayout(const Gfx::RectF& rect)
 
         const Gfx::FontMetrics fontMetrics = painter->fontMetrics();
 
-        _textBlock.setMaxWidth(innerRect.width());
+        _textBlock.setMaxWidth( std::max(0.0, innerRect.width()) );
         _textBlock.setAdjustment(adjustment());
-        _textBlock.setLineSpacing(scaling.align(fontMetrics.height() / 3.0));
+        _textBlock.setLineSpacing(scaling().align(fontMetrics.height() / 3.0));
         _textBlock.layout(*painter, _text);
 
-        double blockH = scaling.align(_textBlock.height());
+        double blockH = scaling().align(_textBlock.height());
         double y = 0;
 
         switch(static_cast<Pt::uint32_t>(_alignment))
@@ -432,7 +433,8 @@ void Label::onLayout(const Gfx::RectF& rect)
                 break;
         }
 
-        Gfx::PointF pos(innerRect.left(), innerRect.top() + y);
+        Gfx::PointF pos = scaling().align( Gfx::PointF(innerRect.left(),
+                                                       innerRect.top() + y) );
         _textBlock.setPosition(pos);
     }
 

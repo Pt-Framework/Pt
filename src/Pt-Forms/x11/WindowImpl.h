@@ -128,8 +128,7 @@ class WindowImpl : public WindowFrame
 
         virtual void onSetAbove(Window& w, bool above);
 
-        virtual void onSetSizeLimits(Window& w, const Gfx::SizeF& minSize, 
-                                                const Gfx::SizeF& maxSize);
+        virtual void onSetSizeLimits(Window& w, const SizeLimit& limit);
 
         virtual void onAutoCenter(Window& w, const Gfx::SizeF* size);
 

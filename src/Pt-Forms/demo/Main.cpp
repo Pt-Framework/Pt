@@ -108,7 +108,7 @@ class SimpleApp : public Pt::Connectable
 
             Pt::Forms::Workspace workspace;
             workspace.setName("Workspace");
-            workspace.setMinimumSize(Pt::Gfx::SizeF(500, 400) );
+            workspace.setSizeLimit( Pt::Forms::SizeLimit::atLeast(500, 400) );
             workspace.addWindow(w1);
 
             w1.move( Pt::Gfx::PointF(50, 50) );

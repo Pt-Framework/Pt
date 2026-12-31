@@ -148,22 +148,18 @@ void Form::onProcessLayoutEvent(const LayoutEvent& ev)
     //
     // 1. Pass: measure preferred size of contents
     //
-    Gfx::SizeF size = onProcessMeasure();
+    onProcessMeasure();
 
     //
     // 2. Pass: layout position and size of contents
     //
-    Gfx::RectF rect( position(), size );
-    onProcessLayout(rect);
+    onProcessLayout( bounds() );
 }
 
 
 Gfx::SizeF Form::onProcessMeasure()
 {
-    SizePolicy policy(SizePolicy::Fixed, SizePolicy::Fixed);
-    policy.setSize( size() );
-
-    return measure(policy);
+    return measure( SizeLimit::exactly( size() ) );
 }
 
 
@@ -171,36 +167,37 @@ void Form::onProcessLayout(const Gfx::RectF& rect)
 {
     onLayout(rect);
 
-    LayoutEvent lev(*_mainControl, bounds());
-    Application::instance().commitEvent(lev);
+    if(_mainControl)
+    {
+        LayoutEvent lev( *_mainControl, _mainControl->bounds() );
+        Application::instance().commitEvent(lev);
+    }
 }
 
 
-Gfx::SizeF Form::measure(const SizePolicy& policy)
+Gfx::SizeF Form::measure(const SizeLimit& limit)
 {
-    return onMeasure(policy);
+    return onMeasure(limit);
 }
 
 
-Gfx::SizeF Form::onMeasure(const SizePolicy& policy)
+Gfx::SizeF Form::onMeasure(const SizeLimit& limit)
 {
-    Gfx::SizeF size = _mainControl ? _mainControl->measure(policy)
-                                   : policy.size();
-    return size;
+    if(_mainControl)
+        return _mainControl->measure(limit);
+
+    return limit.apply( Gfx::SizeF(0, 0) );
 }
 
 
 void Form::onLayout(const Gfx::RectF& rect)
 {
-    if( _mainControl )
-    {
-        Gfx::PointF controlPos(0, 0);
-        Gfx::SizeF controlSize = rect.size();
+    if( ! _mainControl )
+        return;
 
-
-        _mainControl->move(controlPos);
-        _mainControl->resize(controlSize);
-    }
+    Gfx::SizeF mainSize = _mainControl->layoutSize( rect.size() );
+    _mainControl->move( Gfx::PointF(0, 0) );
+    _mainControl->resize(mainSize);
 }
 
 

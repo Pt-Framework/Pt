@@ -50,7 +50,7 @@ MenuBarItem::~MenuBarItem()
 
 
 
-Pt::Gfx::SizeF MenuBarItem::onMeasure(const  Pt::Forms::SizePolicy& policy)
+Pt::Gfx::SizeF MenuBarItem::onMeasure(const Pt::Forms::SizeLimit& /*limit*/)
 {
     Painter _painter(surface());
     _painter.setFont(_font);
@@ -100,7 +100,7 @@ void MenuBarItem::onPaint(PaintContext& context, const Pt::Gfx::RectF& rect)
     double textX = padding().left();
     double textY = (size().height() - fontMet.height()) / 2;
     textY += fontMet.ascent();
-    Pt::Gfx::PointF textPos(textX, textY);
+    Pt::Gfx::PointF textPos = scaling().align( Pt::Gfx::PointF(textX, textY) );
 
     Pt::Gfx::RectF mnemonicRect; // TODO
 

@@ -32,164 +32,237 @@
 #include <Pt/Forms/Api.h>
 #include <Pt/Gfx/Size.h>
 
+#include <algorithm>
+#include <cmath>
+
 namespace Pt {
 
 namespace Forms {
 
-/** @brief Constraint used when measuring a control.
+/** @brief Per-axis sizing intent of a control.
 
-    A %SizePolicy has a horizontal mode, a vertical mode, and an optional
-    size hint. %Control::measure() combines the parent policy with the
-    control's own policy.
+    A %SizePolicy declares how a %Control sizes itself along the horizontal
+    and vertical axes within the %SizeLimit offered by its parent. Each axis
+    selects %Preferred, %Fixed, or %Fill independently:
+
+    - %Fixed keeps the stored logical dimension regardless of parent bounds.
+    - %Preferred takes the intrinsic content size, ignores any parent lower
+      bound, and caps at the parent upper bound when bounded.
+    - %Fill clamps the intrinsic content size into the full parent interval:
+      it matches %SizeLimit::exactly(), satisfies %SizeLimit::atLeast() while
+      growing with content, stays within %SizeLimit::bounded(), caps at
+      %SizeLimit::atMost() without inflating, and uses intrinsic size under
+      %SizeLimit::unbounded().
+
+    The default policy is `(%Fill, %Fill)` with size `(0, 0)`. Changing a
+    mode via %setHorizontal(), %setVertical(), or %setMode() preserves the
+    stored logical dimensions. Dimensions stay in unaligned logical units
+    across DPI scale changes, and %operator== compares stored dimensions only
+    on axes whose mode is %Fixed.
 
     @ingroup Pt-Forms-Updating
 */
 class SizePolicy
 {
     public:
-        /** @brief Constraint applied to one axis.
+        /** @brief Sizing intent applied to one axis.
         */
         enum Mode
         {
-            /** @brief The axis is not constrained by this policy.
+            /** @brief Uses intrinsic content size capped by the parent upper bound.
             */
-            Any = 0,
+            Preferred = 0,
 
-            /** @brief The axis uses the preferred size.
+            /** @brief Uses the stored logical dimension regardless of parent bounds.
             */
-            Preferred = 1,
+            Fixed = 1,
 
-            /** @brief The axis is capped by the policy size.
+            /** @brief Fills within the parent interval from min to max.
             */
-            Maximum = 2,
-
-            /** @brief The axis uses the policy size.
-            */
-            Fixed = 3,
+            Fill = 2
         };
 
     public:
-        /** @brief Creates a policy with unconstrained axes.
+        /** @brief Creates a policy with %Fill on both axes and zero size.
         */
         SizePolicy()
-        : _horizontalMode(Any)
-        , _verticalMode(Any)
+        : _horizontal(Fill)
+        , _vertical(Fill)
         { }
 
         /** @brief Creates a policy with @a horizontal and @a vertical modes.
         */
         SizePolicy(Mode horizontal, Mode vertical)
-        : _horizontalMode(horizontal)
-        , _verticalMode(vertical)
+        : _horizontal(horizontal)
+        , _vertical(vertical)
         { }
 
-        /** @brief Returns the horizontal mode.
+        /** @brief Creates a policy with modes and stored logical @a size.
+        */
+        SizePolicy(Mode horizontal, Mode vertical, const Gfx::SizeF& size)
+        : _horizontal(horizontal)
+        , _vertical(vertical)
+        , _size( std::max(0.0, size.width()), std::max(0.0, size.height()) )
+        { }
+
+        /** @brief Creates a policy with %Fill on both axes.
+        */
+        static SizePolicy fill()
+        {
+            return SizePolicy(Fill, Fill);
+        }
+
+        /** @brief Creates a policy with %Preferred on both axes.
+        */
+        static SizePolicy preferred()
+        {
+            return SizePolicy(Preferred, Preferred);
+        }
+
+        /** @brief Creates a policy with %Fixed on both axes using @a size.
+        */
+        static SizePolicy fixed(const Gfx::SizeF& size)
+        {
+            return SizePolicy(Fixed, Fixed, size);
+        }
+
+        /** @brief Creates a policy with %Fixed on both axes using @a width and @a height.
+        */
+        static SizePolicy fixed(double width, double height)
+        {
+            return SizePolicy( Fixed, Fixed, Gfx::SizeF(width, height) );
+        }
+
+        /** @brief Returns the horizontal sizing mode.
         */
         Mode horizontal() const
         {
-            return _horizontalMode;
+            return _horizontal;
         }
 
-        /** @brief Sets the horizontal mode to @a m.
+        /** @brief Sets the horizontal mode to @a mode without altering stored size.
         */
-        void setHorizontal(Mode m)
+        void setHorizontal(Mode mode)
         {
-            _horizontalMode = m;
+            _horizontal = mode;
         }
 
-        /** @brief Returns the vertical mode.
+        /** @brief Sets the horizontal mode to @a mode and stored width to @a width.
+        */
+        void setHorizontal(Mode mode, double width)
+        {
+            _horizontal = mode;
+            setWidth(width);
+        }
+
+        /** @brief Returns the vertical sizing mode.
         */
         Mode vertical() const
         {
-            return _verticalMode;
+            return _vertical;
         }
 
-        /** @brief Sets the vertical mode to @a m.
+        /** @brief Sets the vertical mode to @a mode without altering stored size.
         */
-        void setVertical(Mode m)
+        void setVertical(Mode mode)
         {
-            _verticalMode = m;
+            _vertical = mode;
         }
 
-        /** @brief Sets both modes to @a horizontal and @a vertical.
+        /** @brief Sets the vertical mode to @a mode and stored height to @a height.
+        */
+        void setVertical(Mode mode, double height)
+        {
+            _vertical = mode;
+            setHeight(height);
+        }
+
+        /** @brief Sets both modes without altering stored size.
         */
         void setMode(Mode horizontal, Mode vertical)
         {
-            _horizontalMode = horizontal;
-            _verticalMode = vertical;
+            _horizontal = horizontal;
+            _vertical = vertical;
         }
 
-        /** @brief Returns the size hint.
+        /** @brief Returns the stored logical size.
         */
         const Gfx::SizeF& size() const
         {
-            return _sizeHint;
+            return _size;
         }
 
-        /** @brief Sets the size hint to @a hint.
+        /** @brief Sets the stored logical size, clamping negative values to `0.0`.
         */
-        void setSize(const Gfx::SizeF& hint)
+        void setSize(const Gfx::SizeF& size)
         {
-            _sizeHint = hint;
+            setSize( size.width(), size.height() );
         }
 
-        /** @brief Sets the size hint to @a w by @a h.
+        /** @brief Sets the stored logical width and height, clamping negative values to `0.0`.
         */
-        void setSize(double w, double h)
+        void setSize(double width, double height)
         {
-            _sizeHint.set(w, h);
+            _size.set( std::max(0.0, width), std::max(0.0, height) );
         }
 
-        /** @brief Returns the width hint.
+        /** @brief Returns the stored logical width.
         */
         double width() const
         {
-            return _sizeHint.width();
+            return _size.width();
         }
 
-        /** @brief Sets the width hint to @a w.
+        /** @brief Sets the stored logical width, clamping negative values to `0.0`.
         */
-        void setWidth(double w)
+        void setWidth(double width)
         {
-            _sizeHint.setWidth(w);
+            _size.setWidth( std::max(0.0, width) );
         }
 
-        /** @brief Returns the height hint.
+        /** @brief Returns the stored logical height.
         */
         double height() const
         {
-            return _sizeHint.height();
+            return _size.height();
         }
 
-        /** @brief Sets the height hint to @a h.
+        /** @brief Sets the stored logical height, clamping negative values to `0.0`.
         */
-        void setHeight(double h)
+        void setHeight(double height)
         {
-            _sizeHint.setHeight(h);
+            _size.setHeight( std::max(0.0, height) );
         }
 
-        /** @brief Returns true when both policies compare equal.
+        /** @brief Returns true when modes and all %Fixed dimensions compare equal.
         */
-        bool operator== (const SizePolicy& s) const
+        bool operator==(const SizePolicy& other) const
         {
-            return _horizontalMode == s._horizontalMode &&
-                   _verticalMode == s._verticalMode &&
-                   _sizeHint.isEqual(s._sizeHint);
+            if(_horizontal != other._horizontal || _vertical != other._vertical)
+                return false;
+
+            if(_horizontal == Fixed &&
+               std::abs(_size.width() - other._size.width()) > Gfx::FloatNearlyZero)
+                return false;
+
+            if(_vertical == Fixed &&
+               std::abs(_size.height() - other._size.height()) > Gfx::FloatNearlyZero)
+                return false;
+
+            return true;
         }
 
         /** @brief Returns true when the policies differ.
         */
-        bool operator!= (const SizePolicy& s) const
+        bool operator!=(const SizePolicy& other) const
         {
-            return _horizontalMode != s._horizontalMode ||
-                   _verticalMode != s._verticalMode ||
-                   ! _sizeHint.isEqual(s._sizeHint);
+            return ! (*this == other);
         }
 
     private:
-        Mode       _horizontalMode;
-        Mode       _verticalMode;
-        Gfx::SizeF _sizeHint;
+        Mode       _horizontal;
+        Mode       _vertical;
+        Gfx::SizeF _size;
 };
 
 } // namespace

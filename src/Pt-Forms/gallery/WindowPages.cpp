@@ -107,7 +107,7 @@ WorkspacePage::WorkspacePage()
 
     _workspace.addWindow(_childA);
     _workspace.addWindow(_childB);
-    _workspace.setMinimumSize( Gfx::SizeF(400, 300) );
+    _workspace.setSizeLimit( SizeLimit::atLeast(400, 300) );
 
     setBody(_workspace, false);
 

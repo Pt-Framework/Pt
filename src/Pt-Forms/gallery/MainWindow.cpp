@@ -94,8 +94,8 @@ MainWindow::MainWindow()
     _navLayout.addItem(_navList, DockingLayout::Fill);
     _navPanel.setContent(&_navLayout);
 
-    SizePolicy navPolicy(SizePolicy::Fixed, SizePolicy::Any);
-    navPolicy.setWidth(220);
+    SizePolicy navPolicy;
+    navPolicy.setHorizontal(SizePolicy::Fixed, 220);
     _navPanel.setSizePolicy(navPolicy);
 
     addPage(_overview, false);

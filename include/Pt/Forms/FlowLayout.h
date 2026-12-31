@@ -42,9 +42,10 @@ namespace Forms {
 
     %Direction::Left and %Direction::Right place children on a horizontal
     axis. %Direction::Top and %Direction::Bottom place them on a vertical
-    axis. Each child keeps its preferred size on the flow axis and stretches
-    on the cross axis. %setCenter() packs the group in the remaining space.
-    %setReverse() visits children in reverse order along the same direction.
+    axis. Each child keeps its preferred size on the flow axis and sizes
+    within the cross axis via %Control::layoutSize(). %setCenter() packs
+    the visible group in the remaining space. %setReverse() visits children
+    in reverse order along the same direction.
 
     @code
     Direction::Left                 Direction::Top
@@ -106,24 +107,26 @@ class PT_FORMS_API FlowLayout : public Layout
     protected:
         /** @brief Measures children along the flow axis.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places children along the flow direction.
         */
         virtual void onLayout(const Gfx::RectF& rect);
 
     private:
-        Gfx::SizeF onMeasureHorizontal(const SizePolicy& policy);
+        Gfx::SizeF onMeasureHorizontal(const SizeLimit& limit);
 
-        Gfx::SizeF onMeasureVertical(const SizePolicy& policy);
+        Gfx::SizeF onMeasureVertical(const SizeLimit& limit);
 
-        void onLayoutLeft(const Gfx::RectF& rect, bool center);
+        double itemsWidth() const;
 
-        void onLayoutRight(const Gfx::RectF& rect, bool center);
+        double itemsHeight() const;
 
-        void onLayoutTop(const Gfx::RectF& rect, bool center);
+        template <typename Iter>
+        void onLayoutHorizontal(Iter begin, Iter end, double posX, double innerHeight);
 
-        void onLayoutBottom(const Gfx::RectF& rect, bool center);
+        template <typename Iter>
+        void onLayoutVertical(Iter begin, Iter end, double posY, double innerWidth);
 
     private:
         Direction _direction;

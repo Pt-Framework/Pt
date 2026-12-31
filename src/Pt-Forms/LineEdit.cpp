@@ -48,6 +48,7 @@ LineEdit::LineEdit()
 , _echoMode(Normal)
 , _spacing(0)
 {
+    setSizePolicy( SizePolicy(SizePolicy::Fill, SizePolicy::Preferred) );
     setFocusPolicy(Control::AcceptFocus);
 }
 
@@ -273,13 +274,6 @@ void LineEdit::setFontSlant(Gfx::Font::Slant slant)
 void LineEdit::setRenderer(LineEditRenderer* renderer)
 {
     _styler.setRenderer(renderer);
-
-    const Application& application = Application::instance();
-    _styler.bind(application.style(), application.styleOptions());
-
-    _textRect = Gfx::RectF();
-    _cursorRect = Gfx::RectF();
-
     invalidate();
 }
 
@@ -314,13 +308,23 @@ void LineEdit::onInvalidate()
 }
 
 
-Gfx::SizeF LineEdit::onMeasure(const SizePolicy& policy)
+Gfx::SizeF LineEdit::onMeasure(const SizeLimit& limit)
 {
-    Gfx::SizeF contentSize(policy.width(), 0);
-    Gfx::SizeF sz = _styler.measureFrame(surface(), contentSize);
+    Base::onMeasure(limit);
 
-    return Gfx::SizeF( sz.width() + padding().leftRight(),
-                       sz.height() + padding().topBottom() );
+    Gfx::SizeF contentSize;
+    const Painter* painter = _styler.textPainter(surface());
+    if(painter)
+    {
+        Gfx::FontMetrics fm = painter->fontMetrics();
+        double textHeight = fm.ascent() + fm.descent();
+        contentSize.set(textHeight * 8.0, textHeight);
+    }
+
+    Gfx::SizeF frameSize = _styler.measureFrame(surface(), contentSize);
+
+    return Gfx::SizeF( frameSize.width() + padding().leftRight(),
+                       frameSize.height() + padding().topBottom() );
 }
 
 
@@ -328,7 +332,8 @@ void LineEdit::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
-    _textRect = _styler.layoutFrame( surface(), Gfx::RectF(size()) );
+    Gfx::RectF layoutRect( rect.size() );
+    _textRect = _styler.layoutFrame(surface(), layoutRect);
 
     _editor.setPosition( _textRect.topLeft() );
     _editor.setSize( _textRect.size() );

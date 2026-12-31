@@ -27,7 +27,6 @@
 */
 
 #include <Pt/Forms/CanvasLayout.h>
-#include <Pt/Forms/PaintContext.h>
 
 namespace Pt {
 
@@ -45,8 +44,11 @@ CanvasLayout::~CanvasLayout()
 
 void CanvasLayout::addItem(Control& control, const LayoutParams& params)
 {
-    add(control);
+    if(control.parent() != this)
+        add(control);
+
     _items[&control] = params;
+    relayout();
 }
 
 
@@ -72,32 +74,41 @@ void CanvasLayout::onRemoveControl(Control& control)
 }
 
 
-Gfx::SizeF CanvasLayout::onMeasure(const SizePolicy& policy)
+Gfx::SizeF CanvasLayout::onMeasure(const SizeLimit& limit)
 {
-    Base::onMeasure(policy);
+    Base::onMeasure(limit);
 
-    Gfx::SizeF size;
+    Gfx::SizeF contentSize;
 
-    ItemMap::iterator it;
-    for(it = _items.begin(); it != _items.end(); ++it)
+    for( const auto& entry : _items )
     {
-        Control* control = it->first;
-        control->measure(policy);
+        Control* item = entry.first;
+        if( ! item->isVisible() )
+            continue;
 
-        const LayoutParams& params = it->second;
-        double w = params.position().x() + params.size().width();
-        double h = params.position().y() + params.size().height();
-        
-        if( w > size.width() )
-            size.setWidth(w);
+        const LayoutParams& params = entry.second;
+        bool hasExplicitSize = ! params.size().isEmpty();
 
-        if( h > size.height() )
-            size.setHeight(h);
+        SizeLimit itemLimit = SizeLimit::unbounded();
+        if(hasExplicitSize)
+            itemLimit = SizeLimit::exactly( params.size() );
+
+        const Gfx::SizeF& measured = item->measure(itemLimit);
+        Gfx::SizeF itemSize = hasExplicitSize ? params.size() : measured;
+
+        double right = params.position().x() + itemSize.width();
+        double bottom = params.position().y() + itemSize.height();
+
+        if( right > contentSize.width() )
+            contentSize.setWidth(right);
+
+        if( bottom > contentSize.height() )
+            contentSize.setHeight(bottom);
     }
 
-    size.addWidth( padding().leftRight() );
-    size.addHeight( padding().topBottom() );
-    return size;
+    contentSize.addWidth( padding().leftRight() );
+    contentSize.addHeight( padding().topBottom() );
+    return contentSize;
 }
 
 
@@ -105,17 +116,23 @@ void CanvasLayout::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
-    ItemMap::iterator it;
-    for(it = _items.begin(); it != _items.end(); ++it)
+    for( const auto& entry : _items )
     {
-        Control* control = it->first;
-        const LayoutParams& params = it->second;
-        
-        double x = params.position().x() + padding().left();
-        double y = params.position().y() + padding().top();
+        Control* item = entry.first;
+        if( ! item->isVisible() )
+            continue;
 
-        control->move( Gfx::PointF(x, y) );
-        control->resize( params.size() );
+        const LayoutParams& params = entry.second;
+
+        Gfx::PointF pos( params.position().x() + padding().left(),
+                         params.position().y() + padding().top() );
+
+        bool hasExplicitSize = ! params.size().isEmpty();
+        Gfx::SizeF itemSize = hasExplicitSize ? params.size()
+                                              : item->preferredSize();
+
+        item->move(pos);
+        item->resize(itemSize);
     }
 }
 

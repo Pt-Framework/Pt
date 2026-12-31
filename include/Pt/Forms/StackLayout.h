@@ -29,6 +29,7 @@
 #ifndef Pt_Forms_StackLayout_H
 #define Pt_Forms_StackLayout_H
 
+#include <Pt/Forms/Api.h>
 #include <Pt/Forms/Layout.h>
 #include <Pt/Signal.h>
 #include <vector>
@@ -40,9 +41,10 @@ namespace Forms {
 /** @brief Shows one child at a time.
 
     Added children are hidden until %setCurrent() selects an index. The
-    current child fills the padded bounds minus its margin. The preferred
-    size is the largest preferred child size. %current() is %NoIndex until
-    a child is selected.
+    current child is sized via %Control::layoutSize() within the padded
+    bounds minus its margin. The preferred size is the largest preferred
+    child size (including child margins) plus padding. %current() is
+    %NoIndex until a child is selected.
 
     @code
     +------------------+
@@ -137,7 +139,7 @@ class PT_FORMS_API StackLayout : public Layout
 
         /** @brief Measures the largest preferred child size.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Assigns the padded bounds to the current child.
         */

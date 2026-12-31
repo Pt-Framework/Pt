@@ -17,9 +17,10 @@
     Keep each child alive until it is detached.
 
     Layouting follows the cycle in @ref Pt-Forms-Page-Updating. Measure runs
-    inside-out under a %SizePolicy. Layout runs outside-in and assigns child
-    geometry with %move() and %resize(). A layout implements those passes for
-    its policy. %Control::padding() is the inner inset of the layout. A
+    bottom-up under top-down %SizeLimit bounds and each child's %SizePolicy.
+    Layout runs top-down and assigns child geometry with %move(),
+    %Control::layoutSize(), and %resize(). A layout implements those passes
+    for its policy. %Control::padding() is the inner inset of the layout. A
     child's %Control::margin() is the outer gap around that child. Invisible
     children are skipped.
 

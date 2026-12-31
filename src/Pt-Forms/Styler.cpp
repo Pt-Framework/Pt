@@ -51,6 +51,8 @@ void Styler::init(Renderer* renderer)
 {
     _isRenderer = renderer != 0;
     _renderer.reset(renderer);
+    _styleGeneration = StyleOptions::InvalidGeneration;
+    _optionsGeneration = StyleOptions::InvalidGeneration;
 }
 
 

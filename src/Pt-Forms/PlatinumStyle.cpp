@@ -946,27 +946,15 @@ void PlatinumSpinBoxRenderer::onReset(const StyleOptions& options)
 }
 
 
-Gfx::SizeF PlatinumSpinBoxRenderer::onMeasureFrame(PaintSurface& surface,
+Gfx::SizeF PlatinumSpinBoxRenderer::onMeasureFrame(PaintSurface& /*surface*/,
                                                    const Gfx::SizeF& contentSize)
 {
-    _textPainter.begin(surface);
-    _textPainter.setFont(_font);
-
-    Gfx::FontMetrics fm = _textPainter.fontMetrics();
-    double textHeight = fm.ascent() + fm.descent();
-    double entryHeight = textHeight + 2 * _inset;
-    double buttonHeight = entryHeight;
-
     double entryWidth = contentSize.width() + 2 * _inset;
+    double entryHeight = contentSize.height() + 2 * _inset;
+    double buttonWidth = entryHeight;
 
-    double height = entryHeight;
-
-    if(buttonHeight > height)
-        height = buttonHeight;
-
-    double width = entryWidth + 2 * height;
-
-    return Gfx::SizeF(width, height);
+    double width = entryWidth + 2 * buttonWidth;
+    return Gfx::SizeF(width, entryHeight);
 }
 
 
@@ -1263,22 +1251,17 @@ void PlatinumLineEditRenderer::onReset(const StyleOptions& options)
 }
 
 
-Gfx::SizeF PlatinumLineEditRenderer::onMeasureFrame(PaintSurface& surface,
-                                                 const Gfx::SizeF& contentSize)
+Gfx::SizeF PlatinumLineEditRenderer::onMeasureFrame(PaintSurface& /*surface*/,
+                                                   const Gfx::SizeF& contentSize)
 {
-    _textPainter.begin(surface);
-    _textPainter.setFont( _font );
-
-    Gfx::FontMetrics fm = _textPainter.fontMetrics();
-    double textHeight = fm.ascent() + fm.descent();
-    double entryHeight = textHeight + 2 * _inset;
     double entryWidth = contentSize.width() + 2 * _inset;
+    double entryHeight = contentSize.height() + 2 * _inset;
     return Gfx::SizeF(entryWidth, entryHeight);
 }
 
 
 Gfx::RectF PlatinumLineEditRenderer::onLayoutFrame(PaintSurface& /*surface*/,
-                                                const Gfx::RectF& rect)
+                                                   const Gfx::RectF& rect)
 {
     double w = rect.width() - 2 * _inset;
     double h = rect.height() - 2 * _inset;
@@ -1443,20 +1426,10 @@ void PlatinumProgressBarRenderer::onReset(const StyleOptions& options)
 }
 
 
-Gfx::SizeF PlatinumProgressBarRenderer::onMeasureFrame(PaintSurface& surface,
+Gfx::SizeF PlatinumProgressBarRenderer::onMeasureFrame(PaintSurface& /*surface*/,
                                                         const Gfx::SizeF& contentSize)
 {
-    _textPainter.begin(surface);
-
-    Gfx::SizeF barSz = onMeasureBar(surface);
-    Gfx::SizeF outerSz = barSz;
-
-    if (contentSize.width() > outerSz.width())
-        outerSz.setWidth(contentSize.width());
-    if (contentSize.height() > outerSz.height())
-        outerSz.setHeight(contentSize.height());
-
-    return outerSz;
+    return contentSize;
 }
 
 
@@ -1610,15 +1583,14 @@ void PlatinumSliderRenderer::onReset(const StyleOptions& options)
 Gfx::SizeF PlatinumSliderRenderer::onMeasureFrame(PaintSurface& /*surface*/,
                                                    const Gfx::SizeF& contentSize)
 {
-    double handleHeight = 17.0;
-    return Gfx::SizeF(contentSize.width(), handleHeight);
+    return contentSize;
 }
 
 
 Gfx::SizeF PlatinumSliderRenderer::onMeasureTrack(PaintSurface& /*surface*/)
 {
     double trackHeight = 5.0;
-    return Gfx::SizeF(0.0, trackHeight);
+    return Gfx::SizeF(100.0, trackHeight);
 }
 
 
@@ -1745,15 +1717,10 @@ void PlatinumScrollBarRenderer::onReset(const StyleOptions& options)
 
 
 Gfx::SizeF PlatinumScrollBarRenderer::onMeasureFrame(PaintSurface& /*surface*/,
-                                                      const Gfx::SizeF& contentSize,
-                                                      Direction direction)
+                                                     const Gfx::SizeF& contentSize,
+                                                     Direction /*direction*/)
 {
-    double thickness = 16.0;
-
-    if( direction == Direction::Top || direction == Direction::Bottom )
-        return Gfx::SizeF(thickness, contentSize.height());
-
-    return Gfx::SizeF(contentSize.width(), thickness);
+    return contentSize;
 }
 
 
@@ -2408,22 +2375,15 @@ void PlatinumComboBoxRenderer::onReset(const StyleOptions& options)
 }
 
 
-Gfx::SizeF PlatinumComboBoxRenderer::onMeasureFrame(PaintSurface& surface,
+Gfx::SizeF PlatinumComboBoxRenderer::onMeasureFrame(PaintSurface& /*surface*/,
                                                      const Gfx::SizeF& contentSize)
 {
-    _textPainter.begin(surface);
-    _textPainter.setFont(_font);
-
-    Gfx::FontMetrics fm = _textPainter.fontMetrics();
-    double textHeight = fm.ascent() + fm.descent();
-    double entryHeight = textHeight + 2 * _inset;
-    double buttonWidth = entryHeight;
     double entryWidth = contentSize.width() + 2 * _inset;
+    double entryHeight = contentSize.height() + 2 * _inset;
+    double buttonWidth = entryHeight;
 
     double width = entryWidth + buttonWidth;
-    double height = entryHeight;
-
-    return Gfx::SizeF(width, height);
+    return Gfx::SizeF(width, entryHeight);
 }
 
 

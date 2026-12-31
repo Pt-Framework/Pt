@@ -88,13 +88,13 @@ WindowManager& Workspace::windowManager()
 }
 
 
-Control* Workspace::content() 
+Control* Workspace::content()
 {
     return _content;
 }
 
 
-const Control* Workspace::content()  const 
+const Control* Workspace::content()  const
 {
     return _content;
 }
@@ -179,12 +179,20 @@ void Workspace::onRelayoutRequest(WorkspaceManager& wm)
 }
 
 
-Gfx::SizeF Workspace::onMeasure(const SizePolicy& policy)
+Gfx::SizeF Workspace::onMeasure(const SizeLimit& limit)
 {
-    if(_content)
-        return _content->measure(policy);
+    if( ! _content )
+        return Gfx::SizeF( padding().leftRight(), padding().topBottom() );
 
-    return policy.size();
+    const Spacing& contentMargin = _content->margin();
+    double hspace = padding().leftRight() + contentMargin.leftRight();
+    double vspace = padding().topBottom() + contentMargin.topBottom();
+
+    SizeLimit contentLimit = limit.inset(hspace, vspace);
+    Gfx::SizeF contentSize = _content->measure(contentLimit);
+    contentSize.addWidth(hspace);
+    contentSize.addHeight(vspace);
+    return contentSize;
 }
 
 
@@ -204,21 +212,24 @@ void Workspace::onLayout(const Gfx::RectF& rect)
 
     Control::onLayout(rect);
 
-    if(_content)
-    {
-        Gfx::PointF pos(padding().left() + _content->margin().left(), 
-                        padding().top()  + _content->margin().top());
-        
-        double hspace = padding().leftRight() + _content->margin().leftRight();
-        double vspace = padding().topBottom() + _content->margin().topBottom();
+    if( ! _content )
+        return;
 
-        Gfx::SizeF size;
-        size.setWidth( rect.width() - hspace );
-        size.setHeight( rect.height() - vspace );
+    const Spacing& contentMargin = _content->margin();
+    Gfx::PointF pos( padding().left() + contentMargin.left(),
+                     padding().top() + contentMargin.top() );
 
-        _content->move(pos);
-        _content->resize(size);
-    }
+    double hspace = padding().leftRight() + contentMargin.leftRight();
+    double vspace = padding().topBottom() + contentMargin.topBottom();
+
+    double cellWidth = std::max(0.0, rect.width() - hspace);
+    double cellHeight = std::max(0.0, rect.height() - vspace);
+
+    Gfx::SizeF cell(cellWidth, cellHeight);
+    Gfx::SizeF contentSize = _content->layoutSize(cell);
+
+    _content->move(pos);
+    _content->resize(contentSize);
 }
 
 

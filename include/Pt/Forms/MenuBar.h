@@ -136,7 +136,7 @@ class PT_FORMS_API MenuBar : public Control
 
         virtual void onInvalidate();
 
-        virtual Pt::Gfx::SizeF onMeasure(const Pt::Forms::SizePolicy& policy);
+        virtual Pt::Gfx::SizeF onMeasure(const Pt::Forms::SizeLimit& limit);
 
         virtual void onLayout(const Pt::Gfx::RectF& rect);
 

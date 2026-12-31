@@ -164,7 +164,7 @@ class PT_FORMS_API CheckBox : public Button
     protected:
         /** @brief Measures the checkable area, caption, and frame.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places the checkable area, caption, and mnemonic in @a rect.
         */

@@ -6,7 +6,7 @@ description: "Forms invalidation, layout, painting, graphics backends, and pixma
   `include/Pt/Forms/Api-Updating.h`
 - Invalidate a widget or handle InvalidateEvent to schedule a redraw:
   `include/Pt/Forms/InvalidateEvent.h`
-- Handle MeasureEvent, LayoutEvent, and RescaleEvent for measure/layout/DPI-rescale passes:
+- Handle LayoutEvent, and RescaleEvent for measure/layout/DPI-rescale passes:
   `include/Pt/Forms/LayoutEvent.h`
 - Handle PaintEvent and its dirty rectangle:
   `include/Pt/Forms/PaintEvent.h`
@@ -20,5 +20,7 @@ description: "Forms invalidation, layout, painting, graphics backends, and pixma
   `include/Pt/Forms/Pixmap.h`
 - Implement GraphicsBackend to create pixmap implementations and enumerate fonts:
   `include/Pt/Forms/GraphicsBackend.h`
-- Configure SizePolicy Mode and size hints used by Control::measure():
+- Express min/max layout bounds for Control::measure() and Widget::sizeLimit():
+  `include/Pt/Forms/SizeLimit.h`
+- Configure per-axis Control sizing intent (Preferred, Fixed, Fill) and logical size:
   `include/Pt/Forms/SizePolicy.h`

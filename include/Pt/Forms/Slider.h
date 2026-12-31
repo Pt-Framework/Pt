@@ -176,7 +176,7 @@ class PT_FORMS_API Slider : public Control
     protected:
         /** @brief Measures the track, handle, and frame.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Binds the styler.
         */

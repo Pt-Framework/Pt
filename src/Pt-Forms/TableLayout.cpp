@@ -27,9 +27,7 @@
 */
 
 #include <Pt/Forms/TableLayout.h>
-#include <Pt/Forms/PaintContext.h>
 #include <algorithm>
-#include <cmath>
 
 namespace Pt {
 
@@ -59,7 +57,7 @@ void TableLayout::addItem(Control& control, std::size_t row, std::size_t col)
     if( cols > _columnSizes.size() )
         _columnSizes.resize(cols);
 
-    std::size_t currentCols = _rows.empty() ? 0 : _rows.back().size();
+    std::size_t currentCols = columnCount();
 
     if(cols < currentCols)
         cols = currentCols;
@@ -67,11 +65,10 @@ void TableLayout::addItem(Control& control, std::size_t row, std::size_t col)
     if( rows > _rows.size() )
         _rows.resize(rows);
 
-    std::vector<Row>::iterator it;
-    for(it = _rows.begin(); it != _rows.end(); ++it)
+    for( Row& r : _rows )
     {
-        if( cols > it->size() )
-            it->resize(cols);
+        if( cols > r.size() )
+            r.resize(cols);
     }
 
     add(control);
@@ -87,16 +84,15 @@ void TableLayout::removeItem(Control& control)
 
 void TableLayout::onRemoveControl(Control& control)
 {
-    std::vector<Row>::iterator rit;
-    for(rit = _rows.begin(); rit != _rows.end(); ++rit)
+    Base::onRemoveControl(control);
+
+    for( Row& row : _rows )
     {
-        Row::iterator it;
-        for(it = rit->begin(); it != rit->end(); ++it)
+        for( Control*& item : row )
         {
-            Control* item = (*it);
             if(item == &control)
             {
-                *it = 0;
+                item = 0;
                 break;
             }
         }
@@ -123,6 +119,12 @@ void TableLayout::setRow(std::size_t row, SizeMode mode, double size)
 
     _rowSizes.at(row) = SizeInfo(mode, size);
     relayout();
+}
+
+
+std::size_t TableLayout::columnCount() const
+{
+    return _rows.empty() ? 0 : _rows.front().size();
 }
 
 
@@ -156,184 +158,198 @@ TableLayout::SizeMode TableLayout::rowMode(std::size_t row) const
 }
 
 
-void TableLayout::measureItem(Control& item,
-                               SizeMode colMode,
-                               SizeMode rowMode,
-                               double width,
-                               double height)
+double TableLayout::preferredColumnWidth(std::size_t column) const
 {
-    SizePolicy::Mode hMode = SizePolicy::Preferred;
-    SizePolicy::Mode vMode = SizePolicy::Preferred;
+    double maxWidth = 0.0;
 
-    if(colMode == Fixed || colMode == Fill)
-        hMode = SizePolicy::Fixed;
+    for(std::size_t row = 0; row < _rows.size(); ++row)
+    {
+        Control* item = cell(row, column);
+        if( ! item || ! item->isVisible() )
+            continue;
 
-    if(rowMode == Fixed || rowMode == Fill)
-        vMode = SizePolicy::Fixed;
+        double width = item->preferredSize().width() +
+                       item->margin().leftRight();
+        maxWidth = std::max(maxWidth, width);
+    }
 
-    SizePolicy itemPolicy(hMode, vMode);
-    itemPolicy.setWidth( std::max(0.0, width - item.margin().leftRight()) );
-    itemPolicy.setHeight( std::max(0.0, height - item.margin().topBottom()) );
-    item.measure(itemPolicy);
+    return maxWidth;
 }
 
 
-void TableLayout::computeTracks(std::vector<double>& tracks,
-                                 const std::vector<SizeInfo>& infos,
-                                 std::size_t count,
-                                 double content,
-                                 bool horizontal) const
+double TableLayout::preferredRowHeight(std::size_t row) const
 {
-    tracks.assign(count, 0.0);
+    double maxHeight = 0.0;
+    std::size_t cols = columnCount();
 
+    for(std::size_t col = 0; col < cols; ++col)
+    {
+        Control* item = cell(row, col);
+        if( ! item || ! item->isVisible() )
+            continue;
+
+        double height = item->preferredSize().height() +
+                        item->margin().topBottom();
+        maxHeight = std::max(maxHeight, height);
+    }
+
+    return maxHeight;
+}
+
+
+void TableLayout::onLayoutFill(std::vector<double>& sizes,
+                               const std::vector<SizeInfo>& infos,
+                               double totalSize) const
+{
     std::size_t fillCount = 0;
-    double used = 0;
+    std::size_t lastFill = sizes.size();
+    double used = 0.0;
 
-    for(std::size_t i = 0; i < count; ++i)
+    for(std::size_t i = 0; i < sizes.size(); ++i)
     {
         SizeMode mode = i < infos.size() ? infos[i].mode() : Preferred;
-
         if(mode == Fill)
         {
             ++fillCount;
-            continue;
-        }
-
-        if(mode == Fixed)
-        {
-            tracks[i] = infos[i].size();
+            lastFill = i;
         }
         else
         {
-            double size = 0;
-
-            if(horizontal)
-            {
-                for(std::size_t row = 0; row < _rows.size(); ++row)
-                {
-                    Control* item = cell(row, i);
-                    if( ! item || ! item->isVisible() )
-                        continue;
-
-                    double w = item->preferredSize().width() +
-                               item->margin().leftRight();
-                    size = std::max(size, w);
-                }
-            }
-            else
-            {
-                std::size_t nCols = _rows.empty() ? 0 : _rows.front().size();
-                for(std::size_t col = 0; col < nCols; ++col)
-                {
-                    Control* item = cell(i, col);
-                    if( ! item || ! item->isVisible() )
-                        continue;
-
-                    double h = item->preferredSize().height() +
-                               item->margin().topBottom();
-                    size = std::max(size, h);
-                }
-            }
-
-            tracks[i] = size;
+            used += sizes[i];
         }
-
-        used += tracks[i];
     }
 
-    const double leftover = std::max(0.0, content - used);
-    const double fillSize = fillCount > 0 ? leftover / fillCount : 0.0;
+    double leftover = std::max(0.0, totalSize - used);
+    double fillSize = fillCount > 0 ? leftover / fillCount : 0.0;
 
-    std::size_t lastFill = count;
-    for(std::size_t i = 0; i < count; ++i)
+    for(std::size_t i = 0; i < sizes.size(); ++i)
     {
         SizeMode mode = i < infos.size() ? infos[i].mode() : Preferred;
         if(mode == Fill)
-        {
-            tracks[i] = fillSize;
-            lastFill = i;
-        }
+            sizes[i] = fillSize;
 
-        tracks[i] = scaling().align(tracks[i]);
+        sizes[i] = scaling().align(sizes[i]);
     }
 
     if(fillCount > 0)
     {
-        double others = 0;
-        for(std::size_t i = 0; i < count; ++i)
+        double others = 0.0;
+        for(std::size_t i = 0; i < sizes.size(); ++i)
         {
             if(i != lastFill)
-                others += tracks[i];
+                others += sizes[i];
         }
 
-        tracks[lastFill] = std::max(0.0, content - others);
+        sizes[lastFill] = std::max(0.0, totalSize - others);
     }
 }
 
 
-Gfx::SizeF TableLayout::onMeasure(const SizePolicy& policy)
+bool TableLayout::onMeasureFill(std::vector<double>& sizes,
+                                const std::vector<SizeInfo>& infos,
+                                double minSize) const
 {
-    const double contentWidth =
-        std::max(0.0, policy.width() - padding().leftRight());
-    const double contentHeight =
-        std::max(0.0, policy.height() - padding().topBottom());
+    if(minSize <= 0.0)
+        return false;
 
-    const std::size_t nRows = _rows.size();
-    const std::size_t nCols = nRows == 0 ? 0 : _rows.front().size();
+    std::size_t fillCount = 0;
+    std::size_t lastFill = sizes.size();
+    double total = 0.0;
 
-    double fixedWidth = 0;
-    for(std::size_t col = 0; col < nCols; ++col)
+    for(std::size_t i = 0; i < sizes.size(); ++i)
     {
-        if(columnMode(col) == Fixed)
-            fixedWidth += _columnSizes[col].size();
-    }
+        total += sizes[i];
 
-    double fixedHeight = 0;
-    for(std::size_t row = 0; row < nRows; ++row)
-    {
-        if(rowMode(row) == Fixed)
-            fixedHeight += _rowSizes[row].size();
-    }
-
-    const double preferredHintW = std::max(0.0, contentWidth - fixedWidth);
-    const double preferredHintH = std::max(0.0, contentHeight - fixedHeight);
-
-    for(std::size_t row = 0; row < nRows; ++row)
-    {
-        const SizeMode rMode = rowMode(row);
-        const SizeMode measureRowMode = rMode == Fill ? Preferred : rMode;
-        const double rowHint = rMode == Fixed ? _rowSizes[row].size()
-                                              : preferredHintH;
-
-        for(std::size_t col = 0; col < nCols; ++col)
+        SizeMode mode = i < infos.size() ? infos[i].mode() : Preferred;
+        if(mode == Fill)
         {
-            const SizeMode cMode = columnMode(col);
-            if(cMode == Fill)
-                continue;
-
-            Control* item = cell(row, col);
-            if( ! item || ! item->isVisible() )
-                continue;
-
-            const double colHint = cMode == Fixed ? _columnSizes[col].size()
-                                                  : preferredHintW;
-            measureItem(*item, cMode, measureRowMode, colHint, rowHint);
+            ++fillCount;
+            lastFill = i;
         }
     }
 
-    std::vector<double> colTracks;
-    computeTracks(colTracks, _columnSizes, nCols, contentWidth, true);
+    if(fillCount == 0 || total >= minSize)
+        return false;
 
-    for(std::size_t row = 0; row < nRows; ++row)
+    double missing = minSize - total;
+    double addPerItem = missing / fillCount;
+    double originalLast = sizes[lastFill];
+
+    for(std::size_t i = 0; i < sizes.size(); ++i)
     {
-        const SizeMode rMode = rowMode(row);
-        if(rMode == Fill)
+        SizeMode mode = i < infos.size() ? infos[i].mode() : Preferred;
+        if(mode == Fill)
+            sizes[i] = scaling().align(sizes[i] + addPerItem);
+    }
+
+    double others = 0.0;
+    for(std::size_t i = 0; i < sizes.size(); ++i)
+    {
+        if(i != lastFill)
+            others += sizes[i];
+    }
+
+    double remaining = minSize - others;
+    sizes[lastFill] = std::max(originalLast, remaining);
+    return true;
+}
+
+
+void TableLayout::onLayoutColumns(std::vector<double>& widths,
+                                  double innerWidth) const
+{
+    std::size_t cols = columnCount();
+    widths.assign(cols, 0.0);
+
+    for(std::size_t col = 0; col < cols; ++col)
+    {
+        SizeMode mode = columnMode(col);
+        if(mode == Fixed)
+            widths[col] = _columnSizes[col].size();
+        else if(mode == Preferred)
+            widths[col] = preferredColumnWidth(col);
+    }
+
+    onLayoutFill(widths, _columnSizes, innerWidth);
+}
+
+
+void TableLayout::onLayoutRows(std::vector<double>& heights,
+                               double innerHeight) const
+{
+    std::size_t rows = _rows.size();
+    heights.assign(rows, 0.0);
+
+    for(std::size_t row = 0; row < rows; ++row)
+    {
+        SizeMode mode = rowMode(row);
+        if(mode == Fixed)
+            heights[row] = _rowSizes[row].size();
+        else if(mode == Preferred)
+            heights[row] = preferredRowHeight(row);
+    }
+
+    onLayoutFill(heights, _rowSizes, innerHeight);
+}
+
+
+void TableLayout::onMeasureFillColumns(const SizeLimit& baseLimit,
+                                       const std::vector<double>& columnWidths)
+{
+    std::size_t rows = _rows.size();
+    std::size_t cols = columnCount();
+
+    for(std::size_t row = 0; row < rows; ++row)
+    {
+        SizeMode mode = rowMode(row);
+        if(mode == Fill)
             continue;
 
-        const double rowHint = rMode == Fixed ? _rowSizes[row].size()
-                                              : preferredHintH;
+        SizeLimit rowLimit = baseLimit;
+        if(mode == Fixed)
+            rowLimit = baseLimit.withExactHeight( _rowSizes[row].size() );
 
-        for(std::size_t col = 0; col < nCols; ++col)
+        for(std::size_t col = 0; col < cols; ++col)
         {
             if(columnMode(col) != Fill)
                 continue;
@@ -342,39 +358,266 @@ Gfx::SizeF TableLayout::onMeasure(const SizePolicy& policy)
             if( ! item || ! item->isVisible() )
                 continue;
 
-            measureItem(*item, Fill, rMode, colTracks[col], rowHint);
+            SizeLimit cellLimit = rowLimit.withExactWidth(columnWidths[col]);
+            SizeLimit itemLimit = cellLimit.inset( item->margin() );
+            item->measure(itemLimit);
         }
     }
+}
 
-    std::vector<double> rowTracks;
-    computeTracks(rowTracks, _rowSizes, nRows, contentHeight, false);
 
-    for(std::size_t row = 0; row < nRows; ++row)
+void TableLayout::onMeasureFillRows(const std::vector<double>& columnWidths,
+                                    const std::vector<double>& rowHeights)
+{
+    std::size_t rows = _rows.size();
+    std::size_t cols = columnCount();
+
+    for(std::size_t row = 0; row < rows; ++row)
     {
         if(rowMode(row) != Fill)
             continue;
 
-        for(std::size_t col = 0; col < nCols; ++col)
+        SizeLimit rowLimit = SizeLimit().withExactHeight(rowHeights[row]);
+
+        for(std::size_t col = 0; col < cols; ++col)
         {
             Control* item = cell(row, col);
             if( ! item || ! item->isVisible() )
                 continue;
 
-            measureItem(*item, columnMode(col), Fill,
-                        colTracks[col], rowTracks[row]);
+            SizeMode colMode = columnMode(col);
+            SizeLimit cellLimit = rowLimit;
+            if(colMode == Fixed || colMode == Fill)
+                cellLimit = rowLimit.withExactWidth(columnWidths[col]);
+            else
+                cellLimit = rowLimit.withMaximumWidth(columnWidths[col]);
+
+            SizeLimit itemLimit = cellLimit.inset( item->margin() );
+            item->measure(itemLimit);
+        }
+    }
+}
+
+
+void TableLayout::onMeasureColumns(const SizeLimit& innerLimit,
+                                   const SizeLimit& prefLimit,
+                                   double fixedHeight,
+                                   std::vector<double>& columnWidths)
+{
+    std::size_t rows = _rows.size();
+    std::size_t cols = columnCount();
+
+    if( innerLimit.hasExactWidth() )
+    {
+        onLayoutColumns( columnWidths, innerLimit.maximumWidth() );
+        onMeasureFillColumns(prefLimit, columnWidths);
+        return;
+    }
+
+    columnWidths.assign(cols, 0.0);
+    std::size_t fillCount = 0;
+    double usedWidth = 0.0;
+
+    for(std::size_t col = 0; col < cols; ++col)
+    {
+        SizeMode mode = columnMode(col);
+        if(mode == Fill)
+        {
+            ++fillCount;
+            continue;
+        }
+
+        double width = mode == Fixed ? _columnSizes[col].size()
+                                     : preferredColumnWidth(col);
+        columnWidths[col] = scaling().align(width);
+        usedWidth += columnWidths[col];
+    }
+
+    if(fillCount == 0)
+        return;
+
+    SizeLimit fillLimit = innerLimit.inset(usedWidth, fixedHeight);
+    fillLimit = fillLimit.withMinimumWidth(0.0);
+    fillLimit = fillLimit.withMinimumHeight(0.0);
+
+    for(std::size_t row = 0; row < rows; ++row)
+    {
+        SizeLimit rowLimit = fillLimit;
+        if(rowMode(row) == Fixed)
+            rowLimit = fillLimit.withExactHeight( _rowSizes[row].size() );
+
+        for(std::size_t col = 0; col < cols; ++col)
+        {
+            if(columnMode(col) != Fill)
+                continue;
+
+            Control* item = cell(row, col);
+            if( ! item || ! item->isVisible() )
+                continue;
+
+            SizeLimit itemLimit = rowLimit.inset( item->margin() );
+            item->measure(itemLimit);
         }
     }
 
-    Gfx::SizeF contentSize;
-    for(std::size_t col = 0; col < nCols; ++col)
+    for(std::size_t col = 0; col < cols; ++col)
     {
-        contentSize.addWidth(colTracks[col]);
+        if(columnMode(col) != Fill)
+            continue;
+
+        double width = preferredColumnWidth(col);
+        columnWidths[col] = scaling().align(width);
     }
 
-    for(std::size_t row = 0; row < nRows; ++row)
+    if( onMeasureFill( columnWidths, _columnSizes, innerLimit.minimumWidth() ) )
+        onMeasureFillColumns(prefLimit, columnWidths);
+}
+
+
+void TableLayout::onMeasureRows(const SizeLimit& innerLimit,
+                                const std::vector<double>& columnWidths,
+                                std::vector<double>& rowHeights)
+{
+    std::size_t rows = _rows.size();
+    std::size_t cols = columnCount();
+
+    if( innerLimit.hasExactHeight() )
     {
-        contentSize.addHeight(rowTracks[row]);
+        onLayoutRows( rowHeights, innerLimit.maximumHeight() );
+        onMeasureFillRows(columnWidths, rowHeights);
+        return;
     }
+
+    rowHeights.assign(rows, 0.0);
+    std::size_t fillCount = 0;
+    double usedHeight = 0.0;
+
+    for(std::size_t row = 0; row < rows; ++row)
+    {
+        SizeMode mode = rowMode(row);
+        if(mode == Fill)
+        {
+            ++fillCount;
+            continue;
+        }
+
+        double height = mode == Fixed ? _rowSizes[row].size()
+                                      : preferredRowHeight(row);
+        rowHeights[row] = scaling().align(height);
+        usedHeight += rowHeights[row];
+    }
+
+    if(fillCount == 0)
+        return;
+
+    SizeLimit fillLimit = innerLimit.inset(0.0, usedHeight);
+    fillLimit = fillLimit.withUnboundedWidth();
+    fillLimit = fillLimit.withMinimumHeight(0.0);
+
+    for(std::size_t row = 0; row < rows; ++row)
+    {
+        if(rowMode(row) != Fill)
+            continue;
+
+        for(std::size_t col = 0; col < cols; ++col)
+        {
+            Control* item = cell(row, col);
+            if( ! item || ! item->isVisible() )
+                continue;
+
+            SizeMode colMode = columnMode(col);
+            SizeLimit cellLimit = fillLimit;
+            if(colMode == Fixed || colMode == Fill)
+                cellLimit = fillLimit.withExactWidth(columnWidths[col]);
+            else
+                cellLimit = fillLimit.withMaximumWidth(columnWidths[col]);
+
+            SizeLimit itemLimit = cellLimit.inset( item->margin() );
+            item->measure(itemLimit);
+        }
+    }
+
+    for(std::size_t row = 0; row < rows; ++row)
+    {
+        if(rowMode(row) != Fill)
+            continue;
+
+        double height = preferredRowHeight(row);
+        rowHeights[row] = scaling().align(height);
+    }
+
+    if( onMeasureFill( rowHeights, _rowSizes, innerLimit.minimumHeight() ) )
+        onMeasureFillRows(columnWidths, rowHeights);
+}
+
+
+Gfx::SizeF TableLayout::onMeasure(const SizeLimit& limit)
+{
+    Base::onMeasure(limit);
+
+    SizeLimit innerLimit = limit.inset( padding() );
+
+    std::size_t rows = _rows.size();
+    std::size_t cols = columnCount();
+
+    double fixedWidth = 0.0;
+    for(std::size_t col = 0; col < cols; ++col)
+    {
+        if(columnMode(col) == Fixed)
+            fixedWidth += _columnSizes[col].size();
+    }
+
+    double fixedHeight = 0.0;
+    for(std::size_t row = 0; row < rows; ++row)
+    {
+        if(rowMode(row) == Fixed)
+            fixedHeight += _rowSizes[row].size();
+    }
+
+    SizeLimit prefLimit = innerLimit.inset(fixedWidth, fixedHeight);
+    prefLimit = prefLimit.withMinimumWidth(0.0);
+    prefLimit = prefLimit.withMinimumHeight(0.0);
+
+    // Pass 1: measure all non-Fill columns across all rows
+    for(std::size_t row = 0; row < rows; ++row)
+    {
+        SizeLimit rowLimit = prefLimit;
+        if(rowMode(row) == Fixed)
+            rowLimit = prefLimit.withExactHeight( _rowSizes[row].size() );
+
+        for(std::size_t col = 0; col < cols; ++col)
+        {
+            SizeMode colMode = columnMode(col);
+            if(colMode == Fill)
+                continue;
+
+            Control* item = cell(row, col);
+            if( ! item || ! item->isVisible() )
+                continue;
+
+            SizeLimit cellLimit = rowLimit;
+            if(colMode == Fixed)
+                cellLimit = rowLimit.withExactWidth( _columnSizes[col].size() );
+
+            SizeLimit itemLimit = cellLimit.inset( item->margin() );
+            item->measure(itemLimit);
+        }
+    }
+
+    // Pass 2: resolve column widths and measure Fill columns
+    std::vector<double> columnWidths;
+    onMeasureColumns(innerLimit, prefLimit, fixedHeight, columnWidths);
+
+    // Pass 3: resolve row heights and measure Fill rows
+    std::vector<double> rowHeights;
+    onMeasureRows(innerLimit, columnWidths, rowHeights);
+
+    Gfx::SizeF contentSize;
+    for( double width : columnWidths )
+        contentSize.addWidth(width);
+
+    for( double height : rowHeights )
+        contentSize.addHeight(height);
 
     contentSize.addWidth( padding().leftRight() );
     contentSize.addHeight( padding().topBottom() );
@@ -386,48 +629,55 @@ void TableLayout::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
-    const double contentWidth =
-        std::max(0.0, rect.width() - padding().leftRight());
-    const double contentHeight =
-        std::max(0.0, rect.height() - padding().topBottom());
+    double innerWidth = std::max(0.0, rect.width() - padding().leftRight());
+    double innerHeight = std::max(0.0, rect.height() - padding().topBottom());
 
-    const std::size_t nRows = _rows.size();
-    const std::size_t nCols = nRows == 0 ? 0 : _rows.front().size();
+    std::size_t rows = _rows.size();
+    std::size_t cols = columnCount();
 
-    std::vector<double> colTracks;
-    std::vector<double> rowTracks;
-    computeTracks(colTracks, _columnSizes, nCols, contentWidth, true);
-    computeTracks(rowTracks, _rowSizes, nRows, contentHeight, false);
+    std::vector<double> columnWidths;
+    std::vector<double> rowHeights;
+    onLayoutColumns(columnWidths, innerWidth);
+    onLayoutRows(rowHeights, innerHeight);
 
     double y = padding().top();
-    for(std::size_t row = 0; row < nRows; ++row)
+    for(std::size_t row = 0; row < rows; ++row)
     {
         double x = padding().left();
-        const double rowSize = rowTracks[row];
+        double rowHeight = rowHeights[row];
 
-        for(std::size_t col = 0; col < nCols; ++col)
+        for(std::size_t col = 0; col < cols; ++col)
         {
-            const double columnSize = colTracks[col];
+            double columnWidth = columnWidths[col];
             Control* item = cell(row, col);
 
             if( item && item->isVisible() )
-            {
-                Gfx::PointF pos( x + item->margin().left(),
-                                 y + item->margin().top() );
+                onLayoutItem(*item, x, y, columnWidth, rowHeight);
 
-                Gfx::SizeF size(
-                    std::max(0.0, columnSize - item->margin().leftRight()),
-                    std::max(0.0, rowSize - item->margin().topBottom()) );
-
-                item->move(pos);
-                item->resize(size);
-            }
-
-            x += columnSize;
+            x += columnWidth;
         }
 
-        y += rowSize;
+        y += rowHeight;
     }
+}
+
+
+void TableLayout::onLayoutItem(Control& item, double x, double y,
+                               double width, double height)
+{
+    const Spacing& itemMargin = item.margin();
+
+    Gfx::PointF pos( x + itemMargin.left(),
+                     y + itemMargin.top() );
+
+    double itemWidth = std::max(0.0, width - itemMargin.leftRight());
+    double itemHeight = std::max(0.0, height - itemMargin.topBottom());
+
+    Gfx::SizeF itemSize(itemWidth, itemHeight);
+    itemSize = item.layoutSize(itemSize);
+
+    item.move(pos);
+    item.resize(itemSize);
 }
 
 } // namespace

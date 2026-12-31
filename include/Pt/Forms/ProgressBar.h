@@ -182,7 +182,7 @@ class PT_FORMS_API ProgressBar : public Control
 
         /** @brief Measures the track and frame.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places the track and filled portion in @a rect.
         */

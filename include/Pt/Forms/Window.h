@@ -34,7 +34,7 @@
 #include <Pt/Forms/Form.h>
 #include <Pt/Forms/Pixmap.h>
 #include <Pt/Forms/WindowType.h>
-#include <Pt/Forms/SizePolicy.h>
+#include <Pt/Forms/SizeLimit.h>
 #include <Pt/Forms/ActivateEvent.h>
 #include <Pt/Forms/CloseEvent.h>
 #include <Pt/Forms/ResizeEvent.h>
@@ -76,8 +76,8 @@ class PaintEvent;
     applies pending configuration when that connection is made.
 
     %move() and %resize() request normal-window geometry. %autoSize() measures
-    the content with a %SizePolicy, while %autoCenter() asks the current frame
-    to choose a position in its manager's available area. A manual move or
+    the content with a %SizeLimit bounded by %sizeLimit(), while %autoCenter()
+    asks the current frame to choose a position in its manager's available area. A manual move or
     resize returns the window to the normal state and can end the corresponding
     automatic behavior. %setAbove() controls stacking within the current
     manager; it is not an operating-system-wide always-on-top guarantee.
@@ -183,15 +183,15 @@ class PT_FORMS_API Window : public Form
         */
         void autoCenter();
 
-        /** @brief Enables automatic sizing with @a policy.
+        /** @brief Enables automatic sizing with @a limit.
 
             A connected window is measured immediately and requests the
             resulting size. Subsequent measurement and layout can update the
             size as its content changes.
         */
-        void autoSize(const SizePolicy& policy);
+        void autoSize(const SizeLimit& limit);
 
-        /** @brief Enables automatic sizing with preferred width and height.
+        /** @brief Enables automatic sizing with unbounded limits.
         */
         void autoSize();
 
@@ -299,9 +299,9 @@ class PT_FORMS_API Window : public Form
         */
         virtual void onProcessLayout(const Gfx::RectF& rect);
 
-        /** @brief Measures the content with @a policy.
+        /** @brief Measures the content with @a limit bounded by %sizeLimit().
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Lays out the content in @a rect.
         */
@@ -371,8 +371,7 @@ class PT_FORMS_API Window : public Form
 
         /** @brief Applies and forwards the size limits to the current frame.
         */
-        virtual void onSetSizeLimits(const Gfx::SizeF& minSize,
-                                     const Gfx::SizeF& maxSize);
+        virtual void onSetSizeLimits(const SizeLimit& limit);
 
     //
     // invalidation
@@ -578,7 +577,7 @@ class PT_FORMS_API Window : public Form
         Gfx::PointF                  _requestedPosition;
         Gfx::SizeF                   _requestedSize;
 
-        SizePolicy                   _autoSizePolicy;
+        SizeLimit                    _autoSizeLimit;
         bool                         _autoSize;
         Gfx::SizeF                   _lastAutoSize;
         bool                         _autoCenter;

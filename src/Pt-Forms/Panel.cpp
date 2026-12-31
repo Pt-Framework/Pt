@@ -168,9 +168,6 @@ void Panel::onRescaleEvent(const RescaleEvent& ev)
 void Panel::setRenderer(PanelRenderer* renderer)
 {
     _styler.setRenderer(renderer);
-    _styler.bind(Application::instance().style(), Application::instance().styleOptions());
-
-    _iconInvalid = true;
     invalidate();
 }
 
@@ -182,7 +179,8 @@ void Panel::onInvalidate()
     const StyleOptions& options = Application::instance().styleOptions();
     const Style& style = Application::instance().style();
 
-    _styler.bind(style, options);
+    if( _styler.bind(style, options) )
+        _iconInvalid = true;
 
     if(_iconInvalid)
     {
@@ -204,46 +202,37 @@ void Panel::onInvalidate()
 }
 
 
-Gfx::SizeF Panel::onMeasure(const SizePolicy& policy)
+Gfx::SizeF Panel::onMeasure(const SizeLimit& limit)
 {
-    Gfx::SizeF contentSize;
-
-    if(_content)
-    {
-        double hspace = padding().leftRight() + _content->margin().leftRight();
-        double vspace = padding().topBottom() + _content->margin().topBottom();
-
-        SizePolicy contentPolicy = policy;
-        contentPolicy.setWidth(policy.size().width() - hspace);
-        contentPolicy.setHeight(policy.size().height() - vspace);
-
-        _content->measure(contentPolicy);
-        contentSize.setWidth(_content->preferredSize().width() + hspace);
-        contentSize.setHeight(_content->preferredSize().height() + vspace);
-    }
+    if( _picture.empty() )
+        _measuredIconSize = Gfx::SizeF();
+    else if( _iconSize.isEmpty() )
+        _measuredIconSize = scaling().toLogical( _picture.size() );
     else
+        _measuredIconSize = _iconSize;
+
+    if( ! _content )
     {
-        contentSize.setWidth(padding().leftRight());
-        contentSize.setHeight(padding().topBottom());
+        Gfx::SizeF contentSize( std::max( padding().leftRight(), _measuredIconSize.width() ),
+                                std::max( padding().topBottom(), _measuredIconSize.height() ) );
+        return _styler.measureFrame(surface(), contentSize);
     }
 
-    if(!_picture.empty())
-    {
-        Gfx::SizeF iconSize =
-            _iconSize.isEmpty() ? surface().scaling().toLogical(_picture.size())
-                                : _iconSize;
+    Gfx::SizeF frameSize = _styler.measureFrame( surface(), Gfx::SizeF(0, 0) );
 
-        double iconWidth = iconSize.width() + padding().leftRight();
-        double iconHeight = iconSize.height() + padding().topBottom();
+    double hspace = padding().leftRight() + _content->margin().leftRight();
+    double vspace = padding().topBottom() + _content->margin().topBottom();
 
-        if(contentSize.width() < iconWidth)
-            contentSize.setWidth(iconWidth);
+    SizeLimit contentLimit = limit.inset( hspace + frameSize.width(),
+                                          vspace + frameSize.height() );
 
-        if(contentSize.height() < iconHeight)
-            contentSize.setHeight(iconHeight);
-    }
+    const Gfx::SizeF& measured = _content->measure(contentLimit);
 
-    return _styler.measureFrame(surface(), contentSize);
+    double w = std::max( _measuredIconSize.width(), measured.width() + hspace );
+    double h = std::max( _measuredIconSize.height(), measured.height() + vspace );
+
+    return Gfx::SizeF( w + frameSize.width(),
+                       h + frameSize.height() );
 }
 
 
@@ -251,19 +240,82 @@ void Panel::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
-    _contentRect = _styler.layoutFrame(surface(), Gfx::RectF(size()));
+    _contentRect = _styler.layoutFrame( surface(), Gfx::RectF( rect.size() ) );
+
+    if( ! _picture.empty() )
+    {
+        double rightX = _contentRect.width() - _measuredIconSize.width();
+        double bottomY = _contentRect.height() - _measuredIconSize.height();
+        double centerX = rightX / 2;
+        double centerY = bottomY / 2;
+
+        double x = 0;
+        double y = 0;
+
+        switch(_imageAlignment)
+        {
+            case Alignment::TopLeft:
+                x = 0;
+                y = 0;
+                break;
+
+            case Alignment::Top:
+                x = centerX;
+                y = 0;
+                break;
+
+            case Alignment::TopRight:
+                x = rightX;
+                y = 0;
+                break;
+
+            case Alignment::Left:
+                x = 0;
+                y = centerY;
+                break;
+
+            default:
+            case Alignment::Center:
+                x = centerX;
+                y = centerY;
+                break;
+
+            case Alignment::Right:
+                x = rightX;
+                y = centerY;
+                break;
+
+            case Alignment::BottomLeft:
+                x = 0;
+                y = bottomY;
+                break;
+
+            case Alignment::Bottom:
+                x = centerX;
+                y = bottomY;
+                break;
+
+            case Alignment::BottomRight:
+                x = rightX;
+                y = bottomY;
+                break;
+        }
+
+        _iconPos = scaling().align( Gfx::PointF(_contentRect.left() + x,
+                                                _contentRect.top() + y) );
+    }
 
     if(_content)
     {
-        Gfx::PointF pos(_contentRect.left() + padding().left() + _content->margin().left(),
-                        _contentRect.top() + padding().top() + _content->margin().top());
+        Gfx::PointF pos( _contentRect.left() + padding().left() + _content->margin().left(),
+                         _contentRect.top() + padding().top() + _content->margin().top() );
 
         double hspace = padding().leftRight() + _content->margin().leftRight();
         double vspace = padding().topBottom() + _content->margin().topBottom();
 
-        Gfx::SizeF size;
-        size.setWidth(_contentRect.width() - hspace);
-        size.setHeight(_contentRect.height() - vspace);
+        Gfx::SizeF size( std::max(0.0, _contentRect.width() - hspace),
+                         std::max(0.0, _contentRect.height() - vspace) );
+        size = _content->layoutSize(size);
 
         _content->move(pos);
         _content->resize(size);
@@ -296,60 +348,10 @@ void Panel::onPaintBackground(PaintContext& context, const Gfx::RectF& rect,
 void Panel::onPaintContent(PaintContext& context, const Gfx::RectF& contentRect,
                            const PanelState& state)
 {
-    if(_picture.empty())
+    if( _picture.empty() )
         return;
 
-    const Gfx::Scaling& scaling = this->scaling();
-
-    double rightX = contentRect.width() - scaling.toLogical(_picture.size().width());
-    double bottomY = contentRect.height() - scaling.toLogical(_picture.size().height());
-
-    double centerX = rightX / 2;
-    double centerY = bottomY / 2;
-
-    Gfx::PointF imagePosition;
-
-    switch(_imageAlignment)
-    {
-    case Alignment::TopLeft:
-        imagePosition.set(contentRect.left(), contentRect.top());
-        break;
-
-    case Alignment::Top:
-        imagePosition.set(contentRect.left() + centerX, contentRect.top());
-        break;
-
-    case Alignment::TopRight:
-        imagePosition.set(contentRect.left() + rightX, contentRect.top());
-        break;
-
-    case Alignment::Left:
-        imagePosition.set(contentRect.left(), contentRect.top() + centerY);
-        break;
-
-    default:
-    case Alignment::Center:
-        imagePosition.set(contentRect.left() + centerX, contentRect.top() + centerY);
-        break;
-
-    case Alignment::Right:
-        imagePosition.set(contentRect.left() + rightX, contentRect.top() + centerY);
-        break;
-
-    case Alignment::BottomLeft:
-        imagePosition.set(contentRect.left(), contentRect.top() + bottomY);
-        break;
-
-    case Alignment::Bottom:
-        imagePosition.set(contentRect.left() + centerX, contentRect.top() + bottomY);
-        break;
-
-    case Alignment::BottomRight:
-        imagePosition.set(contentRect.left() + rightX, contentRect.top() + bottomY);
-        break;
-    }
-
-    _styler.renderIcon(context, contentRect, _picture, imagePosition, state);
+    _styler.renderIcon(context, contentRect, _picture, _iconPos, state);
 }
 
 

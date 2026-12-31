@@ -31,6 +31,7 @@
 #include <Pt/Forms/PaintContext.h>
 #include <Pt/Forms/Painter.h>
 #include <Pt/Gfx/Painter.h>
+#include <algorithm>
 
 namespace Pt {
 
@@ -69,87 +70,6 @@ std::size_t TabView::hitTab(const Gfx::PointF& pos) const
     }
 
     return StackLayout::NoIndex;
-}
-
-
-Gfx::SizeF TabView::measureTabs(PaintSurface& surface)
-{
-    Gfx::SizeF total;
-
-    for(std::size_t i = 0; i < _tabs.size(); ++i)
-    {
-        TabViewItem& tab = _tabs.at(i);
-        Gfx::SizeF tabSize = _tabViewStyler.measureTab(surface, tab.text());
-        tab.setMeasuredSize(tabSize);
-
-        total.addWidth( tabSize.width() );
-
-        if( tabSize.height() > total.height() )
-            total.setHeight( tabSize.height() );
-    }
-
-    return total;
-}
-
-
-void TabView::layoutTabs(PaintSurface& surface,
-                         const Gfx::RectF& rect)
-{
-    _tabBarRect = rect;
-
-    Gfx::FontMetrics fontMet;
-    const Painter* painter = _tabViewStyler.textPainter(surface);
-    if(painter)
-        fontMet = painter->fontMetrics();
-
-    Gfx::PointF tabPos = rect.topLeft();
-
-    for(std::size_t i = 0; i < _tabs.size(); ++i)
-    {
-        TabViewItem& tab = _tabs.at(i);
-        const Gfx::SizeF& tabSize = tab.measuredSize();
-
-        Gfx::RectF tabRect;
-        tabRect.setOrigin(tabPos);
-        tabRect.setWidth( tabSize.width() );
-        tabRect.setHeight( rect.height() );
-
-        tab.setGeometry(tabRect);
-
-        Gfx::RectF textRect = _tabViewStyler.layoutTab(surface, tabRect);
-        double textY = textRect.y()
-                     + (textRect.height() - fontMet.height()) / 2.0
-                     + fontMet.ascent();
-        tab.setTextPos( Gfx::PointF(textRect.x(), textY) );
-
-        tabPos.addX( tabSize.width() );
-    }
-}
-
-
-void TabView::renderTabs(PaintContext& context,
-                         bool enabled)
-{
-    for(std::size_t i = 0; i < _tabs.size(); ++i)
-    {
-        const TabViewItem& tab = _tabs.at(i);
-
-        TabViewItemState itemState;
-        itemState.setEnabled(enabled);
-        itemState.setActive( tab.isPressed() );
-
-        renderTab(context, tab.geometry(), tab.text(), tab.textPos(), itemState);
-    }
-}
-
-
-void TabView::renderTab(PaintContext& context,
-                        const Gfx::RectF& tabRect,
-                        const Pt::String& text,
-                        const Gfx::PointF& textPos,
-                        const TabViewItemState& state)
-{
-    _tabViewStyler.renderTab(context, tabRect, text, textPos, state);
 }
 
 
@@ -218,6 +138,9 @@ std::size_t TabView::size() const
 
 void TabView::addTab(Control& control, const Pt::String& title)
 {
+    if(control.parent() == &_stack)
+        return;
+
     TabViewItem tab;
     tab.setText(title);
     _tabs.push_back(tab);
@@ -290,7 +213,7 @@ void TabView::onControlRemoved(std::size_t n)
 
 void TabView::setBackground(const Gfx::Brush& b)
 {
-    _tabViewStyler.setBackground(b);
+    _styler.setBackground(b);
     _hasBackground = true;
     invalidate();
 }
@@ -305,7 +228,7 @@ void TabView::setBackground(bool enable)
 
 void TabView::setContour(const Gfx::Pen& p)
 {
-    _tabViewStyler.setContour(p);
+    _styler.setContour(p);
     _hasFrame = true;
     invalidate();
 }
@@ -320,70 +243,55 @@ void TabView::setFrame(bool enable)
 
 Gfx::Font TabView::font() const
 {
-    return _tabViewStyler.font();
+    return _styler.font();
 }
 
 
 void TabView::setFont(const Gfx::Font& font)
 {
-    _tabViewStyler.setFont(font);
+    _styler.setFont(font);
     invalidate();
 }
 
 
 void TabView::setFontSize(std::size_t size)
 {
-    _tabViewStyler.setFontSize(size);
+    _styler.setFontSize(size);
     invalidate();
 }
 
 
 void TabView::setFontWeight(Gfx::Font::Weight weight)
 {
-    _tabViewStyler.setFontWeight(weight);
+    _styler.setFontWeight(weight);
     invalidate();
 }
 
 
 void TabView::setFontSlant(Gfx::Font::Slant slant)
 {
-    _tabViewStyler.setFontSlant(slant);
+    _styler.setFontSlant(slant);
     invalidate();
 }
 
 
 void TabView::setTextColor(const Gfx::Color& color)
 {
-    _tabViewStyler.setTextColor(color);
+    _styler.setTextColor(color);
     invalidate();
 }
 
 
 void TabView::setAccentColor(const Gfx::Color& color)
 {
-    _tabViewStyler.setAccentColor(color);
+    _styler.setAccentColor(color);
     invalidate();
 }
 
 
 void TabView::setRenderer(TabViewRenderer* renderer)
 {
-    const Style& style = Application::instance().style();
-    const StyleOptions& options = Application::instance().styleOptions();
-
-    _tabViewStyler.setRenderer(renderer);
-    _tabViewStyler.bind(style, options);
-
-    _tabBarRect.clear();
-
-    for(std::size_t i = 0; i < _tabs.size(); ++i)
-    {
-        TabViewItem& tab = _tabs.at(i);
-        tab.setMeasuredSize( Gfx::SizeF() );
-        tab.setGeometry( Gfx::RectF() );
-        tab.setTextPos( Gfx::PointF() );
-    }
-
+    _styler.setRenderer(renderer);
     invalidate();
 }
 
@@ -395,13 +303,13 @@ void TabView::onInvalidate()
     const StyleOptions& options = Application::instance().styleOptions();
     const Style& style = Application::instance().style();
 
-    if( _tabViewStyler.bind(style, options) )
+    if( _styler.bind(style, options) )
     {
+        _tabBarSize = Gfx::SizeF();
         _tabBarRect.clear();
 
-        for(std::size_t i = 0; i < _tabs.size(); ++i)
+        for( TabViewItem& tab : _tabs )
         {
-            TabViewItem& tab = _tabs.at(i);
             tab.setMeasuredSize( Gfx::SizeF() );
             tab.setGeometry( Gfx::RectF() );
             tab.setTextPos( Gfx::PointF() );
@@ -412,35 +320,47 @@ void TabView::onInvalidate()
 }
 
 
-Gfx::SizeF TabView::onMeasure(const SizePolicy& policy)
+Gfx::SizeF TabView::onMeasure(const SizeLimit& limit)
 {
-    Base::onMeasure(policy);
+    Base::onMeasure(limit);
 
-    Gfx::SizeF tabBarSize = measureTabs(surface());
+    _tabBarSize = onMeasureTabs();
 
-    SizePolicy stackPolicy(policy.horizontal(), policy.vertical());
-    double stackWidth = policy.size().width() - padding().leftRight() - _stack.margin().leftRight();
-    double stackHeight = policy.size().height() - padding().topBottom() - tabBarSize.height() - _stack.margin().topBottom();
-    if( stackWidth < 0 )
-        stackWidth = 0;
-    if( stackHeight < 0 )
-        stackHeight = 0;
+    SizeLimit innerLimit = limit.inset( padding() );
+    const Spacing& stackMargin = _stack.margin();
 
-    stackPolicy.setWidth(stackWidth);
-    stackPolicy.setHeight(stackHeight);
+    SizeLimit stackLimit = innerLimit.inset(stackMargin);
+    stackLimit = stackLimit.inset( 0.0, _tabBarSize.height() );
 
-    _stack.measure(stackPolicy);
-    Gfx::SizeF stackSize = _stack.preferredSize();
+    const Gfx::SizeF& stackSize = _stack.measure(stackLimit);
 
-    Gfx::SizeF preferred;
-    preferred.setWidth(stackSize.width() + _stack.margin().leftRight());
-    if( tabBarSize.width() > preferred.width() )
-        preferred.setWidth( tabBarSize.width() );
+    double width = std::max( _tabBarSize.width(),
+                             stackSize.width() + stackMargin.leftRight() );
+    double height = _tabBarSize.height() + stackSize.height() + stackMargin.topBottom();
 
-    preferred.setHeight(tabBarSize.height() + stackSize.height() + _stack.margin().topBottom());
-    preferred.addWidth(padding().leftRight());
-    preferred.addHeight(padding().topBottom());
-    return preferred;
+    return Gfx::SizeF( width + padding().leftRight(),
+                       height + padding().topBottom() );
+}
+
+
+
+Gfx::SizeF TabView::onMeasureTabs()
+{
+    Gfx::SizeF total;
+
+    for( TabViewItem& tab : _tabs )
+    {
+        Gfx::SizeF tabSize = _styler.measureTab( surface(), tab.text() );
+        tabSize = scaling().align(tabSize);
+        tab.setMeasuredSize(tabSize);
+
+        total.addWidth( tabSize.width() );
+
+        if( tabSize.height() > total.height() )
+            total.setHeight( tabSize.height() );
+    }
+
+    return total;
 }
 
 
@@ -448,33 +368,59 @@ void TabView::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
-    Gfx::PointF pos(padding().left(), padding().top());
-    Gfx::SizeF size;
-    size.setWidth( rect.width() - padding().leftRight() );
-    size.setHeight( rect.height() - padding().topBottom() );
+    double innerWidth = std::max(0.0, rect.width() - padding().leftRight());
+    double innerHeight = std::max(0.0, rect.height() - padding().topBottom());
 
-    if( size.width() < 0 )
-        size.setWidth(0);
-    if( size.height() < 0 )
-        size.setHeight(0);
+    double tabBarHeight = _tabBarSize.height();
+    Gfx::PointF origin( padding().left(), padding().top() );
 
-    Gfx::SizeF tabBarSize = measureTabs(surface());
-    double tabBarHeight = tabBarSize.height();
+    Gfx::RectF tabBarRect( origin, Gfx::SizeF(innerWidth, tabBarHeight) );
+    onLayoutTabs(tabBarRect);
 
-    Gfx::RectF tabBarRect(pos, Gfx::SizeF(size.width(), tabBarHeight));
-    layoutTabs(surface(), tabBarRect);
+    const Spacing& stackMargin = _stack.margin();
 
-    Gfx::PointF stackPos(pos.x() + _stack.margin().left(),
-                         pos.y() + tabBarHeight + _stack.margin().top());
-    Gfx::SizeF stackSize(size.width() - _stack.margin().leftRight(),
-                         size.height() - tabBarHeight - _stack.margin().topBottom());
-    if( stackSize.width() < 0 )
-        stackSize.setWidth(0);
-    if( stackSize.height() < 0 )
-        stackSize.setHeight(0);
+    Gfx::PointF stackPos( origin.x() + stackMargin.left(),
+                          origin.y() + tabBarHeight + stackMargin.top() );
+
+    double stackWidth = std::max(0.0, innerWidth - stackMargin.leftRight());
+    double stackHeight = std::max(0.0, innerHeight - tabBarHeight - stackMargin.topBottom());
+
+    Gfx::SizeF stackSize(stackWidth, stackHeight);
+    stackSize = _stack.layoutSize(stackSize);
 
     _stack.move(stackPos);
     _stack.resize(stackSize);
+}
+
+
+void TabView::onLayoutTabs(const Gfx::RectF& rect)
+{
+    _tabBarRect = scaling().align(rect);
+
+    Gfx::FontMetrics fontMetrics;
+    const Painter* painter = _styler.textPainter( surface() );
+    if(painter)
+        fontMetrics = painter->fontMetrics();
+
+    Gfx::PointF tabPos = _tabBarRect.topLeft();
+
+    for( TabViewItem& tab : _tabs )
+    {
+        const Gfx::SizeF& tabSize = tab.measuredSize();
+
+        Gfx::RectF tabRect( tabPos, Gfx::SizeF( tabSize.width(), _tabBarRect.height() ) );
+        tab.setGeometry(tabRect);
+
+        Gfx::RectF textRect = _styler.layoutTab( surface(), tabRect );
+        double textY = textRect.y()
+                     + ( textRect.height() - fontMetrics.height() ) / 2.0
+                     + fontMetrics.ascent();
+
+        Gfx::PointF textPos( textRect.x(), textY );
+        tab.setTextPos( scaling().align(textPos) );
+
+        tabPos.addX( tabSize.width() );
+    }
 }
 
 
@@ -486,7 +432,6 @@ void TabView::onPaint(PaintContext& context, const Gfx::RectF& rect)
     state.setEnabled( isEnabled() );
     state.setFocused( hasFocus() );
 
-    // Content panel rect (below tab bar)
     Gfx::RectF contentRect = _stack.geometry();
 
     if(_hasBackground)
@@ -495,7 +440,22 @@ void TabView::onPaint(PaintContext& context, const Gfx::RectF& rect)
     if(_hasFrame)
         onPaintChrome(context, contentRect, currentTabRect(), state);
 
-    renderTabs(context, isEnabled());
+    onPaintTabs(context);
+}
+
+
+void TabView::onPaintTabs(PaintContext& context)
+{
+    bool enabled = isEnabled();
+
+    for( const TabViewItem& tab : _tabs )
+    {
+        TabViewItemState itemState;
+        itemState.setEnabled(enabled);
+        itemState.setActive( tab.isPressed() );
+
+        _styler.renderTab( context, tab.geometry(), tab.text(), tab.textPos(), itemState );
+    }
 }
 
 
@@ -503,7 +463,7 @@ void TabView::onPaintBackground(PaintContext& context,
                                 const Gfx::RectF& contentRect,
                                 const TabViewState& state)
 {
-    _tabViewStyler.renderBackground(context, contentRect, state);
+    _styler.renderBackground(context, contentRect, state);
 }
 
 
@@ -512,7 +472,7 @@ void TabView::onPaintChrome(PaintContext& context,
                             const Gfx::RectF& activeTabRect,
                             const TabViewState& state)
 {
-    _tabViewStyler.renderChrome(context, contentRect, activeTabRect, state);
+    _styler.renderChrome(context, contentRect, activeTabRect, state);
 }
 
 } // namespace

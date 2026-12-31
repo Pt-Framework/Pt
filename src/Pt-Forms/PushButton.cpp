@@ -282,10 +282,6 @@ void PushButton::onRescaleEvent(const RescaleEvent& ev)
 void PushButton::setRenderer(ButtonRenderer* renderer)
 {
     _styler.setRenderer(renderer);
-    _styler.bind(Application::instance().style(),
-                       Application::instance().styleOptions());
-
-    _iconInvalid = true;
     invalidate();
 }
 
@@ -322,7 +318,7 @@ void PushButton::onInvalidate()
 }
 
 
-Gfx::SizeF PushButton::onMeasure(const SizePolicy& policy)
+Gfx::SizeF PushButton::onMeasure(const SizeLimit& /*limit*/)
 {
     _styler.measureText(surface(), text(), _textMetrics, _fontMetrics);
     Gfx::SizeF textSize(_textMetrics.advance(), _fontMetrics.height());
@@ -330,12 +326,12 @@ Gfx::SizeF PushButton::onMeasure(const SizePolicy& policy)
     if( _picture.empty() )
         _measuredIconSize = Gfx::SizeF();
     else if( _iconSize.isEmpty() )
-        _measuredIconSize = surface().scaling().toLogical( _picture.size() );
+        _measuredIconSize = scaling().toLogical( _picture.size() );
     else
         _measuredIconSize = _iconSize;
 
     Gfx::SizeF itemsSize = _styler.measureContent(surface(), _direction,
-                                                        _measuredIconSize, textSize);
+                                                  _measuredIconSize, textSize);
 
     Gfx::SizeF contentSize(itemsSize.width() + padding().leftRight(),
                            itemsSize.height() + padding().topBottom());
@@ -348,11 +344,9 @@ void PushButton::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
-    const Gfx::Scaling& scaling = surface().scaling();
-
     Gfx::SizeF textSize(_textMetrics.advance(), _fontMetrics.height());
 
-    _contentRect = _styler.layoutFrame(surface(), Gfx::RectF(size()));
+    _contentRect = _styler.layoutFrame( surface(), Gfx::RectF( rect.size() ) );
 
     _styler.layoutContent(surface(),_contentRect, _direction,
                           _measuredIconSize, textSize,_iconRect,
@@ -365,11 +359,11 @@ void PushButton::onLayout(const Gfx::RectF& rect)
         double x = _iconRect.left() + (_iconRect.width() - pw) / 2;
         double y = _iconRect.top() + (_iconRect.height() - ph) / 2;
 
-        Gfx::SizeF pictureSize = scaling.toLogical( _picture.size() );
+        Gfx::SizeF pictureSize = scaling().toLogical( _picture.size() );
         double xOff = (pw - pictureSize.width()) / 2;
         double yOff = (ph - pictureSize.height()) / 2;
 
-        _iconPos = scaling.align( Gfx::PointF(x + xOff, y + yOff) );
+        _iconPos = scaling().align( Gfx::PointF(x + xOff, y + yOff) );
     }
 
     if( ! text().empty() )
@@ -380,7 +374,7 @@ void PushButton::onLayout(const Gfx::RectF& rect)
                     + ((_textRect.height() - _fontMetrics.height()) / 2)
                     + _fontMetrics.ascent();
 
-        _textPos = scaling.align( Gfx::PointF(tx, ty) );
+        _textPos = scaling().align( Gfx::PointF(tx, ty) );
 
         String::size_type mnIdx = String::npos;
         const Char* m = mnemonic();

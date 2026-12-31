@@ -382,6 +382,16 @@ class PT_FORMS_API ScrollBarStyler : public Styler
                                 const Gfx::SizeF& contentSize,
                                 Direction direction) const;
 
+        /** @brief Measures the track for @a direction.
+        */
+        Gfx::SizeF measureTrack(PaintSurface& surface,
+                                Direction direction) const;
+
+        /** @brief Measures the handle for @a direction.
+        */
+        Gfx::SizeF measureHandle(PaintSurface& surface,
+                                 Direction direction) const;
+
         /** @brief Measures a decrease or increase button for @a direction.
         */
         Gfx::SizeF measureButton(PaintSurface& surface,

@@ -251,7 +251,7 @@ class PT_FORMS_API LineEdit : public Control
     protected:
         /** @brief Measures the entry and frame.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places the entry, caret, and text in @a rect.
         */

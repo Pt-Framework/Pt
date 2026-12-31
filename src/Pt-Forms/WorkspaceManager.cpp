@@ -392,9 +392,8 @@ void WorkspaceManager::onSetAbove(WorkspaceFrame& frame, bool above)
 //}
 
 
-void WorkspaceManager::onSetSizeLimits(WorkspaceFrame& w, 
-                              const Gfx::SizeF& minSize, 
-                              const Gfx::SizeF& maxSize)
+void WorkspaceManager::onSetSizeLimits(WorkspaceFrame& /*w*/,
+                                       const SizeLimit& /*limit*/)
 {
 }
 
@@ -452,8 +451,7 @@ void WorkspaceManager::onProcessLayoutEvent(const LayoutEvent& ev)
     //
     // align to physical pixel grid
     //
-    Gfx::RectF geometry( position(), size() );
-    Gfx::RectF rect = scaling().align(geometry);
+    Gfx::RectF rect = scaling().align( bounds() );
 
     //
     // layout position and size of contents 

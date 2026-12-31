@@ -125,6 +125,7 @@ SpinBox::SpinBox()
 , _downButton(SpinBoxButton::Down)
 , _upButton(SpinBoxButton::Up)
 {
+    setSizePolicy( SizePolicy(SizePolicy::Fill, SizePolicy::Preferred) );
     setFocusPolicy(Control::AcceptFocus);
 
     _editor.setText("0");
@@ -466,12 +467,7 @@ void SpinBox::setFontSlant(Gfx::Font::Slant slant)
 
 void SpinBox::setRenderer(SpinBoxRenderer* renderer)
 {
-    const StyleOptions& opts = Application::instance().styleOptions();
-
     _styler.setRenderer(renderer);
-    _styler.bind(Application::instance().style(), opts);
-    _line = TextLine();
-
     invalidate();
 }
 
@@ -504,13 +500,23 @@ void SpinBox::onInvalidate()
 }
 
 
-Gfx::SizeF SpinBox::onMeasure(const SizePolicy& policy)
+Gfx::SizeF SpinBox::onMeasure(const SizeLimit& limit)
 {
-    Gfx::SizeF contentSize(policy.width(), 0);
-    Gfx::SizeF totalSize = _styler.measureFrame(surface(), contentSize);
+    Base::onMeasure(limit);
 
-    return Gfx::SizeF( totalSize.width() + padding().leftRight(),
-                       totalSize.height() + padding().topBottom() );
+    Gfx::SizeF contentSize;
+    const Painter* painter = _styler.textPainter(surface());
+    if(painter)
+    {
+        Gfx::FontMetrics fm = painter->fontMetrics();
+        double textHeight = fm.ascent() + fm.descent();
+        contentSize.set(textHeight * 4.0, textHeight);
+    }
+
+    Gfx::SizeF frameSize = _styler.measureFrame(surface(), contentSize);
+
+    return Gfx::SizeF( frameSize.width() + padding().leftRight(),
+                       frameSize.height() + padding().topBottom() );
 }
 
 
@@ -519,9 +525,9 @@ void SpinBox::onLayout(const Gfx::RectF& rect)
     Base::onLayout(rect);
 
     Gfx::PointF origin(padding().left(), padding().top());
-    Gfx::SizeF inner(size().width() - padding().leftRight(),
-                     size().height() - padding().topBottom());
-    Gfx::RectF chromeRect(origin, inner);
+    Gfx::SizeF inner( std::max(0.0, rect.width() - padding().leftRight()),
+                      std::max(0.0, rect.height() - padding().topBottom()) );
+    Gfx::RectF chromeRect = scaling().align( Gfx::RectF(origin, inner) );
 
     _styler.layoutChrome(surface(), chromeRect, _entryRect, _upButtonRect,
                          _downButtonRect, _textRect);
@@ -558,10 +564,10 @@ void SpinBox::onPaint(PaintContext& context, const Gfx::RectF& rect)
 {
     SpinBoxState state = spinBoxState();
 
-    Gfx::PointF origin(padding().left(), padding().top());
-    Gfx::SizeF inner(size().width() - padding().leftRight(),
-                     size().height() - padding().topBottom());
-    Gfx::RectF widgetRect(origin, inner);
+    Gfx::PointF origin( padding().left(), padding().top() );
+    Gfx::SizeF inner( std::max(0.0, size().width() - padding().leftRight()),
+                      std::max(0.0, size().height() - padding().topBottom()) );
+    Gfx::RectF widgetRect = scaling().align( Gfx::RectF(origin, inner) );
 
     onPaintChrome(context, widgetRect, _entryRect, _upButtonRect,
                   _downButtonRect, state);

@@ -124,12 +124,12 @@ class PT_FORMS_API Form : public View
     // layouting
     //
     public:
-        /** @brief Measures the preferred content size for @a policy.
+        /** @brief Measures the preferred content size for @a limit.
 
-            The default implementation delegates to the content control. It returns the
-            policy size when no content is attached.
+            The default implementation delegates to the content control. It
+            returns the minimum extent of @a limit when no content is attached.
         */
-        Gfx::SizeF measure(const SizePolicy& policy);
+        Gfx::SizeF measure(const SizeLimit& limit);
 
         /** @brief Queues a layout pass while the form is connected.
 
@@ -149,9 +149,9 @@ class PT_FORMS_API Form : public View
         */
         virtual void onProcessLayoutEvent(const LayoutEvent& ev);
 
-        /** @brief Creates the size policy used by the default layout pass.
+        /** @brief Measures the content for the current form size.
 
-            The default policy fixes both dimensions to the form size.
+            The default implementation measures with %SizeLimit::exactly(size()).
         */
         virtual Gfx::SizeF onProcessMeasure();
 
@@ -159,18 +159,19 @@ class PT_FORMS_API Form : public View
         */
         virtual void onProcessLayout(const Gfx::RectF& rect);
 
-        /** @brief Measures the content for @a policy.
+        /** @brief Measures the content for @a limit.
 
             Custom form hosts override this when content needs a different
             measurement rule.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Lays out the content in @a rect.
 
-            The default implementation positions the content at the form origin and
-            gives it the complete size of @a rect. Custom form hosts override
-            this when content needs a different allocation rule.
+            The default implementation positions the content at the form origin
+            and resizes it to its %Control::layoutSize() for @a rect. Custom
+            form hosts override this when content needs a different allocation
+            rule.
         */
         virtual void onLayout(const Gfx::RectF& rect);
 

@@ -185,6 +185,7 @@
     <ClInclude Include="..\..\include\Pt\Forms\ScrollLayout.h" />
     <ClInclude Include="..\..\include\Pt\Forms\ScrollView.h" />
     <ClInclude Include="..\..\include\Pt\Forms\ShowEvent.h" />
+    <ClInclude Include="..\..\include\Pt\Forms\SizeLimit.h" />
     <ClInclude Include="..\..\include\Pt\Forms\SizePolicy.h" />
     <ClInclude Include="..\..\include\Pt\Forms\Slider.h" />
     <ClInclude Include="..\..\include\Pt\Forms\SliderStyler.h" />

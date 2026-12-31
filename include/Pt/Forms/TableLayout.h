@@ -42,10 +42,12 @@ namespace Forms {
     %addItem() places a child in a cell. %setColumn() and %setRow() set each
     track to %Preferred, %Fixed, or %Fill. Preferred tracks use the largest
     preferred child on that track. Fixed tracks use the given size. Fill
-    tracks share leftover space after preferred and fixed tracks. Measure
-    resolves preferred and fixed tracks first so Fill cells and nested
-    layouts see the resulting track size. Layout assigns each visible cell
-    the track rectangle minus its margin.
+    tracks share leftover space when the table axis is exact, expand to meet
+    a lower bound when short, and measure intrinsically under upper-bounded
+    or unbounded limits. Measure resolves preferred and fixed tracks first so
+    Fill cells and nested layouts see the resulting track size. Layout assigns
+    each visible cell via %Control::layoutSize() within the track rectangle
+    minus its margin.
 
     @code
     Preferred | Fill
@@ -92,6 +94,31 @@ class PT_FORMS_API TableLayout : public Layout
             Fixed
         };
 
+    private:
+        class SizeInfo
+        {
+            public:
+                SizeInfo()
+                : _mode(Preferred)
+                , _size(0)
+                { }
+
+                SizeInfo(SizeMode m, double size)
+                : _mode(m)
+                , _size(size)
+                { }
+
+                SizeMode mode() const
+                { return _mode; }
+
+                double size() const
+                { return _size; }
+
+            private:
+                SizeMode _mode;
+                double   _size;
+        };
+
     public:
         /** @brief Creates an empty table layout.
         */
@@ -126,38 +153,47 @@ class PT_FORMS_API TableLayout : public Layout
 
         /** @brief Measures tracks, then Fill cells at the resolved sizes.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Assigns each visible cell its track rectangle.
         */
         virtual void onLayout(const Gfx::RectF& rect);
 
     private:
-        class SizeInfo
-        {
-            public:
-                SizeInfo()
-                : _mode(Preferred)
-                , _size(0)
-                { }
+        void onMeasureColumns(const SizeLimit& innerLimit,
+                              const SizeLimit& prefLimit,
+                              double fixedHeight,
+                              std::vector<double>& columnWidths);
 
-                SizeInfo(SizeMode m, double size)
-                : _mode(m)
-                , _size(size)
-                { }
+        void onMeasureRows(const SizeLimit& innerLimit,
+                           const std::vector<double>& columnWidths,
+                           std::vector<double>& rowHeights);
 
-                SizeMode mode() const
-                { return _mode; }
+        void onMeasureFillColumns(const SizeLimit& baseLimit,
+                                  const std::vector<double>& columnWidths);
 
-                double size() const
-                { return _size; }
+        void onMeasureFillRows(const std::vector<double>& columnWidths,
+                               const std::vector<double>& rowHeights);
 
-            private:
-                SizeMode _mode;
-                double   _size;
-        };
+        bool onMeasureFill(std::vector<double>& sizes,
+                           const std::vector<SizeInfo>& infos,
+                           double minSize) const;
 
-        typedef std::vector<Control*> Row;
+        void onLayoutColumns(std::vector<double>& widths,
+                             double innerWidth) const;
+
+        void onLayoutRows(std::vector<double>& heights,
+                          double innerHeight) const;
+
+        void onLayoutFill(std::vector<double>& sizes,
+                          const std::vector<SizeInfo>& infos,
+                          double totalSize) const;
+
+        void onLayoutItem(Control& item, double x, double y,
+                          double width, double height);
+
+    private:
+        std::size_t columnCount() const;
 
         Control* cell(std::size_t row, std::size_t column) const;
 
@@ -165,19 +201,13 @@ class PT_FORMS_API TableLayout : public Layout
 
         SizeMode rowMode(std::size_t row) const;
 
-        void measureItem(Control& item,
-                         SizeMode colMode,
-                         SizeMode rowMode,
-                         double width,
-                         double height);
+        double preferredColumnWidth(std::size_t column) const;
 
-        void computeTracks(std::vector<double>& tracks,
-                           const std::vector<SizeInfo>& infos,
-                           std::size_t count,
-                           double content,
-                           bool horizontal) const;
+        double preferredRowHeight(std::size_t row) const;
 
     private:
+        typedef std::vector<Control*> Row;
+
         std::vector<SizeInfo> _columnSizes;
         std::vector<SizeInfo> _rowSizes;
         std::vector<Row>      _rows;

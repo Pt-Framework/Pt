@@ -33,6 +33,7 @@
 #include <Pt/Forms/PaintContext.h>
 #include <Pt/String.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cassert>
 
@@ -645,12 +646,10 @@ const SizePolicy& Control::sizePolicy() const
 
 void Control::setSizePolicy(const SizePolicy& policy)
 {
-    //Gfx::SizeF alignedSize = _surface.scaling().align( policy.size() );
-    Gfx::SizeF alignedSize = scaling().align( policy.size() );
+    if(_sizePolicy == policy)
+        return;
 
     _sizePolicy = policy;
-    _sizePolicy.setSize(alignedSize);
-
     relayout();
 }
 
@@ -661,95 +660,80 @@ Gfx::SizeF Control::preferredSize() const
 }
 
 
-Gfx::SizeF Control::measure(const SizePolicy& policy)
+Gfx::SizeF Control::measure(const SizeLimit& parentLimit)
 {
-    SizePolicy contentPolicy = _sizePolicy;
+    if( ! _isMeasureInvalid && _lastLimit == parentLimit )
+        return _preferredSize;
 
-    // use stricter size mode of parent and, if parent is fixed,
-    // we also use the parents fixed width
-    if( policy.horizontal() > _sizePolicy.horizontal() ||
-        policy.horizontal() == SizePolicy::Fixed )
+    _lastLimit = parentLimit;
+
+    SizeLimit limit = parentLimit;
+
+    if( _sizePolicy.horizontal() == SizePolicy::Fixed )
     {
-        contentPolicy.setHorizontal( policy.horizontal() );
-        contentPolicy.setWidth( policy.width() );
+        limit = limit.withExactWidth( _sizePolicy.width() );
+    }
+    else if( _sizePolicy.horizontal() == SizePolicy::Preferred )
+    {
+        limit = limit.withMinimumWidth(0.0);
     }
 
-    // use stricter size mode of parent and, if parent is fixed,
-    // we also use the parents fixed height
-    if( policy.vertical() > _sizePolicy.vertical() ||
-        policy.vertical() == SizePolicy::Fixed )
+    if( _sizePolicy.vertical() == SizePolicy::Fixed )
     {
-        contentPolicy.setVertical( policy.vertical() );
-        contentPolicy.setHeight( policy.height() );
+        limit = limit.withExactHeight( _sizePolicy.height() );
+    }
+    else if( _sizePolicy.vertical() == SizePolicy::Preferred )
+    {
+        limit = limit.withMinimumHeight(0.0);
     }
 
-    // apply minimum height, unless the size mode is fixed
-    if( contentPolicy.vertical() != SizePolicy::Fixed &&
-        contentPolicy.height() < minimumSize().height() )
-    {
-        contentPolicy.setHeight( minimumSize().height() );
-    }
+    limit = sizeLimit().apply(limit);
 
-    // apply minimum width, unless the size mode is fixed
-    if( contentPolicy.horizontal() != SizePolicy::Fixed &&
-        contentPolicy.width() < minimumSize().width() )
-    {
-        contentPolicy.setWidth( minimumSize().width() );
-    }
+    Gfx::SizeF contentSize = onMeasure(limit);
+    Gfx::SizeF size = limit.apply(contentSize);
+    _preferredSize = scaling().align(size);
 
-    bool doMeasure = contentPolicy != _lastPolicy || _isMeasureInvalid;
-    if(doMeasure)
-    {
-        _lastPolicy = contentPolicy;
+    _isMeasureInvalid = false;
+    _isLayoutInvalid = true;
 
-        //static int mmm = 0;
-        //std::clog << "MEASURE: " << name() << " " << ++mmm << std::endl;
-
-        bool isFixed = ! _isMeasureInvalid &&
-                       contentPolicy.vertical() == SizePolicy::Fixed &&
-                       contentPolicy.horizontal() == SizePolicy::Fixed &&
-                       controls().empty();
-
-        if(isFixed)
-        {
-            _preferredSize = contentPolicy.size();
-        }
-        else
-        {
-            _preferredSize = onMeasure(contentPolicy);
-        }
-
-        // use fixed height, if size mode is fixed
-        if(contentPolicy.vertical() == SizePolicy::Fixed)
-            _preferredSize.setHeight( contentPolicy.height() );
-        else if( _preferredSize.height() < minimumSize().height() )
-            _preferredSize.setHeight( minimumSize().height() );
-
-        if(contentPolicy.vertical() == SizePolicy::Maximum)
-            _preferredSize.setHeight( std::min( _preferredSize.height(),
-                                                contentPolicy.height() ) );
-
-        // use fixed width, if size mode is fixed
-        if(contentPolicy.horizontal() == SizePolicy::Fixed)
-            _preferredSize.setWidth( contentPolicy.width() );
-        else if( _preferredSize.width() < minimumSize().width() )
-            _preferredSize.setWidth( minimumSize().width() );
-
-        if(contentPolicy.horizontal() == SizePolicy::Maximum)
-            _preferredSize.setWidth( std::min( _preferredSize.width(),
-                                               contentPolicy.width() ) );
-
-        _isMeasureInvalid = false;
-        _isLayoutInvalid = true;
-    }
-
-    return preferredSize();
+    return _preferredSize;
 }
 
 
-Gfx::SizeF Control::onMeasure(const SizePolicy& policy)
+Gfx::SizeF Control::layoutSize(const Gfx::SizeF& cell) const
 {
-   return Gfx::SizeF(0, 0);
+    double w = cell.width();
+
+    if( _sizePolicy.horizontal() == SizePolicy::Fixed )
+    {
+        w = _preferredSize.width();
+    }
+    else if( _sizePolicy.horizontal() == SizePolicy::Preferred )
+    {
+        w = std::min( _preferredSize.width(), cell.width() );
+    }
+
+    double h = cell.height();
+
+    if( _sizePolicy.vertical() == SizePolicy::Fixed )
+    {
+        h = _preferredSize.height();
+    }
+    else if( _sizePolicy.vertical() == SizePolicy::Preferred )
+    {
+        h = std::min( _preferredSize.height(), cell.height() );
+    }
+
+    Gfx::SizeF bounded = sizeLimit().apply( Gfx::SizeF(w, h) );
+    Gfx::SizeF aligned = scaling().align(bounded);
+
+    return aligned;
+}
+
+
+Gfx::SizeF Control::onMeasure(const SizeLimit& /*limit*/)
+{
+    return Gfx::SizeF(0, 0);
 }
 
 
@@ -761,14 +745,7 @@ void Control::onProcessLayoutEvent(const LayoutEvent& ev)
     //
     // align to physical pixel grid
     //
-    //const Gfx::RectF& r = ev.rect();
-
-    const Gfx::RectF& r = geometry();
-    //Gfx::RectF rect = _surface.scaling().align(r);
-    Gfx::RectF rect = scaling().align(r);
-
-    //static int lll = 0;
-    //std::clog << "LAYOUT: " << name() << " " << ++lll << std::endl;
+    Gfx::RectF rect = scaling().align( bounds() );
 
     //
     // layout position and size of contents
@@ -785,7 +762,7 @@ void Control::onProcessLayoutEvent(const LayoutEvent& ev)
     {
         Control* control = (*it);
 
-        LayoutEvent ev( *control, control->geometry() );
+        LayoutEvent ev( *control, control->bounds() );
         Application::instance().commitEvent(ev);
     }
 
@@ -832,21 +809,6 @@ void Control::onRescale(double scaleFactor)
 {
     Base::onRescale(scaleFactor);
 
-    //const Gfx::Scaling& scaling = _surface.scaling();
-    const Gfx::Scaling& scaling = this->scaling();
-
-    _margin.set( scaling.align( _margin.left() ),
-                 scaling.align( _margin.top() ),
-                 scaling.align( _margin.right() ),
-                 scaling.align( _margin.bottom() ) );
-
-    _padding.set( scaling.align( _padding.left() ),
-                  scaling.align( _padding.top() ),
-                  scaling.align( _padding.right() ),
-                  scaling.align( _padding.bottom() ) );
-
-    _sizePolicy.setSize( scaling.align( _sizePolicy.size() ) );
-
     // TODO: invalidate in derived class only when neccessary
     invalidate();
 
@@ -881,10 +843,9 @@ void Control::onMoveEvent(const MoveEvent& ev)
 }
 
 
-void Control::onSetSizeLimits(const Gfx::SizeF& minSize,
-                             const Gfx::SizeF& maxSize)
+void Control::onSetSizeLimits(const SizeLimit& limit)
 {
-    Base::onSetSizeLimits(minSize, maxSize);
+    Base::onSetSizeLimits(limit);
     relayout();
 }
 
@@ -1107,13 +1068,7 @@ const Spacing& Control::margin() const
 
 void Control::setMargin(const Spacing& s)
 {
-    //const Gfx::Scaling& scaling = _surface.scaling();
-    const Gfx::Scaling& scaling = this->scaling();
-
-    _margin.set( scaling.align( s.left() ),
-                 scaling.align( s.top() ),
-                 scaling.align( s.right() ),
-                 scaling.align( s.bottom() ) );
+    _margin = s;
 
     relayout();
 }
@@ -1139,13 +1094,7 @@ const Spacing& Control::padding() const
 
 void Control::setPadding( const Spacing& p )
 {
-    //const Gfx::Scaling& scaling = _surface.scaling();
-    const Gfx::Scaling& scaling = this->scaling();
-
-    _padding.set( scaling.align( p.left() ),
-                  scaling.align( p.top() ),
-                  scaling.align( p.right() ),
-                  scaling.align( p.bottom() ) );
+    _padding = p;
 
     relayout();
 }

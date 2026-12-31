@@ -32,6 +32,7 @@
 #include <Pt/Forms/Api.h>
 #include <Pt/Forms/Responder.h>
 #include <Pt/Forms/Cursor.h>
+#include <Pt/Forms/SizeLimit.h>
 
 #include <Pt/Gfx/Scaling.h>
 #include <Pt/Gfx/Point.h>
@@ -284,58 +285,46 @@ class PT_FORMS_API Widget : public Responder
         */
         const Gfx::RectF& bounds() const;
 
+        /** @brief Returns the locally stored size limits.
 
-        /** @brief Returns the locally stored minimum size.
-
-            New widgets use `(0, 0)`.
+            New widgets use %SizeLimit::unbounded().
         */
-        const Gfx::SizeF& minimumSize() const;
+        const SizeLimit& sizeLimit() const;
 
-        /** @brief Sets the local minimum size and notifies the size-limit hook.
+        /** @brief Sets the local size limits and notifies %onSetSizeLimits().
 
-            This does not resize the widget or validate it against the maximum
-            size. The receiver of %onSetSizeLimits() applies the limits.
+            This does not resize the widget. The receiver of
+            %onSetSizeLimits() applies the limits.
         */
-        void setMinimumSize(const Gfx::SizeF& s);
+        void setSizeLimit(const SizeLimit& limit);
 
-        /** @brief Sets the local minimum width and height.
-        */
-        void setMinimumSize(double w, double h);
+        /** @brief Sets the local minimum width and notifies %onSetSizeLimits().
 
-        /** @brief Sets the local minimum width.
+            This does not resize the widget. If the horizontal axis already
+            has a smaller maximum bound, the minimum bound raises it to match.
         */
         void setMinimumWidth(double w);
 
-        /** @brief Sets the local minimum height.
-        */
-        void setMinimumHeight(double h);
+        /** @brief Sets the local maximum width and notifies %onSetSizeLimits().
 
-
-        /** @brief Returns the locally stored maximum size.
-
-            New widgets use `(64000, 64000)`.
-        */
-        const Gfx::SizeF& maximumSize() const;
-
-        /** @brief Sets the local maximum size and notifies the size-limit hook.
-
-            This does not resize the widget or validate it against the minimum
-            size. The receiver of %onSetSizeLimits() applies the limits.
-        */
-        void setMaximumSize(const Gfx::SizeF& s);
-
-        /** @brief Sets the local maximum width and height.
-        */
-        void setMaximumSize(double w, double h);
-
-        /** @brief Sets the local maximum width.
+            This does not resize the widget. Negative values or values below
+            the current minimum width clamp to the minimum bound.
         */
         void setMaximumWidth(double w);
 
-        /** @brief Sets the local maximum height.
+        /** @brief Sets the local minimum height and notifies %onSetSizeLimits().
+
+            This does not resize the widget. If the vertical axis already
+            has a smaller maximum bound, the minimum bound raises it to match.
+        */
+        void setMinimumHeight(double h);
+
+        /** @brief Sets the local maximum height and notifies %onSetSizeLimits().
+
+            This does not resize the widget. Negative values or values below
+            the current minimum height clamp to the minimum bound.
         */
         void setMaximumHeight(double h);
-
 
         /** @brief Requests a new local size @a s.
 
@@ -481,10 +470,9 @@ class PT_FORMS_API Widget : public Responder
         /** @brief Notifies that locally stored size limits changed.
 
             The base implementation does nothing. A parent, frame, or backend
-            can apply @a minSize and @a maxSize to its geometry policy.
+            can apply @a limit to its geometry policy.
         */
-        virtual void onSetSizeLimits(const Gfx::SizeF& minSize,
-                                     const Gfx::SizeF& maxSize);
+        virtual void onSetSizeLimits(const SizeLimit& limit);
 
         /** @brief Forwards a request for local size @a s.
         */
@@ -692,8 +680,7 @@ class PT_FORMS_API Widget : public Responder
         Gfx::SizeF            _size;
         Gfx::RectF            _bounds;
 
-        Gfx::SizeF            _minimumSize;
-        Gfx::SizeF            _maximumSize;
+        SizeLimit             _sizeLimit;
 
         bool                  _hasCursor;
         Forms::Cursor         _cursor;

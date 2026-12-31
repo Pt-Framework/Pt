@@ -84,8 +84,8 @@ MainWindow::MainWindow()
 
     for(int n = 0; n < 10; ++n)
     {
-        SizePolicy policy(SizePolicy::Any, SizePolicy::Fixed);
-        policy.setHeight(40);
+        SizePolicy policy;
+        policy.setVertical(SizePolicy::Fixed, 40);
         _btns[n].setSizePolicy(policy);
 
         _btns[n].setPadding(5);
@@ -98,10 +98,7 @@ MainWindow::MainWindow()
 
     for(int n = 0; n < 20; ++n)
     {
-        SizePolicy policy(SizePolicy::Fixed, SizePolicy::Fixed);
-        policy.setWidth(100);
-        policy.setHeight(40);
-        _btns2[n].setSizePolicy(policy);
+        _btns2[n].setSizePolicy( SizePolicy::fixed(100, 40) );
 
         _btns2[n].setPadding(5);
         _btns2[n].setMargin(5);
@@ -115,10 +112,7 @@ MainWindow::MainWindow()
     }
 
     _scrollView2.setScrollBars(true);
-    Pt::Forms::SizePolicy spp(  SizePolicy::Fixed, SizePolicy::Fixed );
-
-     spp.setSize(200,400);
-    _scrollView2.setSizePolicy(spp);
+    _scrollView2.setSizePolicy( SizePolicy::fixed(200, 400) );
 
     _scrollContainer.addItem(_scrollView2);
 
@@ -135,15 +129,8 @@ MainWindow::MainWindow()
     _scrollContainer2.setPadding(5);
     _scrollContainer2.setMargin(5);
 
-    SizePolicy policy(SizePolicy::Fixed, SizePolicy::Fixed);
-    policy.setSize( Gfx::SizeF(500, 1100) );
-
-    _scrollContainer.setSizePolicy(policy);
-
-    SizePolicy policy2(SizePolicy::Fixed, SizePolicy::Fixed);
-    policy2.setSize( Gfx::SizeF(500, 600) );
-
-    _scrollContainer2.setSizePolicy(policy2);
+    _scrollContainer.setSizePolicy( SizePolicy::fixed(500, 1100) );
+    _scrollContainer2.setSizePolicy( SizePolicy::fixed(500, 600) );
 
     _scrollView2.setContent(_scrollContainer2);
     _scrollView.setContent(_scrollContainer);

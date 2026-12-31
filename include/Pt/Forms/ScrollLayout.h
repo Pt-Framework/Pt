@@ -40,11 +40,14 @@ namespace Forms {
 
 /** @brief Offsets children when content exceeds the viewport.
 
-    Children are measured with %setContentMode() and placed at their
-    preferred size. %scrollX() and %scrollY() move the content within the
-    layout bounds. Offsets are clamped to the scrollable range.
-    %enableScrolling() selects which axes accept scroll input. This layout
-    does not draw scroll bars.
+    By default, children may exceed the viewport and scroll on both axes:
+    %SizePolicy::Fill children fill at least the viewport and grow when larger,
+    while %SizePolicy::Preferred children measure unbounded. %setFitContent()
+    constrains children to the viewport extent on selected axes (for example
+    horizontal text wrapping or list rows matching viewport width). %scrollX()
+    and %scrollY() move the content within the layout bounds, clamped to the
+    scrollable range. %enableScrolling() selects which axes accept scroll
+    input. This layout does not draw scroll bars.
 
     @code
     +------------------+
@@ -126,14 +129,15 @@ class PT_FORMS_API ScrollLayout : public Layout
         */
         void removeItem(Control& control);
 
-        /** @brief Sets the size-policy modes used to measure children.
+        /** @brief Constrains children to the viewport extent on each axis
+            where the flag is true.
         */
-        void setContentMode(SizePolicy::Mode hmode, SizePolicy::Mode vmode);
+        void setFitContent(bool horizontal, bool vertical);
 
     protected:
         /** @brief Measures children and records the content extent.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places children at their preferred size, offset by scroll.
         */
@@ -155,8 +159,8 @@ class PT_FORMS_API ScrollLayout : public Layout
     private:
         Pt::Signal<double> _scrolledX;
         Pt::Signal<double> _scrolledY;
-        SizePolicy::Mode _hmode;
-        SizePolicy::Mode _vmode;
+        bool               _fitX;
+        bool               _fitY;
         Gfx::PointF _scrollPos;
         double _scrollByX;
         double _scrollByY;

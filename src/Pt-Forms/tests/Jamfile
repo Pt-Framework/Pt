@@ -4,6 +4,11 @@ SubDirObjects $(PT_OUTPUT_OBJECT) Pt-Forms ;
 
 Main Pt-Forms-test : Pt-Forms-test.cpp
                      StyleOptionsTest.cpp
+                     SizeLimitTest.cpp
+                     ControlLayoutTest.cpp
+                     LayoutContainersTest.cpp
+                     ScrollLayoutTest.cpp
+                     FormLayoutTest.cpp
                      TableLayoutTest.cpp ;
 
 LinkSharedLibraries Pt-Forms-test : Pt-Forms Pt-Gfx Pt-System Pt-Unit Pt ;

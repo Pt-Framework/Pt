@@ -146,17 +146,7 @@ void CheckBox::setFontSlant(Gfx::Font::Slant slant)
 
 void CheckBox::setRenderer(CheckBoxRenderer* renderer)
 {
-    const Style& style = Application::instance().style();
-    const StyleOptions& options = Application::instance().styleOptions();
-
     _styler.setRenderer(renderer);
-    _styler.bind(style, options);
-
-    _boxRect = Gfx::RectF();
-    _textRect = Gfx::RectF();
-    _textPos = Gfx::PointF();
-    _mnemonicRect = Gfx::RectF();
-
     invalidate();
 }
 
@@ -215,7 +205,7 @@ void CheckBox::onInvalidate()
 }
 
 
-Gfx::SizeF CheckBox::onMeasure(const SizePolicy& /*policy*/)
+Gfx::SizeF CheckBox::onMeasure(const SizeLimit& /*limit*/)
 {
     const Painter* painter = _styler.textPainter(surface());
     Gfx::SizeF textSize(0, 0);
@@ -241,8 +231,9 @@ void CheckBox::onLayout(const Gfx::RectF& rect)
     Base::onLayout(rect);
 
     Gfx::RectF insetRect( Gfx::PointF(padding().left(), padding().top()),
-                          Gfx::SizeF(size().width() - padding().leftRight(),
-                                     size().height() - padding().topBottom()) );
+                          Gfx::SizeF( std::max(0.0, rect.width() - padding().leftRight()),
+                                      std::max(0.0, rect.height() - padding().topBottom()) ) );
+    insetRect = scaling().align(insetRect);
 
     Gfx::RectF contentRect = _styler.layoutFrame(surface(), insetRect);
 
@@ -269,10 +260,9 @@ void CheckBox::onLayout(const Gfx::RectF& rect)
     _styler.layoutContent(surface(), contentRect, indicatorSize, textSize,
                           _boxRect, _textRect);
 
-    const Gfx::Scaling& scaling = surface().scaling();
-    double textY = scaling.align(_textRect.y() + _textRect.height() / 2.0) + fm.capHeight() / 2.0;
+    double textY = scaling().align(_textRect.y() + _textRect.height() / 2.0) + fm.capHeight() / 2.0;
 
-    _textPos = scaling.align( Gfx::PointF(_textRect.x(), textY) );
+    _textPos = scaling().align( Gfx::PointF(_textRect.x(), textY) );
 
     String::size_type mnIdx = String::npos;
     const Char* m = mnemonic();

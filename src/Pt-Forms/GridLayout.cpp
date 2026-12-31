@@ -27,7 +27,6 @@
 */
 
 #include <Pt/Forms/GridLayout.h>
-#include <Pt/Forms/PaintContext.h>
 #include <algorithm>
 #include <cmath>
 
@@ -51,6 +50,8 @@ void GridLayout::setOrientation(Orientation o, std::size_t span)
 {
     _orientation = o;
     _span = span;
+
+    relayout();
 }
 
 
@@ -66,335 +67,265 @@ void GridLayout::removeItem(Control& control)
 }
 
 
-Gfx::SizeF GridLayout::onMeasure(const SizePolicy& policy)
+Gfx::SizeF GridLayout::onMeasure(const SizeLimit& limit)
 {
-    Gfx::SizeF contentSize;
+    Base::onMeasure(limit);
+
+    SizeLimit innerLimit = limit.inset( padding() );
+    SizeLimit childLimit = innerLimit.withMinimumWidth(0.0);
+    childLimit = childLimit.withMinimumHeight(0.0);
+
+    Gfx::SizeF cellSize;
+    std::size_t visibleCount = 0;
+
+    for( Control* item : controls() )
+    {
+        if( ! item->isVisible() )
+            continue;
+
+        ++visibleCount;
+
+        const Spacing& itemMargin = item->margin();
+        SizeLimit itemLimit = childLimit.inset(itemMargin);
+        const Gfx::SizeF& itemSize = item->measure(itemLimit);
+
+        double width = itemSize.width() + itemMargin.leftRight();
+        double height = itemSize.height() + itemMargin.topBottom();
+
+        if( width > cellSize.width() )
+            cellSize.setWidth(width);
+
+        if( height > cellSize.height() )
+            cellSize.setHeight(height);
+    }
+
+    if(visibleCount == 0)
+        return Gfx::SizeF( padding().leftRight(), padding().topBottom() );
+
+    std::size_t span = onMeasureSpan(visibleCount, cellSize, innerLimit);
+    if(span == 0)
+        return Gfx::SizeF( padding().leftRight(), padding().topBottom() );
+
+    std::size_t columns = 0;
+    std::size_t rows = 0;
 
     switch(_orientation)
     {
         default:
         case Vertical:
-            contentSize = onMeasureVertical(policy);
+        {
+            columns = span;
+            rows = (visibleCount + columns - 1) / columns;
+
+            if( ! innerLimit.hasMaximumWidth() && innerLimit.hasMaximumHeight() && cellSize.height() > 0 )
+            {
+                std::size_t maxRows = static_cast<std::size_t>( innerLimit.maximumHeight() / cellSize.height() );
+                if(maxRows > 0 && rows > maxRows)
+                {
+                    rows = maxRows;
+                    columns = (visibleCount + rows - 1) / rows;
+                }
+            }
             break;
+        }
 
         case Horizontal:
-            contentSize = onMeasureHorizontal(policy);
+        {
+            rows = span;
+            columns = (visibleCount + rows - 1) / rows;
+
+            if( ! innerLimit.hasMaximumHeight() && innerLimit.hasMaximumWidth() && cellSize.width() > 0 )
+            {
+                std::size_t maxColumns = static_cast<std::size_t>( innerLimit.maximumWidth() / cellSize.width() );
+                if(maxColumns > 0 && columns > maxColumns)
+                {
+                    columns = maxColumns;
+                    rows = (visibleCount + columns - 1) / columns;
+                }
+            }
             break;
+        }
     }
 
-    return contentSize;
+    double totalWidth = columns * cellSize.width() + padding().leftRight();
+    double totalHeight = rows * cellSize.height() + padding().topBottom();
+    return Gfx::SizeF(totalWidth, totalHeight);
 }
 
 
-Gfx::SizeF GridLayout::onMeasureVertical(const SizePolicy& policy)
+std::size_t GridLayout::onMeasureSpan(std::size_t visibleCount,
+                                      const Gfx::SizeF& cellSize,
+                                      const SizeLimit& innerLimit) const
 {
-    double itemsWidth = policy.size().width() - padding().leftRight();
-    double itemsHeight = policy.size().height() - padding().topBottom();
+    if(_span > 0)
+        return _span;
 
-    Gfx::SizeF itemSize;
+    bool vertical = (_orientation != Horizontal);
+    double cellExtent = vertical ? cellSize.width() : cellSize.height();
+    if(cellExtent <= 0.0)
+        return 0;
 
-    std::vector<Control*>::const_iterator it;
-    std::vector<Control*>::const_iterator end = controls().end();
+    bool hasExact = vertical ? innerLimit.hasExactWidth() : innerLimit.hasExactHeight();
+    bool hasMax = vertical ? innerLimit.hasMaximumWidth() : innerLimit.hasMaximumHeight();
+    double maxExtent = vertical ? innerLimit.maximumWidth() : innerLimit.maximumHeight();
 
-    for(it = controls().begin(); it != end; ++it)
+    if(hasExact)
     {
-        Control* item = *it;
-
-        if( ! item->isVisible() )
-            continue;
-
-        SizePolicy itemPolicy(SizePolicy::Preferred, SizePolicy::Preferred);
-        itemPolicy.setWidth( itemsWidth - item->margin().leftRight() );
-        itemPolicy.setHeight( itemsHeight - item->margin().topBottom() );
-
-        item->measure(itemPolicy);
-        Gfx::SizeF prefSize =  item->preferredSize();
-
-        double itemWidth = prefSize.width() + item->margin().leftRight();
-        double itemHeight = prefSize.height() + item->margin().topBottom();
-
-        double width = std::max<double>( itemWidth, itemSize.width() );
-        double height = std::max<double>( itemHeight, itemSize.height() );
-        itemSize.set(width, height);
+        Gfx::SizeF exactSize( innerLimit.maximumWidth(), innerLimit.maximumHeight() );
+        return onLayoutSpan(visibleCount, cellSize, exactSize);
     }
 
-    std::size_t cols = _span;
+    double root = std::sqrt( static_cast<double>(visibleCount) );
+    std::size_t preferred = static_cast<std::size_t>(root + 0.5);
+    preferred = std::max<std::size_t>(1, preferred);
 
-    if(_span == 0 && itemSize.width() > 0)
-    {
-        std::size_t maxCols = static_cast<std::size_t>( itemsWidth / itemSize.width() );
+    if( ! hasMax )
+        return preferred;
 
-        if(policy.horizontal() == SizePolicy::Fixed)
-        {
-            cols = maxCols;
-        }
-        else if(policy.horizontal() == SizePolicy::Maximum)
-        {
-            cols = std::min(cols, maxCols);
-        }
-        else
-        {
-            cols = static_cast<std::size_t>(
-                      std::sqrt( static_cast<double>(controls().size()) ) + 0.5 );
-        }
-    }
-
-    if(cols == 0)
-        return Gfx::SizeF(0, 0);
-
-    std::size_t rows = controls().size() / cols;
-    if(controls().size() % cols > 0)
-        ++rows;
-
-    if( (policy.horizontal() == SizePolicy::Preferred ||
-         policy.horizontal() == SizePolicy::Any)  &&
-        (policy.vertical() == SizePolicy::Fixed ||
-         policy.vertical() == SizePolicy::Maximum) )
-    {
-        std::size_t maxRows = static_cast<std::size_t>( itemsHeight / itemSize.height() );
-        if(rows > maxRows)
-        {
-            rows = maxRows;
-            cols = controls().size() / rows;
-            if(controls().size() % rows > 0)
-                ++cols;
-        }
-    }
-
-    return Gfx::SizeF(cols * itemSize.width(),
-                      rows * itemSize.height());
+    std::size_t maxSpan = static_cast<std::size_t>(maxExtent / cellExtent);
+    std::size_t span = std::min(preferred, maxSpan);
+    return std::max<std::size_t>(1, span);
 }
 
 
-Gfx::SizeF GridLayout::onMeasureHorizontal(const SizePolicy& policy)
+std::size_t GridLayout::onLayoutSpan(std::size_t visibleCount,
+                                     const Gfx::SizeF& cellSize,
+                                     const Gfx::SizeF& innerSize) const
 {
-    double itemsWidth = policy.size().width() - padding().leftRight();
-    double itemsHeight = policy.size().height() - padding().topBottom();
+    if(_span > 0)
+        return _span;
 
-    Gfx::SizeF itemSize;
+    bool vertical = (_orientation != Horizontal);
+    double cellExtent = vertical ? cellSize.width() : cellSize.height();
+    if(cellExtent <= 0.0)
+        return 1;
 
-    std::vector<Control*>::const_iterator it;
-    std::vector<Control*>::const_iterator end = controls().end();
-
-    for(it = controls().begin(); it != end; ++it)
-    {
-        Control* item = *it;
-
-        if( ! item->isVisible() )
-            continue;
-
-        SizePolicy itemPolicy(SizePolicy::Preferred, SizePolicy::Preferred);
-        itemPolicy.setWidth( itemsWidth - item->margin().leftRight() );
-        itemPolicy.setHeight( itemsHeight - item->margin().topBottom() );
-
-        item->measure(itemPolicy);
-        Gfx::SizeF prefSize = item->preferredSize();
-
-        double itemWidth = prefSize.width() + item->margin().leftRight();
-        double itemHeight = prefSize.height() + item->margin().topBottom();
-
-        double width = std::max<double>( itemWidth, itemSize.width() );
-        double height = std::max<double>( itemHeight, itemSize.height() );
-        itemSize.set(width, height);
-    }
-
-    std::size_t rows = _span;
-
-    if(_span == 0 && itemSize.height() > 0)
-    {
-        std::size_t maxRows = static_cast<std::size_t>( itemsHeight / itemSize.height() );
-
-        if(policy.vertical() == SizePolicy::Fixed)
-        {
-            rows = maxRows;
-        }
-        else if(policy.vertical() == SizePolicy::Maximum)
-        {
-            rows = std::min(rows, maxRows);
-        }
-        else
-        {
-            rows = static_cast<std::size_t>(
-                      std::sqrt( static_cast<double>(controls().size()) ) + 0.5 );
-        }
-    }
-
-    if(rows == 0)
-        return Gfx::SizeF(0, 0);
-
-    std::size_t cols = controls().size() / rows;
-    if(controls().size() % rows > 0)
-        ++cols;
-
-    if( (policy.vertical() == SizePolicy::Preferred ||
-         policy.vertical() == SizePolicy::Any)  &&
-        (policy.horizontal() == SizePolicy::Fixed ||
-         policy.horizontal() == SizePolicy::Maximum) )
-    {
-        std::size_t maxCols = static_cast<std::size_t>( itemsWidth / itemSize.width() );
-        if(cols > maxCols)
-        {
-            cols = maxCols;
-            rows = controls().size() / cols;
-            if(controls().size() % cols > 0)
-                ++rows;
-        }
-    }
-
-    return Gfx::SizeF(cols * itemSize.width(),
-                      rows * itemSize.height());
+    double innerExtent = vertical ? innerSize.width() : innerSize.height();
+    std::size_t maxSpan = static_cast<std::size_t>(innerExtent / cellExtent);
+    std::size_t span = std::min(visibleCount, maxSpan);
+    return std::max<std::size_t>(1, span);
 }
 
 
 void GridLayout::onLayout(const Gfx::RectF& rect)
 {
-    Layout::onLayout(rect);
+    Base::onLayout(rect);
 
-    //
-    // determine the cell size from maximum item width and height
-    //
+    Gfx::SizeF cellSize;
+    std::size_t visibleCount = 0;
 
-    Gfx::SizeF itemSize(0, 0);
-
-    std::vector<Control*>::const_iterator it;
-    std::vector<Control*>::const_iterator end = this->controls().end();
-
-    for(it = controls().begin(); it != end; ++it)
+    for( Control* item : controls() )
     {
-        Control* item = *it;
-
         if( ! item->isVisible() )
             continue;
 
-        double itemWidth = item->preferredSize().width() + item->margin().leftRight();
-        double itemHeight = item->preferredSize().height() + item->margin().topBottom();
+        ++visibleCount;
 
-        double width = std::max<double>( itemWidth, itemSize.width() );
-        double height = std::max<double>( itemHeight, itemSize.height() );
-        itemSize.set(width, height);
+        const Spacing& itemMargin = item->margin();
+        const Gfx::SizeF& itemSize = item->preferredSize();
+
+        double width = itemSize.width() + itemMargin.leftRight();
+        double height = itemSize.height() + itemMargin.topBottom();
+
+        if( width > cellSize.width() )
+            cellSize.setWidth(width);
+
+        if( height > cellSize.height() )
+            cellSize.setHeight(height);
     }
 
-    //
-    // layout controls
-    //
+    if(visibleCount == 0)
+        return;
+
+    double innerWidth = std::max(0.0, rect.width() - padding().leftRight());
+    double innerHeight = std::max(0.0, rect.height() - padding().topBottom());
+    Gfx::SizeF innerSize(innerWidth, innerHeight);
+
+    std::size_t span = onLayoutSpan(visibleCount, cellSize, innerSize);
 
     switch(_orientation)
     {
         default:
         case Vertical:
-            onLayoutVertical(itemSize, rect);
+            onLayoutVertical(cellSize, span, innerWidth);
             break;
 
         case Horizontal:
-            onLayoutHorizontal(itemSize, rect);
+            onLayoutHorizontal(cellSize, span, innerHeight);
             break;
     }
 }
 
 
-void GridLayout::onLayoutVertical(const Gfx::SizeF& itemSize, const Gfx::RectF& rect)
+void GridLayout::onLayoutVertical(const Gfx::SizeF& cellSize,
+                                  std::size_t columns,
+                                  double innerWidth)
 {
-    std::size_t cols = _span;
-
-    if(_span == 0 && itemSize.width() > 0)
-    {
-        double itemsWidth = rect.width() - padding().leftRight();
-        cols = static_cast<std::size_t>( itemsWidth / itemSize.width() );
-        cols = std::min(cols, controls().size());
-    }
-
-    if(cols == 0)
-          cols = 1;
-
-    std::vector<Control*>::const_iterator it;
-    std::vector<Control*>::const_iterator end = controls().end();
-
-    double width = rect.width() - padding().leftRight();
-    double itemsWidth = (itemSize.width() * cols);
-    double itemsPadding = (width - itemsWidth) / 2;
-    double startX = padding().left() + itemsPadding;
+    double gridWidth = cellSize.width() * columns;
+    double offset = std::max(0.0, innerWidth - gridWidth) / 2;
+    double startX = padding().left() + scaling().align(offset);
 
     double itemX = startX;
     double itemY = padding().top();
-    unsigned col = 0;
+    std::size_t column = 0;
 
-    for(it = controls().begin(); it != end; ++it)
+    for( Control* item : controls() )
     {
-        Control* control = *it;
-
-        if( ! control->isVisible() )
+        if( ! item->isVisible() )
             continue;
 
-        // x/y position within a cell
-        double x = ( itemSize.width() - control->preferredSize().width() ) / 2;
-        double y = ( itemSize.height() - control->preferredSize().height() ) / 2;
+        const Gfx::SizeF& itemSize = item->preferredSize();
+        double dx = ( cellSize.width() - itemSize.width() ) / 2;
+        double dy = ( cellSize.height() - itemSize.height() ) / 2;
 
-        Gfx::PointF pos(itemX + x, itemY + y);
-        
-        control->move(pos);
-        control->resize( control->preferredSize() );
+        Gfx::PointF pos(itemX + dx, itemY + dy);
+        item->move(pos);
+        item->resize(itemSize);
 
-        itemX += itemSize.width();
+        itemX += cellSize.width();
 
-        if(++col == cols)
+        if(++column == columns)
         {
-            col = 0;
+            column = 0;
             itemX = startX;
-            itemY += itemSize.height();
+            itemY += cellSize.height();
         }
     }
 }
 
 
-void GridLayout::onLayoutHorizontal(const Gfx::SizeF& itemSize, const Gfx::RectF& rect)
+void GridLayout::onLayoutHorizontal(const Gfx::SizeF& cellSize,
+                                    std::size_t rows,
+                                    double innerHeight)
 {
-    std::size_t rows = _span;
-
-    if(_span == 0 && itemSize.height() > 0)
-    {
-        double itemsHeight = rect.height() - padding().topBottom();
-        rows = static_cast<std::size_t>( itemsHeight / itemSize.height() );
-        rows = std::min(rows, controls().size());
-    }
-
-    if(rows == 0)
-          rows = 1;
-
-    std::vector<Control*>::const_iterator it;
-    std::vector<Control*>::const_iterator end = controls().end();
-
-    double height = rect.height() - padding().topBottom();
-    double itemsHeight = (itemSize.height() * rows);
-    double itemsPadding = (height - itemsHeight) / 2;
-    double startY = padding().top() + itemsPadding;
+    double gridHeight = cellSize.height() * rows;
+    double offset = std::max(0.0, innerHeight - gridHeight) / 2;
+    double startY = padding().top() + scaling().align(offset);
 
     double itemX = padding().left();
     double itemY = startY;
-    unsigned row = 0;
+    std::size_t row = 0;
 
-    for(it = controls().begin(); it != end; ++it)
+    for( Control* item : controls() )
     {
-        Control* control = *it;
-
-        if( ! control->isVisible() )
+        if( ! item->isVisible() )
             continue;
 
-        // x/y position within a cell
-        double x = ( itemSize.width() - control->preferredSize().width() ) / 2;
-        double y = ( itemSize.height() - control->preferredSize().height() ) / 2;
+        const Gfx::SizeF& itemSize = item->preferredSize();
+        double dx = ( cellSize.width() - itemSize.width() ) / 2;
+        double dy = ( cellSize.height() - itemSize.height() ) / 2;
 
-        Gfx::PointF pos(itemX + x, itemY + y);
+        Gfx::PointF pos(itemX + dx, itemY + dy);
+        item->move(pos);
+        item->resize(itemSize);
 
-        control->move(pos);
-        control->resize( control->preferredSize() );
-
-        itemY += itemSize.height();
+        itemY += cellSize.height();
 
         if(++row == rows)
         {
             row = 0;
             itemY = startY;
-            itemX += itemSize.width();
+            itemX += cellSize.width();
         }
     }
 }

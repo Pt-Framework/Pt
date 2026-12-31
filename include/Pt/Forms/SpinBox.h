@@ -331,7 +331,7 @@ class PT_FORMS_API SpinBox : public Control
     protected:
         /** @brief Measures the entry, step controls, and frame.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places the entry and step controls in @a rect.
         */

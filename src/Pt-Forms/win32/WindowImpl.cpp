@@ -624,8 +624,7 @@ void WindowImpl::onSetIcon(Window& w, const Gfx::Image& icon)
 }
 
 
-void WindowImpl::onSetSizeLimits(Window& w, const Gfx::SizeF& minSize, 
-                                                const Gfx::SizeF& maxSize)
+void WindowImpl::onSetSizeLimits(Window& /*w*/, const SizeLimit& /*limit*/)
 {
 }
 
@@ -642,21 +641,7 @@ Gfx::SizeF WindowImpl::onResize(Window& w, const Gfx::SizeF& s)
     // align to physical pixel grid
     //
     Gfx::SizeF alignedSize = scaling().align(s);
-
-    //
-    // maximum width and height
-    //
-    if( alignedSize.width() > w.maximumSize().width() )
-        alignedSize.setWidth( w.maximumSize().width() );
-
-    if( alignedSize.height() > w.maximumSize().height() )
-        alignedSize.setHeight( w.maximumSize().height() );
-
-    if( alignedSize.width() < w.minimumSize().width() )
-        alignedSize.setWidth( w.minimumSize().width() );
-
-    if( alignedSize.height() < w.minimumSize().height() )
-        alignedSize.setHeight( w.minimumSize().height() );
+    alignedSize = w.sizeLimit().apply(alignedSize);
 
     const Gfx::SizeF size = w.scaling().toPhysical(alignedSize);
 

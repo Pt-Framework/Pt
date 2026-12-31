@@ -27,7 +27,7 @@
 */
 
 #include <Pt/Forms/StackLayout.h>
-#include <Pt/Forms/PaintContext.h>
+#include <algorithm>
 
 namespace Pt {
 
@@ -46,6 +46,9 @@ StackLayout::~StackLayout()
 
 void StackLayout::addItem(Control& control)
 {
+    if(control.parent() == this)
+        return;
+
     _controls.push_back(&control);
 
     control.show(false);
@@ -61,10 +64,9 @@ void StackLayout::removeItem(Control& control)
 
 void StackLayout::onRemoveControl(Control& control)
 {
-    Control::onRemoveControl(control);
+    Base::onRemoveControl(control);
 
-    std::vector<Control*>::iterator it = std::find(_controls.begin(), 
-                                                  _controls.end(), &control);
+    auto it = std::find(_controls.begin(), _controls.end(), &control);
     if( it == _controls.end() )
         return;
 
@@ -106,11 +108,10 @@ Control* StackLayout::controlAt(std::size_t n) const
 
 std::size_t StackLayout::indexOf(Control& control) const
 {
-    std::vector<Control*>::const_iterator it;
-    it = std::find(_controls.begin(), _controls.end(), &control);
+    auto it = std::find(_controls.begin(), _controls.end(), &control);
 
     return it != _controls.end() ? std::distance(_controls.begin(), it)
-                                : NoIndex;
+                                 : NoIndex;
 }
 
 
@@ -122,7 +123,7 @@ std::size_t StackLayout::current() const
 
 void StackLayout::setCurrent(std::size_t n)
 {
-    if( n >= _controls.size() )
+    if( n >= _controls.size() || n == _current )
         return;
 
     if(_current != NoIndex)
@@ -135,26 +136,32 @@ void StackLayout::setCurrent(std::size_t n)
 }
 
 
-Gfx::SizeF StackLayout::onMeasure(const SizePolicy& policy)
+Gfx::SizeF StackLayout::onMeasure(const SizeLimit& limit)
 {
-    Base::onMeasure(policy);
+    Base::onMeasure(limit);
 
-    Gfx::SizeF s;
+    SizeLimit innerLimit = limit.inset( padding() );
+    Gfx::SizeF contentSize;
 
-    std::vector<Control*>::iterator it;
-    for(it = _controls.begin(); it != _controls.end(); ++it)
+    for( Control* item : _controls )
     {
-        Control* item = *it;
-        item->measure(policy);
-        Gfx::SizeF preferredSize = item->preferredSize();
+        const Spacing& itemMargin = item->margin();
+        SizeLimit itemLimit = innerLimit.inset(itemMargin);
 
-        double width = std::max( preferredSize.width(), s.width() );
-        double height = std::max( preferredSize.height(), s.height() );
-        
-        s.set(width, height);
+        const Gfx::SizeF& itemSize = item->measure(itemLimit);
+        double width = itemSize.width() + itemMargin.leftRight();
+        double height = itemSize.height() + itemMargin.topBottom();
+
+        if( width > contentSize.width() )
+            contentSize.setWidth(width);
+
+        if( height > contentSize.height() )
+            contentSize.setHeight(height);
     }
 
-    return s;
+    contentSize.addWidth( padding().leftRight() );
+    contentSize.addHeight( padding().topBottom() );
+    return contentSize;
 }
 
 
@@ -162,23 +169,25 @@ void StackLayout::onLayout(const Gfx::RectF& rect)
 {
     Base::onLayout(rect);
 
-    Control* control = controlAt(_current);
+    Control* item = controlAt(_current);
+    if( ! item )
+        return;
 
-    if(control)
-    {
-        Gfx::PointF pos(padding().left() + control->margin().left(), 
-                        padding().top()  + control->margin().top());
-        
-        double hspace = padding().leftRight() + control->margin().leftRight();
-        double vspace = padding().topBottom() + control->margin().topBottom();
+    double innerWidth = rect.width() - padding().leftRight();
+    double innerHeight = rect.height() - padding().topBottom();
+    const Spacing& itemMargin = item->margin();
 
-        Gfx::SizeF size;
-        size.setWidth( rect.width() - hspace );
-        size.setHeight( rect.height() - vspace );
+    Gfx::PointF pos( padding().left() + itemMargin.left(),
+                     padding().top() + itemMargin.top() );
 
-        control->move(pos);
-        control->resize(size);
-    }
+    double itemWidth = std::max(0.0, innerWidth - itemMargin.leftRight());
+    double itemHeight = std::max(0.0, innerHeight - itemMargin.topBottom());
+
+    Gfx::SizeF itemSize(itemWidth, itemHeight);
+    itemSize = item->layoutSize(itemSize);
+
+    item->move(pos);
+    item->resize(itemSize);
 }
 
 } // namespace

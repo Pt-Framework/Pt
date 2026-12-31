@@ -1,11 +1,11 @@
-/* Copyright (C) 2016 Marc Boris Duerner 
+/* Copyright (C) 2016 Marc Boris Duerner
    Copyright (C) 2016 Laurentiu-Gheorghe Crisan
-  
+
   This library is free software; you can redistribute it and/or
   modify it under the terms of the GNU Lesser General Public
   License as published by the Free Software Foundation; either
   version 2.1 of the License, or (at your option) any later version.
-  
+
   As a special exception, you may use this file as part of a free
   software library without restriction. Specifically, if other files
   instantiate templates or use macros or inline functions from this
@@ -15,15 +15,15 @@
   License. This exception does not however invalidate any other
   reasons why the executable file might be covered by the GNU Library
   General Public License.
-  
+
   This library is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
   Lesser General Public License for more details.
-  
+
   You should have received a copy of the GNU Lesser General Public
   License along with this library; if not, write to the Free Software
-  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, 
+  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
   MA 02110-1301 USA
 */
 
@@ -46,7 +46,8 @@ namespace Forms {
     Keep it alive until another call replaces it. Calling
     %setScrollBars() shows horizontal and vertical %ScrollBar objects
     when the content does not fit. %scrollX() and %scrollY() move the
-    content. %setContentMode() chooses how the content is measured.
+    content. %setFitContent() constrains the content to the viewport extent
+    on selected axes.
 
     The view has no family renderer. It hosts a %ScrollLayout and
     optional %ScrollBar objects. Offset of oversized content is a
@@ -89,10 +90,10 @@ class PT_FORMS_API ScrollView : public Control
         */
         void setContent(Control& control);
 
-        /** @brief Sets how the content is measured on each axis.
+        /** @brief Constrains the content to the viewport extent on each axis
+            where the flag is true.
         */
-        void setContentMode(SizePolicy::Mode horizontal, 
-                            SizePolicy::Mode vertical);
+        void setFitContent(bool horizontal, bool vertical);
 
         /** @brief Scrolls the content horizontally to @a xpos.
         */
@@ -109,12 +110,12 @@ class PT_FORMS_API ScrollView : public Control
         /** @brief Returns the maximum vertical scroll offset.
         */
         double maximumY() const;
-        
+
     protected:
         /** @brief Scrolls the content horizontally from the horizontal bar.
         */
         void onScrollBarX(double pos);
-        
+
         /** @brief Scrolls the content vertically from the vertical bar.
         */
         void onScrollBarY(double pos);
@@ -122,7 +123,7 @@ class PT_FORMS_API ScrollView : public Control
         /** @brief Updates the horizontal bar from the layout offset.
         */
         void onScrolledX(double n);
-        
+
         /** @brief Updates the vertical bar from the layout offset.
         */
         void onScrolledY(double n);
@@ -130,20 +131,20 @@ class PT_FORMS_API ScrollView : public Control
     protected:
         /** @brief Measures the content and scroll bars.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places the content and scroll bars in @a rect.
         */
         virtual void onLayout(const Gfx::RectF& rect);
-    
+
     private:
-        void updateScrollBar(ScrollBar& scroll, double maxRange);
+        void onLayoutScrollBar(ScrollBar& scroll, double maxRange);
 
     private:
         ScrollLayout _scrollLayout;
         bool         _hasScrollBars;
         Control*      _control;
-        ScrollBar    _scrollBarX; 
+        ScrollBar    _scrollBarX;
         ScrollBar    _scrollBarY;
 };
 

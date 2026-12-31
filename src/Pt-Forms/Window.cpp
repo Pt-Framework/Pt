@@ -1,11 +1,11 @@
-﻿/* Copyright (C) 2015 Marc Boris Duerner 
+﻿/* Copyright (C) 2015 Marc Boris Duerner
    Copyright (C) 2015 Laurentiu-Gheorghe Crisan
-  
+
   This library is free software; you can redistribute it and/or
   modify it under the terms of the GNU Lesser General Public
   License as published by the Free Software Foundation; either
   version 2.1 of the License, or (at your option) any later version.
-  
+
   As a special exception, you may use this file as part of a free
   software library without restriction. Specifically, if other files
   instantiate templates or use macros or inline functions from this
@@ -15,14 +15,14 @@
   License. This exception does not however invalidate any other
   reasons why the executable file might be covered by the GNU Library
   General Public License.
-  
+
   This library is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
   Lesser General Public License for more details.
-  
-  You should have received a copy of the GNU Lesser General Public License 
-  along with this library; if not, write to the Free Software Foundation, 
+
+  You should have received a copy of the GNU Lesser General Public License
+  along with this library; if not, write to the Free Software Foundation,
   Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
 */
 
@@ -101,7 +101,7 @@ void Window::setParent(WindowManager& wm)
     _wm = &wm;
 
     onSetParent(_frame);
-    
+
     _frame->onInit(*this);
     _wm->onInit(*_frame);
 }
@@ -113,7 +113,7 @@ void Window::onConnect(Screen& screen)
 
     Base::onConnect(screen);
 
-    _frame->onSetSizeLimits(*this, minimumSize(), maximumSize());
+    _frame->onSetSizeLimits(*this, sizeLimit());
     _frame->onSetState(*this, _state);
     _frame->onSetTitle(*this, _title);
     _frame->onSetIcon(*this, _icon);
@@ -123,10 +123,10 @@ void Window::onConnect(Screen& screen)
     {
         if(_autoSize)
         {
-            _lastAutoSize = measure(_autoSizePolicy);
+            _lastAutoSize = measure(_autoSizeLimit);
 
-            //std::clog << "\nauto-size CONNECT: " << title() << " " 
-            //                                     << _lastAutoSize.width() << "x" 
+            //std::clog << "\nauto-size CONNECT: " << title() << " "
+            //                                     << _lastAutoSize.width() << "x"
             //                                     << _lastAutoSize.height() << std::endl;
             resize(_lastAutoSize);
         }
@@ -145,7 +145,7 @@ void Window::onConnect(Screen& screen)
             _frame->onMove(*this, _requestedPosition);
         }
     }
-    
+
     // TODO: do not activate popups
     _frame->onActivate(*this, _isActive);
     _frame->onEnable(*this, _enabled);
@@ -175,7 +175,7 @@ const WindowManager* Window::windowManager() const
 
 WindowFrame* Window::frame()
 {
-    return _frame;   
+    return _frame;
 }
 
 
@@ -279,13 +279,13 @@ void Window::autoCenter()
 
     // TODO: onAutoCenter only needs a bool flag for enabled/disabled
     if(_frame)
-        _frame->onAutoCenter(*this, &_requestedSize);  
+        _frame->onAutoCenter(*this, &_requestedSize);
 }
 
 
-void Window::autoSize(const SizePolicy& policy)
-{   
-    _autoSizePolicy = policy;
+void Window::autoSize(const SizeLimit& limit)
+{
+    _autoSizeLimit = limit;
     _autoSize = true;
 
     if( ! isConnected() )
@@ -293,20 +293,15 @@ void Window::autoSize(const SizePolicy& policy)
         return;
     }
 
-    _lastAutoSize = measure(_autoSizePolicy);
-    
-    //std::clog << "\nauto-size BEGIN: " << title() << " " 
-    //                                   << _lastAutoSize.width() << "x" 
-    //                                   << _lastAutoSize.height() << std::endl;
+    _lastAutoSize = measure(_autoSizeLimit);
+
     resize(_lastAutoSize);
 }
 
 
 void Window::autoSize()
-{   
-    SizePolicy policy(SizePolicy::Preferred,
-                      SizePolicy::Preferred);
-    autoSize(policy);
+{
+    autoSize( SizeLimit::unbounded() );
 }
 
 
@@ -314,10 +309,7 @@ Gfx::SizeF Window::onProcessMeasure()
 {
     if(_autoSize)
     {
-        _lastAutoSize = measure(_autoSizePolicy);
-
-        //std::clog << "measure auto-size: " << title() << " " 
-        //          << _lastAutoSize.width() << "x"  << _lastAutoSize.height() << std::endl;
+        _lastAutoSize = measure(_autoSizeLimit);
     }
 
     return Base::onProcessMeasure();
@@ -326,35 +318,26 @@ Gfx::SizeF Window::onProcessMeasure()
 
 void Window::onProcessLayout(const Gfx::RectF& rect)
 {
-    if(_autoSize)
+    if( _autoSize && ! _lastAutoSize.isEqual( size() ) )
     {
-        //std::clog << "layout auto-size: " << title() << " " 
-        //          << _lastAutoSize.width() << "x" << _lastAutoSize.height() << std::endl;
-        
-        if( ! _lastAutoSize.isEqual(size()) )
-        {
-            resize(_lastAutoSize);
-        }
+        resize(_lastAutoSize);
     }
 
     Base::onProcessLayout(rect);
 }
 
 
-Gfx::SizeF Window::onMeasure(const SizePolicy& policy)
+Gfx::SizeF Window::onMeasure(const SizeLimit& limit)
 {
-    Gfx::SizeF size = Base::onMeasure(policy);
-    
-    //std::clog << "measure: " << title() << " " 
-    //          << size.width() << "x" << size.height() << std::endl;
-    
-    return size;
+    SizeLimit effective = sizeLimit().apply(limit);
+    Gfx::SizeF contentSize = Base::onMeasure(effective);
+    return sizeLimit().apply(contentSize);
 }
 
 
 void Window::onLayout(const Gfx::RectF& rect)
 {
-    //std::clog << "layout: " << title() << " " 
+    //std::clog << "layout: " << title() << " "
     //          << rect.width() << "x" << rect.height() << std::endl;
 
     Base::onLayout(rect);
@@ -469,7 +452,7 @@ void Window::onRescaleEvent(const RescaleEvent& ev)
 
 
 void Window::onRescale(double scaling)
-{   
+{
     //std::clog << "WINDOW onRescale: " << title() << " " << scaling << std::endl;
 
     Base::onRescale(scaling);
@@ -483,7 +466,7 @@ void Window::onRescale(double scaling)
 
         if( ! _autoCenter )
             move(_requestedPosition);
-            
+
         if( ! _autoSize )
             resize(_requestedSize);
     }
@@ -497,8 +480,8 @@ void Window::onRequestMove(const Gfx::PointF& pos)
 {
     //std::clog << "MOVE: " << title() << " " << pos.x() << ", " << pos.y() << std::endl;
 
-    // undo auto-center if window is not connected, but manually moved 
-    // after being set to auto-center 
+    // undo auto-center if window is not connected, but manually moved
+    // after being set to auto-center
     _autoCenter = false;
 
     _requestedPosition = pos;
@@ -520,23 +503,22 @@ void Window::onProcessMoveEvent(const MoveEvent& ev)
 
 void Window::onMoveEvent(const MoveEvent& ev)
 {
-    //std::clog << "onMoveEvent: " << title() << " " 
+    //std::clog << "onMoveEvent: " << title() << " "
     //          << ev.position().x() << "x" << ev.position().y() << std::endl;
 
     // NOTE: we skip View and pass on to Widget, because we need to avoid
-    //       triggering a repaint of the window. Moving should only cause 
+    //       triggering a repaint of the window. Moving should only cause
     //       the WindowFrame to blit its surface to the WindowManager.
     Widget::onMoveEvent(ev);
 }
 
 
-void Window::onSetSizeLimits(const Gfx::SizeF& minSize,
-                             const Gfx::SizeF& maxSize)
+void Window::onSetSizeLimits(const SizeLimit& limit)
 {
-    Base::onSetSizeLimits(minSize, maxSize);
-    
+    Base::onSetSizeLimits(limit);
+
     if(_frame)
-        _frame->onSetSizeLimits(*this, minSize, maxSize);
+        _frame->onSetSizeLimits(*this, limit);
 }
 
 
@@ -544,10 +526,10 @@ bool Window::isAutoSizeActive(const Gfx::SizeF& s)
 {
     //Gfx::SizeF alignedSize = scaling().align(_lastAutoSize);
 
-    if( std::abs(_lastAutoSize.width() - s.width()) > 1.0 || 
+    if( std::abs(_lastAutoSize.width() - s.width()) > 1.0 ||
         std::abs(_lastAutoSize.height() - s.height()) > 1.0)
     {
-        //std::clog << "auto-size END: " << name() << " " 
+        //std::clog << "auto-size END: " << name() << " "
         //          << s.width() << "x" << s.height() << std::endl;
 
         return false;
@@ -559,13 +541,13 @@ bool Window::isAutoSizeActive(const Gfx::SizeF& s)
 
 void Window::onRequestResize(const Gfx::SizeF& s)
 {
-    //std::clog << "\nRESIZE REQUESTED: " << title() << " " 
+    //std::clog << "\nRESIZE REQUESTED: " << title() << " "
     //          << s.width() << "x" << s.height() << std::endl;
 
     _requestedSize = s;
 
     setState(WindowState::Normal);
-    
+
     if( _frame && isConnected() )
     {
         _requestedSize = _frame->onResize(*this, _requestedSize);
@@ -586,14 +568,11 @@ void Window::onProcessResizeEvent(const ResizeEvent& ev)
 
 void Window::onResizeEvent(const ResizeEvent& ev)
 {
-    //std::clog << "\nRESIZE: " << title() << " " 
+    //std::clog << "\nRESIZE: " << title() << " "
     //          << ev.size().width() << "x" << ev.size().height() << std::endl;
-    
+
     if(_autoSize)
-    {
-        if(_autoSize)
-            _autoSize = isAutoSizeActive( ev.size() );
-    }
+        _autoSize = isAutoSizeActive( ev.size() );
 
     Base::onResizeEvent(ev);
 
@@ -708,7 +687,7 @@ void Window::onProcessEnableEvent(const EnableEvent& ev)
 
 
 void Window::onEnableEvent(const EnableEvent& ev)
-{        
+{
     Base::onEnableEvent(ev);
 }
 
@@ -757,7 +736,7 @@ void Window::onActivateEvent(const ActivateEvent& ev)
 ///////////////////////////////////////////////////////////////////////
 
 WindowState Window::state() const
-{   
+{
     return _state;
 }
 
@@ -816,9 +795,9 @@ void Window::onCloseEvent(const CloseEvent& ev)
     // TODO: find better solution to set base class visible
     ShowEvent sev(*this, false);
     Application::instance().processEvent(sev);
-    
+
     unparent();
-    
+
     _isClosed = true;
     _closed.send();
 }
@@ -861,7 +840,7 @@ void Window::onProcessScrollEvent(const ScrollEvent& ev)
 {
     if( ! acceptsInput() )
         return;
-  
+
     Base::onProcessScrollEvent(ev);
 }
 
@@ -882,7 +861,7 @@ void Window::onProcessKeyEvent(const KeyEvent& ev)
 {
     if( ! acceptsInput() )
         return;
-    
+
     Base::onProcessKeyEvent(ev);
 }
 
@@ -894,7 +873,7 @@ bool Window::onMouseEvent(const MouseEvent& ev)
 
 
 bool Window::onTouchEvent(const TouchEvent& ev)
-{ 
+{
     return Base::onTouchEvent(ev);
 }
 

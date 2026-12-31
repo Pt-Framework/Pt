@@ -1809,6 +1809,9 @@
     <ClInclude Include="..\..\include\Pt\Forms\ScrollView.h">
       <Filter>Pt-Forms</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\include\Pt\Forms\SizeLimit.h">
+      <Filter>Pt-Forms</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\include\Pt\Forms\SizePolicy.h">
       <Filter>Pt-Forms</Filter>
     </ClInclude>

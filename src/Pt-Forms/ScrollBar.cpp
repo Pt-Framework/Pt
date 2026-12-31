@@ -32,6 +32,7 @@
 #include <Pt/Forms/Application.h>
 #include <Pt/Forms/StyleOptions.h>
 #include <Pt/Forms/PaintContext.h>
+#include <algorithm>
 
 namespace Pt {
 
@@ -48,6 +49,10 @@ ScrollBar::ScrollBar(Orientation o)
 , _hoveredZone(NoZone)
 , _pressedZone(NoZone)
 {
+    if(_orientation == Vertical)
+        setSizePolicy( SizePolicy(SizePolicy::Preferred, SizePolicy::Fill) );
+    else
+        setSizePolicy( SizePolicy(SizePolicy::Fill, SizePolicy::Preferred) );
 }
 
 
@@ -160,16 +165,7 @@ void ScrollBar::setContour(const Gfx::Pen& p)
 
 void ScrollBar::setRenderer(ScrollBarRenderer* renderer)
 {
-    const Style& style = Application::instance().style();
-    const StyleOptions& options = Application::instance().styleOptions();
-
     _styler.setRenderer(renderer);
-    _styler.bind(style, options);
-
-    _trackRect = Gfx::RectF();
-    _decreaseRect = Gfx::RectF();
-    _increaseRect = Gfx::RectF();
-
     invalidate();
 }
 
@@ -273,10 +269,35 @@ void ScrollBar::onPaintChrome(PaintContext& context,
 }
 
 
-Gfx::SizeF ScrollBar::onMeasure(const SizePolicy& policy)
+Gfx::SizeF ScrollBar::onMeasure(const SizeLimit& limit)
 {
+    Base::onMeasure(limit);
+
     Direction dir = direction();
-    Gfx::SizeF contentSize = policy.size();
+    Gfx::SizeF trackSize = _styler.measureTrack(surface(), dir);
+    Gfx::SizeF handleSize = _styler.measureHandle(surface(), dir);
+    Gfx::SizeF buttonSize = _styler.measureButton(surface(), dir);
+
+    Gfx::SizeF contentSize;
+    if(_orientation == Vertical)
+    {
+        double width = std::max( trackSize.width(), handleSize.width() );
+        width = std::max( width, buttonSize.width() );
+
+        double height = 2 * buttonSize.height() +
+                        std::max( trackSize.height(), handleSize.height() );
+        contentSize.set(width, height);
+    }
+    else
+    {
+        double width = 2 * buttonSize.width() +
+                       std::max( trackSize.width(), handleSize.width() );
+
+        double height = std::max( trackSize.height(), handleSize.height() );
+        height = std::max( height, buttonSize.height() );
+        contentSize.set(width, height);
+    }
+
     return _styler.measureFrame(surface(), contentSize, dir);
 }
 

@@ -568,11 +568,10 @@ void WorkspaceFrame::onSetAbove(Window& w, bool above)
 }
 
 
-void WorkspaceFrame::onSetSizeLimits(Window& w,
-                                       const Gfx::SizeF& minSize,
-                                       const Gfx::SizeF& maxSize)
+void WorkspaceFrame::onSetSizeLimits(Window& /*w*/,
+                                     const SizeLimit& limit)
 {
-    _wm->onSetSizeLimits(*this, minSize, maxSize);
+    _wm->onSetSizeLimits(*this, limit);
 }
 
 
@@ -952,18 +951,7 @@ void WorkspaceFrame::onRequestResize(const Gfx::SizeF& size)
 Gfx::SizeF WorkspaceFrame::onResize(Window& w, const Gfx::SizeF& s)
 {
     Gfx::SizeF alignedSize = scaling().align(s);
-
-    if( alignedSize.width() > w.maximumSize().width() )
-        alignedSize.setWidth( w.maximumSize().width() );
-
-    if( alignedSize.height() > w.maximumSize().height() )
-        alignedSize.setHeight( w.maximumSize().height() );
-
-    if( alignedSize.width() < w.minimumSize().width() )
-        alignedSize.setWidth( w.minimumSize().width() );
-
-    if( alignedSize.height() < w.minimumSize().height() )
-        alignedSize.setHeight( w.minimumSize().height() );
+    alignedSize = w.sizeLimit().apply(alignedSize);
 
     _clientRect.setSize(alignedSize);
     _clientBounds.setSize(alignedSize);

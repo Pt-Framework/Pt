@@ -218,7 +218,7 @@ class PT_FORMS_API PushButton : public Button
 
         /** @brief Measures icon, caption, and frame.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places icon, caption, and mnemonic in @a rect.
         */

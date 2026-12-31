@@ -186,7 +186,7 @@ class PT_FORMS_API MenuItemBase : public Control
 
         virtual void onInvalidate();
 
-        virtual Pt::Gfx::SizeF onMeasure(const Pt::Forms::SizePolicy& policy);
+        virtual Pt::Gfx::SizeF onMeasure(const Pt::Forms::SizeLimit& limit);
 
         virtual void onPaint(PaintContext& context, const Pt::Gfx::RectF& updateRect);
 

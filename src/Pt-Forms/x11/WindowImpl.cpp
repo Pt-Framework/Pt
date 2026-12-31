@@ -37,6 +37,7 @@
 #include <Pt/Forms/WindowStateEvent.h>
 
 #include <cassert>
+#include <climits>
 
 namespace Pt {
 
@@ -620,21 +621,7 @@ Gfx::SizeF WindowImpl::onResize(Window& w, const Gfx::SizeF& s)
     //std::clog  << "XResizeWindow: " << s.width() << "x" << s.height() << std::endl;
 
     Gfx::SizeF alignedSize = scaling().align(s);
-
-    //
-    // maximum width and height
-    //
-    if( alignedSize.width() > w.maximumSize().width() )
-        alignedSize.setWidth( w.maximumSize().width() );
-
-    if( alignedSize.height() > w.maximumSize().height() )
-        alignedSize.setHeight( w.maximumSize().height() );
-
-    if( alignedSize.width() < w.minimumSize().width() )
-        alignedSize.setWidth( w.minimumSize().width() );
-
-    if( alignedSize.height() < w.minimumSize().height() )
-        alignedSize.setHeight( w.minimumSize().height() );
+    alignedSize = w.sizeLimit().apply(alignedSize);
 
     Gfx::SizeF psize = w.scaling().toPhysical(alignedSize);
 
@@ -903,17 +890,21 @@ void WindowImpl::onSetIcon(Window& w, const Gfx::Image& icon)
 }
 
 
-void WindowImpl::onSetSizeLimits(Window& w, const Gfx::SizeF& minSize,
-                                            const Gfx::SizeF& maxSize)
+void WindowImpl::onSetSizeLimits(Window& /*w*/, const SizeLimit& limit)
 {
     XSizeHints hints;
     memset(&hints, 0, sizeof(hints));
 
-    hints.flags = PMinSize | PMaxSize;
-    hints.min_width  = lround( minSize.width() );
-    hints.min_height = lround( minSize.height() );
-    hints.max_width  = lround( maxSize.width() );
-    hints.max_height = lround( maxSize.height() );
+    hints.flags = PMinSize;
+    hints.min_width  = lround( limit.minimumWidth() );
+    hints.min_height = lround( limit.minimumHeight() );
+
+    if( limit.hasMaximumWidth() || limit.hasMaximumHeight() )
+    {
+        hints.flags |= PMaxSize;
+        hints.max_width  = limit.hasMaximumWidth()  ? lround( limit.maximumWidth() )  : INT_MAX;
+        hints.max_height = limit.hasMaximumHeight() ? lround( limit.maximumHeight() ) : INT_MAX;
+    }
 
     XSetWMNormalHints(_display, _window, &hints);
 }

@@ -54,8 +54,6 @@ Widget::Widget()
 , _invalidates(0)
 , _enabledState(true)
 , _isVisible(false)
-, _minimumSize(0, 0)
-, _maximumSize(64000, 64000)
 , _hasCursor(false)
 , _cursor()
 , _r1(0)
@@ -545,72 +543,47 @@ const Gfx::RectF& Widget::bounds() const
 }
 
 
-const Gfx::SizeF& Widget::minimumSize() const
+const SizeLimit& Widget::sizeLimit() const
 {
-    return _minimumSize;
+    return _sizeLimit;
 }
 
 
-void Widget::setMinimumSize(const Gfx::SizeF& s)
+void Widget::setSizeLimit(const SizeLimit& limit)
 {
-    _minimumSize = s;
+    if(_sizeLimit == limit)
+        return;
 
-    onSetSizeLimits(_minimumSize, _maximumSize);
-}
-
-
-void Widget::setMinimumSize(double w, double h)
-{
-    setMinimumSize( Gfx::SizeF(w, h) );
+    _sizeLimit = limit;
+    onSetSizeLimits(_sizeLimit);
 }
 
 
 void Widget::setMinimumWidth(double w)
 {
-    setMinimumSize( w, _minimumSize.height() );
+    setSizeLimit( _sizeLimit.withMinimumWidth(w) );
 }
 
 
 void Widget::setMinimumHeight(double h)
 {
-    setMinimumSize( _minimumSize.width(), h );
-}
-
-
-const Gfx::SizeF& Widget::maximumSize() const
-{
-    return _maximumSize;
-}
-
-
-void Widget::setMaximumSize(const Gfx::SizeF& s)
-{
-    _maximumSize = s;
-
-    onSetSizeLimits(_minimumSize, _maximumSize);
-}
-
-
-void Widget::setMaximumSize(double w, double h)
-{
-    setMaximumSize( Gfx::SizeF(w, h) );
+    setSizeLimit( _sizeLimit.withMinimumHeight(h) );
 }
 
 
 void Widget::setMaximumWidth(double w)
 {
-    setMaximumSize( w, _maximumSize.height() );
+    setSizeLimit( _sizeLimit.withMaximumWidth(w) );
 }
 
 
 void Widget::setMaximumHeight(double h)
 {
-    setMaximumSize( _maximumSize.width(), h );
+    setSizeLimit( _sizeLimit.withMaximumHeight(h) );
 }
 
 
-void Widget::onSetSizeLimits(const Gfx::SizeF& minSize, 
-                             const Gfx::SizeF& maxSize)
+void Widget::onSetSizeLimits(const SizeLimit& /*limit*/)
 {
 }
 

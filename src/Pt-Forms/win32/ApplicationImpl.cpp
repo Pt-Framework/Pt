@@ -609,17 +609,20 @@ bool ApplicationImpl::processMessage(HWND hwnd, UINT msg,
 
         case WM_GETMINMAXINFO:
         {
-            double minWidth = w->minimumSize().width() * w->scaleFactor();
-            double minHeight = w->minimumSize().height() * w->scaleFactor();
-            double maxWidth = w->maximumSize().width() * w->scaleFactor();
-            double maxHeight = w->maximumSize().height() * w->scaleFactor();
+            const SizeLimit& limit = w->sizeLimit();
+            double scale = w->scaleFactor();
 
             MINMAXINFO* mmi = (MINMAXINFO*)lparam;
-            mmi->ptMaxTrackSize.x = static_cast<LONG>(maxWidth);
-            mmi->ptMaxTrackSize.y = static_cast<LONG>(maxHeight); 
-            mmi->ptMinTrackSize.x = static_cast<LONG>(minWidth);
-            mmi->ptMinTrackSize.y = static_cast<LONG>(minHeight);
-            handled = true;  
+            mmi->ptMinTrackSize.x = static_cast<LONG>(limit.minimumWidth() * scale);
+            mmi->ptMinTrackSize.y = static_cast<LONG>(limit.minimumHeight() * scale);
+
+            if( limit.hasMaximumWidth() )
+                mmi->ptMaxTrackSize.x = static_cast<LONG>(limit.maximumWidth() * scale);
+
+            if( limit.hasMaximumHeight() )
+                mmi->ptMaxTrackSize.y = static_cast<LONG>(limit.maximumHeight() * scale);
+
+            handled = true;
             break;
         }
 

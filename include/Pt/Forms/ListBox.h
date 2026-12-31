@@ -226,7 +226,7 @@ class PT_FORMS_API ListBoxItem : public Control
     protected:
         /** @brief Measures the icon, text, and frame.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& p);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Measures the icon content size.
 
@@ -247,7 +247,7 @@ class PT_FORMS_API ListBoxItem : public Control
             Override to provide a custom aggregation when icon and text are
             arranged differently.
         */
-        virtual Gfx::SizeF onMeasureContent(const SizePolicy& policy,
+        virtual Gfx::SizeF onMeasureContent(const SizeLimit& limit,
                                             const Gfx::SizeF& iconSz,
                                             const Gfx::SizeF& textSz);
 
@@ -318,7 +318,7 @@ class PT_FORMS_API ListBoxItem : public Control
                                  const ListItemState& state);
 
     private:
-        ListItemState getState() const;
+        ListItemState listItemState() const;
 
     private:
         Signal<>                 _clicked;
@@ -333,12 +333,12 @@ class PT_FORMS_API ListBoxItem : public Control
         Icon                     _icon;
         Gfx::SizeF               _iconSize;
 
-        ListItemStyler           _listItemStyle;
+        ListItemStyler           _styler;
 
         Pixmap                   _picture;
 
-        Gfx::SizeF               _measuredIconSz;
-        Gfx::SizeF               _measuredTextSz;
+        Gfx::SizeF               _measuredIconSize;
+        Gfx::SizeF               _measuredTextSize;
 
         Gfx::RectF               _iconRect;
         Gfx::RectF               _textRect;
@@ -357,6 +357,8 @@ class PT_FORMS_API ListBoxItem : public Control
 */
 class ListBoxLayout : public FlowLayout
 {
+    typedef FlowLayout Base;
+
     friend class ListBox;
 
     public:
@@ -373,10 +375,6 @@ class ListBoxLayout : public FlowLayout
         Pt::Signal<ListBoxItem&>& selected();
 
     protected:
-        /** @brief Forwards the added control to the base layout.
-        */
-        virtual void onAddControl(Control& control);
-
         /** @brief Removes @a control from the selected items.
         */
         virtual void onRemoveControl(Control& control);
@@ -511,7 +509,7 @@ class PT_FORMS_API ListBox : public Control
 
         /** @brief Measures the items and frame.
         */
-        virtual Gfx::SizeF onMeasure(const SizePolicy& policy);
+        virtual Gfx::SizeF onMeasure(const SizeLimit& limit);
 
         /** @brief Places the scroll view in @a rect.
         */
