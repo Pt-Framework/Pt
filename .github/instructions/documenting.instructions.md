@@ -174,10 +174,13 @@ told. Open with a hinge that places the type in that model, then develop
 this type: its role, its distinct contracts, how a caller uses it, and
 the mistakes that are specific to it.
 
-A class chapter must stand alone when opened directly. Explain the type
-well enough that a reader understands its purpose, usage, ownership,
-lifetime, and important constraints without the group chapter. Do not
-repeat shared group concepts unless the class page needs that context.
+A class chapter must stand alone when opened directly, without turning
+the module page into a second copy of the group chapter. Open with a
+brief hinge that names the type's role and references the group model,
+then develop only the contracts, defaults, lifecycle rules, and failure
+cases owned by this type. When a rule or workflow already lives in the
+group chapter, link or summarize it in one sentence instead of restating
+it.
 
 Do not shrink the class to a brief because the group exists; keep a
 type to a brief only when it really adds no question of its own - a
@@ -272,6 +275,12 @@ Use a focused `@code` example when it helps a reader understand a
 workflow, an ownership rule, ordering, error handling, or another
 non-obvious contract. Put the example before the prose it supports.
 
+Place each example once, at the level that owns the workflow it
+demonstrates. A multi-class setup belongs in the group chapter, not
+repeated in each participating class. A class chapter adds an example
+only when it shows a distinct class-specific task, such as deriving a
+hook or overriding a policy.
+
 An opening paragraph may name important types and functions when that
 makes the model clearer. Brief-only helpers, simple value types, enums,
 aliases, and types whose use is evident from their declaration do not
@@ -291,7 +300,11 @@ body.
 - Module pages assemble group and class chapters with `@copydetails`,
   not `@copydoc`.
 - Use `@section` for subgroups and direct main-group chapters. Use
-  `@subsection` for types below a subgroup.
+  `@subsection` for types below a subgroup. When a feature has nested
+  subgroups (module -> feature -> subfeature), either promote the
+  subfeatures to `@section` with self-explanatory titles that carry the
+  parent feature name, or place the subfeatures under `@subsection` and
+  their types under `@subsubsection`.
 - Reference a group from elsewhere with the section anchor that holds it
   (`@ref <Page>-<Section>`), not a group-only page ID.
 - A guide page uses one of these forms:
@@ -313,8 +326,10 @@ would have to teach a concept, put that concept in the corresponding
 chapter instead.
 
 Open with a short table of contents naming the main sections that follow.
-Name each chapter after the reader-facing role, not after internal type
-lists or service names.
+Name each `@section` after its reader-facing role so that the title
+remains clear on its own in the page table of contents and in the `docs`
+inventory. Keep `@subsection` titles consistent within a page (either
+public type names or short reader-facing titles).
 
 Guide pages contain original prose for documentation outside API module
 chapters, such as build-system, contribution, or deployment guides. Do not
@@ -353,6 +368,14 @@ normally in their public headers and let Doxygen expose them through
 the class reference. A supporting type may appear in an example or
 prose on the module page when it is necessary to understand the
 central workflow, without receiving its own `@subsection`.
+
+Verify that adjacent `@copydetails` blocks on a module page read as one
+continuous chapter without repeating rules or examples. When a section
+centers on a single class, do not copy a full group chapter and a full
+class chapter back to back: either copy the class directly under
+`@section` with no separate group chapter, or keep the group chapter to
+a brief framing introduction while the class carries the details and
+example.
 
 ```
 @page Ns-MyModule-Page Module Name
