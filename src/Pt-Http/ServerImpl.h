@@ -40,6 +40,7 @@
 #include <Pt/Ssl/Context.h>
 #include <Pt/Net/TcpServer.h>
 #include <Pt/System/MainLoop.h>
+#include <Pt/System/Yield.h>
 #include <Pt/System/Thread.h>
 #include <Pt/System/Mutex.h>
 #include <Pt/System/Condition.h>
@@ -169,20 +170,6 @@ class ServerThread : public Connectable
                 Acceptor* _conn;
         };
 
-        class RemoveHandlerEvent : public Pt::BasicEvent<RemoveHandlerEvent>
-        {
-            public:
-                explicit RemoveHandlerEvent(Acceptor* handler)
-                : _handler(handler)
-                { }
-
-                Acceptor* handler() const
-                { return _handler; }
-
-            private:
-                Acceptor* _handler;
-        };
-
         class RemoveServletEvent : public Pt::BasicEvent<RemoveServletEvent>
         {
             public:
@@ -229,7 +216,7 @@ class ServerThread : public Connectable
     private:
         void onAccept(const AcceptEvent& ev);
 
-        void onRemoveHandler(const RemoveHandlerEvent& ev);
+        void onReleaseHandlers();
 
         void onRemoveServlet(const RemoveServletEvent& ev);
 
@@ -241,31 +228,24 @@ class ServerThread : public Connectable
 
     private:
         Pt::System::MainLoop _loop;
+        Pt::System::Yield _releaseHandlers;
 
         bool _ssl;
         Ssl::Context _sslctx;
 
         Pt::System::AttachedThread _thread;
         std::vector<Acceptor*> _handlers;
+        std::vector<Acceptor*> _closingHandlers;
 
-        bool _isReturned;
+        bool _isProcessed;
         bool _isServletIdle;
         System::Mutex _invokeMutex;
-        System::Condition _hasReturned;
+        System::Condition _hasProcessed;
 };
 
 class ServerImpl : public Connectable
                  , private NonCopyable
 {
-    // Notifies the server thread that upgrades are pending. The event
-    // carries no connection, because the event loop clones every event
-    // and a copied connection would leak.
-    class UpgradeEvent : public Pt::BasicEvent<UpgradeEvent>
-    {
-    };
-
-    typedef ServerThread::RemoveHandlerEvent RemoveHandlerEvent;
-
     public:
         ServerImpl();
 
@@ -276,16 +256,9 @@ class ServerImpl : public Connectable
 
         void setActive(System::EventLoop& eventLoop)
         {
-            System::EventLoop* loop = _serverSocket.loop();
-            if (loop)
-            {
-                loop->eventReceived() -= Pt::slot(*this, &ServerImpl::onUpgrade);
-                loop->eventReceived() -= Pt::slot(*this, &ServerImpl::onRemoveHandler);
-            }
-
             _serverSocket.setActive(eventLoop);
-            eventLoop.eventReceived() += Pt::slot(*this, &ServerImpl::onUpgrade);
-            eventLoop.eventReceived() += Pt::slot(*this, &ServerImpl::onRemoveHandler);
+            _upgrade.setActive(eventLoop);
+            _release.setActive(eventLoop);
         }
 
         std::size_t timeout() const
@@ -341,13 +314,13 @@ class ServerImpl : public Connectable
     private:
         void onAccept(Net::TcpServer& server);
 
-        void onUpgrade(const UpgradeEvent& ev);
+        void onUpgrade();
 
         void onHandlerFinished(Acceptor& conn);
 
         void onHandlerUpgraded(Acceptor& handler);
 
-        void onRemoveHandler(const RemoveHandlerEvent& ev);
+        void onRelease();
 
     private:
         struct ServletListEntry
@@ -371,9 +344,12 @@ class ServerImpl : public Connectable
         };
 
         Net::TcpServer _serverSocket;
+        System::Yield _upgrade;
+        System::Yield _release;
         Ssl::Context* _sslctx;
         std::vector<ServerThread*> _serverThreads;
         std::vector<Acceptor*> _handlers;
+        std::vector<Acceptor*> _closingHandlers;
         std::size_t _useWorker;
         std::size_t _maxThreads;
         std::size_t _timeout;
@@ -386,6 +362,7 @@ class ServerImpl : public Connectable
         System::Mutex _upgradeMutex;
         std::deque<Acceptor*> _pendingUpgrades;
         std::vector<Connection*> _upgradedConnections;
+        std::vector<Connection*> _closingConnections;
 };
 
 } // namespace Http

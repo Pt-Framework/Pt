@@ -36,6 +36,7 @@
 #include <Pt/Http/HttpError.h>
 #include <Pt/System/Logger.h>
 
+#include <algorithm>
 #include <limits>
 #include <cassert>
 
@@ -464,13 +465,15 @@ void Acceptor::replyError()
 ServerThread::ServerThread()
 : _ssl(false)
 , _thread(_loop)
-, _isReturned(false)
+, _isProcessed(false)
 , _isServletIdle(false)
 {
     _loop.eventReceived() += Pt::slot(*this, &ServerThread::onAccept);
-    _loop.eventReceived() += Pt::slot(*this, &ServerThread::onRemoveHandler);
     _loop.eventReceived() += Pt::slot(*this, &ServerThread::onRemoveServlet);
     _loop.eventReceived() += Pt::slot(*this, &ServerThread::onIsServletIdle);
+
+    _releaseHandlers.ready() += Pt::slot(*this, &ServerThread::onReleaseHandlers);
+    _releaseHandlers.setActive(_loop);
 
     _thread.start();
 }
@@ -501,28 +504,36 @@ void ServerThread::stop()
     _loop.exit();
 
     if( _thread.isJoinable() )
-      _thread.join();
+        _thread.join();
 
-    std::vector<Acceptor*>::iterator it;
-    for(it = _handlers.begin(); it != _handlers.end(); ++it)
+    _releaseHandlers.cancel();
+
+    while( ! _handlers.empty() )
     {
-        delete *it;
+        Acceptor* handler = _handlers.back();
+        _handlers.pop_back();
+        delete handler;
     }
 
-    _handlers.clear();
+    while( ! _closingHandlers.empty() )
+    {
+        Acceptor* handler = _closingHandlers.back();
+        _closingHandlers.pop_back();
+        delete handler;
+    }
 }
 
 
 void ServerThread::removeServlet(Servlet& servlet)
 {
     System::MutexLock lock(_invokeMutex);
-    _isReturned = false;
+    _isProcessed = false;
 
     RemoveServletEvent ev(&servlet);
     _loop.commitEvent(ev);
 
-    while( ! _isReturned)
-        _hasReturned.wait(lock);
+    while( ! _isProcessed )
+        _hasProcessed.wait(lock);
 }
 
 
@@ -531,13 +542,13 @@ bool ServerThread::isServletIdle(Servlet& servlet)
     System::MutexLock lock(_invokeMutex);
 
     _isServletIdle = false;
-    _isReturned = false;
+    _isProcessed = false;
 
     ServletInfoEvent ev(&servlet);
     _loop.commitEvent(ev);
 
-    while( ! _isReturned)
-        _hasReturned.wait(lock);
+    while( ! _isProcessed )
+        _hasProcessed.wait(lock);
 
     return _isServletIdle;
 }
@@ -558,31 +569,27 @@ void ServerThread::onAccept(const AcceptEvent& ev)
 }
 
 
-void ServerThread::onRemoveHandler(const RemoveHandlerEvent& ev)
+void ServerThread::onReleaseHandlers()
 {
-    std::vector<Acceptor*>::iterator it;
-    for(it = _handlers.begin(); it != _handlers.end(); ++it)
+    while( ! _closingHandlers.empty() )
     {
-        if(ev.handler() == *it)
-        {
-            delete *it;
-            _handlers.erase(it);
-            break;
-        }
+        Acceptor* handler = _closingHandlers.back();
+        _closingHandlers.pop_back();
+        delete handler;
     }
 }
 
 
 void ServerThread::onRemoveServlet(const RemoveServletEvent& ev)
 {
-    std::vector<Acceptor*>::iterator it  = _handlers.begin();
+    std::vector<Acceptor*>::iterator it = _handlers.begin();
     while( it != _handlers.end() )
     {
         Acceptor* rh = *it;
         if( rh->servlet() == ev.servlet() )
         {
-            delete rh;
             it = _handlers.erase(it);
+            delete rh;
         }
         else
         {
@@ -590,27 +597,46 @@ void ServerThread::onRemoveServlet(const RemoveServletEvent& ev)
         }
     }
 
+    onReleaseHandlers();
+
     System::MutexLock lock(_invokeMutex);
-    _isReturned = true;
-    _hasReturned.signal();
+    _isProcessed = true;
+    _hasProcessed.signal();
 }
 
 
 void ServerThread::onIsServletIdle(const ServletInfoEvent& ev)
 {
+    bool idle = true;
+
     std::vector<Acceptor*>::iterator it;
-    for( it  = _handlers.begin(); it != _handlers.end(); ++it )
+    for( it = _handlers.begin(); it != _handlers.end(); ++it )
     {
         if( (*it)->servlet() == ev.servlet() )
         {
+            idle = false;
             break;
         }
     }
 
+    if(idle)
+    {
+        for( it = _closingHandlers.begin(); it != _closingHandlers.end(); ++it )
+        {
+            if( (*it)->servlet() == ev.servlet() )
+            {
+                idle = false;
+                break;
+            }
+        }
+    }
+
     System::MutexLock lock(_invokeMutex);
-    _isReturned = true;
-    _isServletIdle = (it == _handlers.end());
-    _hasReturned.signal();
+
+    _isServletIdle = idle;
+
+    _isProcessed = true;
+    _hasProcessed.signal();
 }
 
 
@@ -632,8 +658,18 @@ void ServerThread::onHandlerUpgraded(Acceptor& handler)
 
 void ServerThread::onHandlerFinished(Acceptor& handler)
 {
-    RemoveHandlerEvent ev(&handler);
-    _loop.commitEvent(ev);
+    std::vector<Acceptor*>::iterator it =
+        std::find(_handlers.begin(), _handlers.end(), &handler);
+
+    if( it == _handlers.end() )
+        return;
+
+    _closingHandlers.reserve(_closingHandlers.size() + 1);
+    _closingHandlers.push_back(&handler);
+    _handlers.erase(it);
+
+    if( _releaseHandlers.loop() )
+        _releaseHandlers.run();
 }
 
 
@@ -646,6 +682,8 @@ ServerImpl::ServerImpl()
 , _maxRequestSize( std::numeric_limits<std::size_t>::max() )
 {
     _serverSocket.connectionPending() += Pt::slot(*this, &ServerImpl::onAccept);
+    _upgrade.ready() += Pt::slot(*this, &ServerImpl::onUpgrade);
+    _release.ready() += Pt::slot(*this, &ServerImpl::onRelease);
 }
 
 
@@ -660,7 +698,8 @@ ServerImpl::~ServerImpl()
 }
 
 
-void ServerImpl::listen(const Pt::Net::Endpoint& addr, const Net::TcpServerOptions& opts)
+void ServerImpl::listen(const Pt::Net::Endpoint& addr,
+                        const Net::TcpServerOptions& opts)
 {
     std::vector<ServerThread*>::iterator thread;
     for(thread = _serverThreads.begin(); thread != _serverThreads.end(); ++thread)
@@ -690,23 +729,6 @@ void ServerImpl::listen(const Pt::Net::Endpoint& addr, const Net::TcpServerOptio
 
 void ServerImpl::cancel()
 {
-    {
-        System::MutexLock lock(_upgradeMutex);
-
-        while( ! _pendingUpgrades.empty() )
-        {
-            delete _pendingUpgrades.front();
-            _pendingUpgrades.pop_front();
-        }
-    }
-
-    while( ! _upgradedConnections.empty() )
-    {
-        Connection* conn = _upgradedConnections.back();
-        _upgradedConnections.pop_back();
-        delete conn;
-    }
-
     _serverSocket.cancel();
 
     std::vector<ServerThread*>::iterator threadIt;
@@ -718,13 +740,48 @@ void ServerImpl::cancel()
 
     _serverThreads.clear();
 
-    std::vector<Acceptor*>::iterator it;
-    for(it = _handlers.begin(); it != _handlers.end(); ++it)
+    _upgrade.cancel();
+
     {
-        delete *it;
+        System::MutexLock lock(_upgradeMutex);
+
+        while( ! _pendingUpgrades.empty() )
+        {
+            Acceptor* handler = _pendingUpgrades.front();
+            _pendingUpgrades.pop_front();
+            delete handler;
+        }
     }
 
-    _handlers.clear();
+    _release.cancel();
+
+    while( ! _upgradedConnections.empty() )
+    {
+        Connection* conn = _upgradedConnections.back();
+        _upgradedConnections.pop_back();
+        delete conn;
+    }
+
+    while( ! _closingConnections.empty() )
+    {
+        Connection* conn = _closingConnections.back();
+        _closingConnections.pop_back();
+        delete conn;
+    }
+
+    while( ! _handlers.empty() )
+    {
+        Acceptor* handler = _handlers.back();
+        _handlers.pop_back();
+        delete handler;
+    }
+
+    while( ! _closingHandlers.empty() )
+    {
+        Acceptor* handler = _closingHandlers.back();
+        _closingHandlers.pop_back();
+        delete handler;
+    }
 }
 
 
@@ -771,16 +828,26 @@ void ServerImpl::removeServlet(Servlet& servlet)
     }
 
     // close all connections in this thread, which use the servlet
-    std::vector<Acceptor*>::iterator hit  = _handlers.begin();
+    std::vector<Acceptor*>::iterator hit = _handlers.begin();
     while( hit != _handlers.end() )
     {
-        std::vector<Acceptor*>::iterator handler = hit++;
-
-        if( (*handler)->servlet() == &servlet )
+        Acceptor* handler = *hit;
+        if( handler->servlet() == &servlet )
         {
-            delete *handler;
-            hit = _handlers.erase(handler);
+            hit = _handlers.erase(hit);
+            delete handler;
         }
+        else
+        {
+            ++hit;
+        }
+    }
+
+    while( ! _closingHandlers.empty() )
+    {
+        Acceptor* handler = _closingHandlers.back();
+        _closingHandlers.pop_back();
+        delete handler;
     }
 
     // close all connections in the worker threads which use the servlet
@@ -820,6 +887,26 @@ bool ServerImpl::isServletIdle(Servlet& servlet)
         if( (*it)->servlet() == &servlet )
         {
             return false;
+        }
+    }
+
+    for( it = _closingHandlers.begin(); it != _closingHandlers.end(); ++it )
+    {
+        if( (*it)->servlet() == &servlet )
+        {
+            return false;
+        }
+    }
+
+    {
+        System::MutexLock lock(_upgradeMutex);
+        std::deque<Acceptor*>::iterator pending;
+        for( pending = _pendingUpgrades.begin(); pending != _pendingUpgrades.end(); ++pending )
+        {
+            if( (*pending)->servlet() == &servlet )
+            {
+                return false;
+            }
         }
     }
 
@@ -906,8 +993,7 @@ void ServerImpl::onAccept(Net::TcpServer& server)
 
 void ServerImpl::beginUpgrade(Acceptor& handler)
 {
-    System::EventLoop* eventLoop = this->loop();
-    if( ! eventLoop )
+    if( ! _upgrade.loop() )
     {
         delete &handler;
         return;
@@ -918,12 +1004,11 @@ void ServerImpl::beginUpgrade(Acceptor& handler)
     lock.unlock();
 
     // Notify main server loop thread
-    UpgradeEvent ev;
-    eventLoop->commitEvent(ev);
+    _upgrade.run();
 }
 
 
-void ServerImpl::onUpgrade(const UpgradeEvent& /*ev*/)
+void ServerImpl::onUpgrade()
 {
     while( true )
     {
@@ -984,17 +1069,18 @@ void ServerImpl::onUpgrade(const UpgradeEvent& /*ev*/)
 
 void ServerImpl::onConnectionClosed(Connection& conn)
 {
-    std::vector<Connection*>::iterator it;
-    for(it = _upgradedConnections.begin(); it != _upgradedConnections.end(); ++it)
-    {
-        if(*it == &conn)
-        {
-            _upgradedConnections.erase(it);
-            break;
-        }
-    }
+    std::vector<Connection*>::iterator it =
+        std::find(_upgradedConnections.begin(), _upgradedConnections.end(), &conn);
 
-    delete &conn;
+    if( it == _upgradedConnections.end() )
+        return;
+
+    _closingConnections.reserve(_closingConnections.size() + 1);
+    _closingConnections.push_back(&conn);
+    _upgradedConnections.erase(it);
+
+    if( _release.loop() )
+        _release.run();
 }
 
 
@@ -1014,28 +1100,37 @@ void ServerImpl::onHandlerUpgraded(Acceptor& handler)
 }
 
 
-void ServerImpl::onHandlerFinished(Acceptor& h)
+void ServerImpl::onHandlerFinished(Acceptor& handler)
 {
-    System::EventLoop* eventLoop = this->loop();
-    if( ! eventLoop )
+    std::vector<Acceptor*>::iterator it =
+        std::find(_handlers.begin(), _handlers.end(), &handler);
+
+    if( it == _handlers.end() )
         return;
 
-    RemoveHandlerEvent ev(&h);
-    eventLoop->commitEvent(ev);
+    _closingHandlers.reserve(_closingHandlers.size() + 1);
+    _closingHandlers.push_back(&handler);
+    _handlers.erase(it);
+
+    if( _release.loop() )
+        _release.run();
 }
 
 
-void ServerImpl::onRemoveHandler(const RemoveHandlerEvent& ev)
+void ServerImpl::onRelease()
 {
-    std::vector<Acceptor*>::iterator it;
-    for(it = _handlers.begin(); it != _handlers.end(); ++it)
+    while( ! _closingHandlers.empty() )
     {
-        if(ev.handler() == *it)
-        {
-            delete *it;
-            _handlers.erase(it);
-            break;
-        }
+        Acceptor* handler = _closingHandlers.back();
+        _closingHandlers.pop_back();
+        delete handler;
+    }
+
+    while( ! _closingConnections.empty() )
+    {
+        Connection* conn = _closingConnections.back();
+        _closingConnections.pop_back();
+        delete conn;
     }
 }
 

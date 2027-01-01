@@ -26,6 +26,7 @@
 #include "Pt/System/MainLoop.h"
 #include "Pt/System/IOError.h"
 #include "Pt/System/Timer.h"
+#include <Pt/System/Yield.h>
 #include <Pt/System/Uri.h>
 #ifdef PT_HTTP_WITH_SSL
 #include <Pt/Ssl/Context.h>
@@ -2055,6 +2056,57 @@ class ReadyExceptionService : public Pt::Http::WebSocketService
 };
 
 
+class ServerCancelService : public Pt::Http::WebSocketService
+{
+    public:
+        ServerCancelService(Pt::System::EventLoop& loop, Pt::Http::Server& server)
+        : _loop(&loop)
+        , _server(&server)
+        , _opened(0)
+        , _released(0)
+        {
+            _cancel.ready() += Pt::slot(*this, &ServerCancelService::onCancel);
+            _cancel.setActive(loop);
+        }
+
+        std::size_t opened() const
+        { return _opened; }
+
+        std::size_t live() const
+        { return _opened - _released; }
+
+    protected:
+        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+                                                         const Pt::Http::Request&,
+                                                         const Pt::Http::Reply& reply)
+        {
+            ++_opened;
+            _cancel.run();
+            return new IdleSession(*this, stream, reply, *_loop, false);
+        }
+
+        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        {
+            ++_released;
+            delete session;
+            _loop->exit();
+        }
+
+    private:
+        void onCancel()
+        {
+            _server->cancel();
+        }
+
+    private:
+        Pt::System::EventLoop* _loop;
+        Pt::Http::Server* _server;
+        Pt::System::Yield _cancel;
+        std::size_t _opened;
+        std::size_t _released;
+};
+
+
 class CloseFromReceiveSession : public Pt::Http::WebSocketSession
 {
     public:
@@ -2485,7 +2537,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
         , _keepalivePeer(0)
         , _deferredCloseService(0)
         , _ioWait(0)
-        , _server(0)
         {
             _waitTimer.timeout() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutWait);
             _deferTimer.timeout() += Pt::slot(*this, &WebSocketTest::onDeferredWait);
@@ -2690,7 +2741,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _keepalivePeer = 0;
             _deferredCloseService = 0;
             _ioWait = 0;
-            _server = 0;
             _message.clear();
             _offered.clear();
             _copied.clear();
@@ -5129,6 +5179,39 @@ class WebSocketTest : public Pt::Unit::TestSuite
                 { "ws://host/chat?x=1", "/chat?x=1" },
                 { "Ws://host/chat?x=1", "/chat?x=1" }
             };
+            const std::size_t total = sizeof(cases) / sizeof(cases[0]);
+
+            struct Observer : public Pt::Connectable
+            {
+                Pt::System::EventLoop* loop;
+                Pt::Http::Client* http;
+                const UrlCase* cases;
+                std::size_t total;
+                std::size_t index;
+
+                void begin(Pt::Http::WebSocket& ws)
+                {
+                    http->request().setQParams("old=query");
+                    ws.beginConnect(cases[index].url);
+                    PT_UNIT_ASSERT_EQUALS(http->request().url(), cases[index].path);
+                    PT_UNIT_ASSERT(http->request().qparams().empty());
+                }
+
+                void onConnected(Pt::Http::WebSocket& ws)
+                {
+                    ws.endConnect();
+                    ++index;
+
+                    if(index < total)
+                    {
+                        ws.close();
+                        begin(ws);
+                        return;
+                    }
+
+                    loop->exit();
+                }
+            };
 
             Pt::Net::Endpoint ep("127.0.0.1", 8333);
             Pt::Http::Server server(*_loop, ep);
@@ -5139,22 +5222,21 @@ class WebSocketTest : public Pt::Unit::TestSuite
             server.addServlet(rootUrl);
             server.addServlet(chatUrl);
 
-            for(const UrlCase& testCase : cases)
-            {
-                Pt::Http::Client http(*_loop, ep);
-                http.request().setQParams("old=query");
-                Pt::Http::WebSocket socket(http);
-                HandshakeObserver observer(*_loop);
-                socket.connected() += Pt::slot(observer, &HandshakeObserver::onConnected);
-                socket.beginConnect(testCase.url);
-                PT_UNIT_ASSERT_EQUALS(http.request().url(), testCase.path);
-                PT_UNIT_ASSERT(http.request().qparams().empty());
+            Pt::Http::Client http(*_loop, ep);
+            Pt::Http::WebSocket socket(http);
+            Observer observer;
+            observer.loop = _loop;
+            observer.http = &http;
+            observer.cases = cases;
+            observer.total = total;
+            observer.index = 0;
 
-                _loop->run();
+            socket.connected() += Pt::slot(observer, &Observer::onConnected);
+            observer.begin(socket);
 
-                PT_UNIT_ASSERT_EQUALS(observer.count(), static_cast<std::size_t>(1));
-                socket.endConnect();
-            }
+            _loop->run();
+
+            PT_UNIT_ASSERT_EQUALS(observer.index, total);
         }
 
         void ConnectMalformedUrl()
@@ -5543,6 +5625,28 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
         void AcceptRetry()
         {
+            struct Observer : public Pt::Connectable
+            {
+                Pt::System::EventLoop* loop;
+                Pt::Http::Client* http;
+                std::size_t attempts;
+
+                void onConnected(Pt::Http::WebSocket& ws)
+                {
+                    if(++attempts == 1)
+                    {
+                        PT_UNIT_ASSERT_THROW(ws.endConnect(), Pt::Http::HttpError);
+                        http->close();
+                        ws.header().remove("X-Test-Reply");
+                        ws.beginConnect("/ws");
+                        return;
+                    }
+
+                    ws.endConnect();
+                    loop->exit();
+                }
+            };
+
             Pt::Net::Endpoint ep("127.0.0.1", 8183);
             Pt::Http::Server server(*_loop, ep);
             AcceptService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
@@ -5552,21 +5656,17 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Client http(*_loop, ep);
             Pt::Http::WebSocket socket(http);
-            HandshakeObserver observer(*_loop);
-            socket.connected() += Pt::slot(observer, &HandshakeObserver::onConnected);
+            Observer observer;
+            observer.loop = _loop;
+            observer.http = &http;
+            observer.attempts = 0;
+
+            socket.connected() += Pt::slot(observer, &Observer::onConnected);
             socket.header().set("X-Test-Reply", "missing");
             socket.beginConnect("/ws");
             _loop->run();
 
-            PT_UNIT_ASSERT_EQUALS(observer.count(), static_cast<std::size_t>(1));
-            PT_UNIT_ASSERT_THROW(socket.endConnect(), Pt::Http::HttpError);
-            http.close();
-            socket.header().remove("X-Test-Reply");
-            socket.beginConnect("/ws");
-            _loop->run();
-
-            PT_UNIT_ASSERT_EQUALS(observer.count(), static_cast<std::size_t>(2));
-            socket.endConnect();
+            PT_UNIT_ASSERT_EQUALS(observer.attempts, static_cast<std::size_t>(2));
         }
 
         void AcceptVector()
@@ -5742,9 +5842,17 @@ class WebSocketTest : public Pt::Unit::TestSuite
                          bool sameOrigin = true,
                          const char* host = "example.test")
         {
+            Pt::System::MainLoop loop;
+            Pt::System::Timer exitTimer;
+            exitTimer.setActive(loop);
+            exitTimer.timeout() += Pt::slot(loop, &Pt::System::EventLoop::exit);
+            exitTimer.start(10000);
+
+            _upgraded = false;
+
             Pt::Net::Endpoint ep("127.0.0.1", port);
-            Pt::Http::Server server(*_loop, ep);
-            ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
+            Pt::Http::Server server(loop, ep);
+            ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, loop);
             Pt::Http::OriginValidator validator;
             if(accepted)
                 validator.addOrigin(accepted);
@@ -5759,8 +5867,8 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::MapUrl mapUrl("/ws", service, validators.begin(), validators.end());
             server.addServlet(mapUrl);
 
-            Pt::Http::Client http(*_loop, ep);
-            HandshakeObserver observer(*_loop);
+            Pt::Http::Client http(loop, ep);
+            HandshakeObserver observer(loop);
             http.replyReceived() += Pt::slot(observer, &HandshakeObserver::onReply);
             http.request().setUrl("/ws");
             http.request().header().set("Host", host);
@@ -5773,7 +5881,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             if(multiple)
                 http.request().header().add("oRiGiN", "https://other.test");
             http.beginReceive();
-            _loop->run();
+            loop.run();
 
             PT_UNIT_ASSERT_EQUALS(observer.count(), static_cast<std::size_t>(1));
             PT_UNIT_ASSERT_EQUALS(http.reply().statusCode(), expectedStatus);
@@ -6032,6 +6140,28 @@ class WebSocketTest : public Pt::Unit::TestSuite
     protected:
         void HandshakeRetry()
         {
+            struct Observer : public Pt::Connectable
+            {
+                Pt::System::EventLoop* loop;
+                Pt::Http::Client* http;
+                std::size_t attempts;
+
+                void onConnected(Pt::Http::WebSocket& ws)
+                {
+                    if(++attempts == 1)
+                    {
+                        PT_UNIT_ASSERT_THROW(ws.endConnect(), Pt::Http::HttpError);
+                        http->close();
+                        ws.addProtocol("chat");
+                        ws.beginConnect("/ws");
+                        return;
+                    }
+
+                    ws.endConnect();
+                    loop->exit();
+                }
+            };
+
             Pt::Net::Endpoint ep("127.0.0.1", 8105);
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
@@ -6043,23 +6173,17 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Client http(*_loop, ep);
             Pt::Http::WebSocket socket(http);
             socket.addProtocol("other");
-            HandshakeObserver observer(*_loop);
-            socket.connected() += Pt::slot(observer, &HandshakeObserver::onConnected);
+            Observer observer;
+            observer.loop = _loop;
+            observer.http = &http;
+            observer.attempts = 0;
+
+            socket.connected() += Pt::slot(observer, &Observer::onConnected);
             socket.beginConnect("/ws");
 
             _loop->run();
 
-            PT_UNIT_ASSERT_EQUALS(observer.count(), static_cast<std::size_t>(1));
-            PT_UNIT_ASSERT_THROW(socket.endConnect(), Pt::Http::HttpError);
-
-            http.close();
-            socket.addProtocol("chat");
-            socket.beginConnect("/ws");
-
-            _loop->run();
-
-            PT_UNIT_ASSERT_EQUALS(observer.count(), static_cast<std::size_t>(2));
-            socket.endConnect();
+            PT_UNIT_ASSERT_EQUALS(observer.attempts, static_cast<std::size_t>(2));
             PT_UNIT_ASSERT_EQUALS(socket.protocol(), "chat");
         }
 
@@ -6111,6 +6235,29 @@ class WebSocketTest : public Pt::Unit::TestSuite
     protected:
         void ProtocolClear()
         {
+            struct Observer : public Pt::Connectable
+            {
+                Pt::System::EventLoop* loop;
+                Pt::Http::Client* http;
+                std::size_t attempts;
+
+                void onConnected(Pt::Http::WebSocket& ws)
+                {
+                    if(++attempts == 1)
+                    {
+                        PT_UNIT_ASSERT_THROW(ws.endConnect(), Pt::Http::HttpError);
+                        http->close();
+                        ws.clearProtocols();
+                        ws.addProtocol("chat");
+                        ws.beginConnect("/ws");
+                        return;
+                    }
+
+                    ws.endConnect();
+                    loop->exit();
+                }
+            };
+
             Pt::Net::Endpoint ep("127.0.0.1", 8120);
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
@@ -6122,24 +6269,17 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Client http(*_loop, ep);
             Pt::Http::WebSocket socket(http);
             socket.addProtocol("other");
-            HandshakeObserver observer(*_loop);
-            socket.connected() += Pt::slot(observer, &HandshakeObserver::onConnected);
+            Observer observer;
+            observer.loop = _loop;
+            observer.http = &http;
+            observer.attempts = 0;
+
+            socket.connected() += Pt::slot(observer, &Observer::onConnected);
             socket.beginConnect("/ws");
 
             _loop->run();
 
-            PT_UNIT_ASSERT_EQUALS(observer.count(), static_cast<std::size_t>(1));
-            PT_UNIT_ASSERT_THROW(socket.endConnect(), Pt::Http::HttpError);
-
-            http.close();
-            socket.clearProtocols();
-            socket.addProtocol("chat");
-            socket.beginConnect("/ws");
-
-            _loop->run();
-
-            PT_UNIT_ASSERT_EQUALS(observer.count(), static_cast<std::size_t>(2));
-            socket.endConnect();
+            PT_UNIT_ASSERT_EQUALS(observer.attempts, static_cast<std::size_t>(2));
             PT_UNIT_ASSERT_EQUALS(socket.protocol(), "chat");
         }
 
@@ -6854,8 +6994,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8046);
 
             Pt::Http::Server server(*_loop, ep);
-            _server = &server;
-            IdleService service(*_loop, false);
+            ServerCancelService service(*_loop, server);
             Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
@@ -6863,22 +7002,14 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Client http(*_loop, ep);
             Pt::Http::WebSocket socket(http);
-            socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedServerCancel);
-
             socket.beginConnect("/ws");
 
             _loop->run();
 
+            PT_UNIT_ASSERT_EQUALS(service.opened(), static_cast<std::size_t>(1));
             PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
             PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
             PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
-        }
-
-        void onConnectedServerCancel(Pt::Http::WebSocket& socket)
-        {
-            socket.endConnect();
-            _server->cancel();
-            _loop->exit();
         }
 
     protected:
@@ -7543,7 +7674,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
         char _raw[512];
         DeferredCloseService* _deferredCloseService;
         Pt::System::Timer* _ioWait;
-        Pt::Http::Server* _server;
 };
 
 Pt::Unit::RegisterTest<WebSocketTest> register_HttpWebSocketTest;

@@ -280,6 +280,7 @@ class ServerTest : public Pt::Unit::TestSuite
         : Pt::Unit::TestSuite("ServerTest")
         , _loop(0)
         , _mixedSocket(0)
+        , _workerReplies(0)
         , _authent("test-realm")
         {
             Pt::System::Logger::setLogLevel("Pt", Pt::System::Error);
@@ -302,6 +303,7 @@ class ServerTest : public Pt::Unit::TestSuite
             registerMethod( "HostMissing", *this, &ServerTest::HostMissing);
             registerMethod( "HostEmpty", *this, &ServerTest::HostEmpty);
             registerMethod( "HostDuplicate", *this, &ServerTest::HostDuplicate);
+            registerMethod( "WorkerThreads", *this, &ServerTest::WorkerThreads);
         }
 
         ~ServerTest()
@@ -313,6 +315,7 @@ class ServerTest : public Pt::Unit::TestSuite
         void setUp()
         {
             _reply.clear();
+            _workerReplies = 0;
 
             _chunks.clear();
             _chunks.push_back("ChunkA");
@@ -959,6 +962,70 @@ class ServerTest : public Pt::Unit::TestSuite
             client.beginReceive();
         }
 
+        void WorkerThreads()
+        {
+            Pt::Net::Endpoint ep("127.0.0.1", 8001);
+
+            EchoQueryService service;
+            Pt::Http::MapUrl mapurl("/test", service);
+
+            Pt::Http::Server server(*_loop);
+            server.setMaxThreads(2);
+            server.listen(ep);
+            server.addServlet(mapurl);
+
+            Pt::Http::Client client1(*_loop);
+            client1.setHost(ep);
+            client1.replyReceived() += Pt::slot(*this, &ServerTest::onWorkerReply);
+            client1.request().header().set("Connection", "close");
+            client1.request().setUrl("/test");
+            client1.request().setQParams("ok");
+            client1.beginReceive();
+
+            Pt::Http::Client client2(*_loop);
+            client2.setHost(ep);
+            client2.replyReceived() += Pt::slot(*this, &ServerTest::onWorkerReply);
+            client2.request().header().set("Connection", "close");
+            client2.request().setUrl("/test");
+            client2.request().setQParams("ok");
+            client2.beginReceive();
+
+            _loop->run();
+
+            PT_UNIT_ASSERT_EQUALS(client1.reply().statusCode(), 200);
+            PT_UNIT_ASSERT_EQUALS(client2.reply().statusCode(), 200);
+            PT_UNIT_ASSERT_EQUALS(_reply, "okok");
+
+            server.removeServlet(mapurl);
+            PT_UNIT_ASSERT( server.isServletIdle(mapurl) );
+            server.cancel();
+        }
+
+        void onWorkerReply(Pt::Http::Client& client)
+        {
+            Pt::Http::MessageProgress progress = client.endReceive();
+
+            if( progress.header() )
+            {
+                PT_UNIT_ASSERT_EQUALS(client.reply().statusCode(), 200);
+            }
+
+            if( progress.body() )
+            {
+                while( client.reply().body().rdbuf()->in_avail() )
+                    _reply += client.reply().body().get();
+            }
+
+            if( progress.finished() )
+            {
+                if(++_workerReplies == 2)
+                    _loop->exit();
+                return;
+            }
+
+            client.beginReceive();
+        }
+
     private:
         Pt::System::Timer _exitTimer;
         Pt::System::MainLoop* _loop;
@@ -968,6 +1035,7 @@ class ServerTest : public Pt::Unit::TestSuite
         std::string _mixedReply;
         char _mixedBuffer[256];
         std::string _reply;
+        std::size_t _workerReplies;
         std::vector<std::string> _chunks;
         Pt::Http::BasicUserListAuthorizer _authent;
 };
