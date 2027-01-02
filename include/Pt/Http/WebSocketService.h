@@ -25,17 +25,15 @@ class Request;
 class Reply;
 class Responder;
 class Stream;
-class WebSocketServlet;
 
 /** @brief Mapped service and factory for WebSocket sessions.
 
     %WebSocketService is the HTTP %Service and session factory in the
     @ref Pt-Http-Page-WebSocket-Server model. It validates opening
-    handshakes, owns endpoint policy and the session allocator, and
-    keeps a non-owning pointer to its one active %WebSocketServlet.
-    Destroy the servlet before this service: this destructor does not
-    release sessions because by then the derived destructor and its
-    allocator have already run.
+    handshakes and owns endpoint policy and the session allocator.
+    Detach or destroy the mapping %Servlet before this service:
+    %Server::removeServlet() closes and releases all live sessions on
+    their serving threads before the service destructor runs.
 
     @par Handshake validation and capacity
     The handshake responder validates each incoming request before
@@ -56,19 +54,18 @@ class WebSocketServlet;
       and the request offers none of them (an empty list accepts the
       upgrade and selects no subprotocol; a non-empty list selects the
       first offered match),
-    - `503` when no %WebSocketServlet is attached (even if
-      %maxSockets() is zero) or the session limit is reached.
+    - `503` when the session limit is reached.
 
     Because capacity is reserved only after those field checks pass,
     an invalid request never consumes a session slot. The responder
     holds its reserved slot until the server releases the responder
-    after stream handoff. Between %getSession() and that release the
-    upgrade is counted twice, so %maxSockets() is enforced early
-    rather than late. %socketCount() counts live sessions returned by
-    %getSession() and not yet passed to %releaseSession(). All policy
-    values, protocol names, counters, and the servlet pointer are
-    mutex-protected because handshakes may run on server worker
-    threads while sessions run on the server event loop.
+    right after stream handoff. Between session construction in
+    %onUpgrade() and that release the upgrade is counted twice, so
+    %maxSockets() is enforced early rather than late. %socketCount()
+    counts live %WebSocketSession instances constructed with this
+    service. All policy values, protocol names, and counters are
+    mutex-protected because handshakes and upgraded sessions can run
+    concurrently across server worker threads.
 
     After a slot is reserved and before `101` is written,
     %onHandshake() lets a derived service inspect the request and
@@ -82,7 +79,7 @@ class WebSocketServlet;
     extra domain dependencies or a custom allocator.
 
     @code{.cpp}
-    Pt::Http::WebSocketSession* ChatService::onGetSession(
+    Pt::Http::WebSocketSession* ChatService::onUpgrade(
         Pt::Http::Stream& stream,
         const Pt::Http::Request& request,
         const Pt::Http::Reply& reply)
@@ -92,21 +89,21 @@ class WebSocketServlet;
                                user ? user : "");
     }
 
-    void ChatService::onReleaseSession(Pt::Http::WebSocketSession* session)
+    void ChatService::onReleaseChannel(Pt::Http::Channel* channel)
     {
-        delete session;
+        delete channel;
     }
     @endcode
 
-    %getSession() delegates to %onGetSession() and increments
-    %socketCount() for a non-null result; %releaseSession() delegates
-    to %onReleaseSession() and decrements the count. Both %Request and
-    %Reply are valid only for the duration of %onGetSession(), so copy
-    any header fields the session must keep. %onGetSession() and
-    %onReleaseSession() must use matching allocators. Returning null
-    from %onGetSession() closes the stream after the `101` with no
-    HTTP status; use %onHandshake() whenever an HTTP rejection status
-    is needed.
+    %WebSocketSession increments %socketCount() on construction and
+    decrements it on destruction. Both %Request and %Reply are valid
+    only for the duration of %onUpgrade(), so copy any header fields
+    the session must keep. %onUpgrade() and %onReleaseChannel() must
+    use matching allocators and must be thread-safe when
+    %Server::maxThreads() is greater than 1. Returning null from
+    %onUpgrade() closes the stream after the `101` with no HTTP
+    status; use %onHandshake() whenever an HTTP rejection status is
+    needed.
 
     @par Security
     This service does not check `Origin`. A browser-accessible
@@ -137,9 +134,8 @@ class WebSocketServlet;
 class PT_HTTP_API WebSocketService : public Service
                                    , public Connectable
 {
-    friend class WebSocketSession;
-    friend class WebSocketServlet;
     friend class WebSocketResponder;
+    friend class WebSocketSession;
 
     public:
         /** @brief Default constructor.
@@ -148,8 +144,9 @@ class PT_HTTP_API WebSocketService : public Service
 
         /** @brief Destructor.
 
-            Does not release sessions. The active %WebSocketServlet
-            releases them before this destructor runs.
+            Does not release sessions. Detach or destroy the mapping
+            %Servlet before this destructor runs so the server releases
+            all sessions while this service is still alive.
         */
         ~WebSocketService();
 
@@ -185,8 +182,7 @@ class PT_HTTP_API WebSocketService : public Service
             The default is 1024. Zero means no limit.
             A handshake above this limit is answered with 503.
             The limit covers live sessions and handshakes that are
-            about to become one. A missing
-            servlet is still 503 when this limit is zero.
+            about to become one.
         */
         void setMaxSockets(std::size_t n);
 
@@ -285,42 +281,14 @@ class PT_HTTP_API WebSocketService : public Service
         */
         void setMaxMessageSize(std::size_t n);
 
-        /** @brief True when a servlet is attached.
+        /** @brief Returns the number of live sessions.
 
-            A missing servlet is a separate state from a zero
-            %maxSockets().
-        */
-        bool hasServlet() const;
-
-        /** @brief Returns the number of counted sessions.
-
-            A session is counted when %getSession() returns it, and
-            dropped when %releaseSession() releases it. A null return
-            is not counted. A handshake that has not yet become a
-            session is not counted. Zero is not a reached limit. A
-            missing servlet is a separate state, read with
-            %hasServlet().
+            A session is counted while a %WebSocketSession constructed
+            with this service is alive. A null return from %onUpgrade()
+            or a failed session constructor is not counted. A handshake
+            that has not yet become a session is not counted.
         */
         std::size_t socketCount() const;
-
-        /** @brief Creates a session and counts a non-null result.
-
-            Calls %onGetSession(). @a request is the opening request
-            and @a reply is the opening reply. Both are valid until
-            this call returns. A null return declines the upgrade and
-            is not counted.
-        */
-        WebSocketSession* getSession(Stream& stream,
-                                     const Request& request,
-                                     const Reply& reply);
-
-        /** @brief Releases a session created by %getSession().
-
-            Calls %onReleaseSession() and drops the count. A null
-            @a session is ignored. Called while this service is still
-            fully constructed.
-        */
-        void releaseSession(WebSocketSession* session);
 
     protected:
         /** @brief Creates the handshake responder.
@@ -331,32 +299,20 @@ class PT_HTTP_API WebSocketService : public Service
         */
         virtual void onReleaseResponder(Responder* responder);
 
-        /** @brief Accepts or declines the upgraded stream.
-
-            Implemented by this class. A derived service uses
-            %onGetSession() instead.
-        */
-        virtual bool onUpgrade(Stream& stream,
-                               const Request& request,
-                               const Reply& reply) final;
-
-    protected:
         /** @brief Accepts or rejects the opening handshake.
 
             Runs on a server thread, before the 101 is written, and
             only after the field checks have passed and a place has
-            been taken from the session limit. It does not run on the
-            loop of the server. It is synchronous and must not block.
-            A check that needs I/O has no place here. The responder
-            does not hold the service mutex during this call. Protect
-            shared state the way the protocol list and the socket count
-            are protected.
+            been taken from the session limit. It is synchronous and
+            must not block. A check that needs I/O has no place here.
+            The responder does not hold the service mutex during this
+            call. Protect shared state the way the protocol list and
+            the socket count are protected.
 
             @a request and @a reply are valid until this call returns.
-            There is no stream, no event loop, and no servlet. The
-            reply starts at status 200 with an empty header and an
-            empty body unless an earlier validator or authorizer has
-            prepared values there.
+            There is no stream yet. The reply starts at status 200
+            with an empty header and an empty body unless an earlier
+            validator or authorizer has prepared values there.
 
             Return true to accept. Extra header fields, such as
             Set-Cookie, are kept. A status or a body set here is
@@ -384,48 +340,43 @@ class PT_HTTP_API WebSocketService : public Service
 
         /** @brief Creates the session for @a stream.
 
-            Called by %getSession() after a finished 101. The active
-            %WebSocketServlet owns a non-null result. @a request is
-            the opening request and @a reply is the opening reply.
-            Both are valid for this call. Copy any header the session
-            must keep. Return null to close the stream. A null return
+            Called after a finished 101 on the thread serving the
+            connection. The server owns a non-null result until it
+            releases the channel via %onReleaseChannel(). @a request is
+            the opening request and @a reply is the opening reply. Both
+            are valid for this call. Copy any header the session must
+            keep. Return null to close the stream. A null return
             carries no HTTP status and is not counted. A rejection
             that needs a status uses %onHandshake() before the 101 is
             written.
         */
-        virtual WebSocketSession* onGetSession(Stream& stream,
-                                               const Request& request,
-                                               const Reply& reply) = 0;
+        virtual WebSocketSession* onUpgrade(Stream& stream,
+                                            const Request& request,
+                                            const Reply& reply) = 0;
 
-        /** @brief Destroys a session created by %onGetSession().
+        /** @brief Destroys a session created by %onUpgrade().
 
-            Called by %releaseSession() while this service is still
-            fully constructed. The servlet has already removed the
-            session from its list.
+            Called on the thread serving the connection while this
+            service is still fully constructed. The stream has already
+            been destroyed and detached.
         */
-        virtual void onReleaseSession(WebSocketSession* session) = 0;
+        virtual void onReleaseChannel(Channel* channel) = 0;
 
     private:
-        void attach(WebSocketServlet& servlet);
-
-        void detach(WebSocketServlet& servlet);
-
-        WebSocketServlet* servlet() const;
-
-        /** @brief Releases @a session through the attached servlet.
-
-            Returns when no servlet is attached. The servlet removes
-            the session from its live list when present.
+        /** @brief Increments the live session count.
         */
-        void onSessionClosed(WebSocketSession& session);
+        void addSession();
 
+        /** @brief Decrements the live session count.
+        */
+        void removeSession();
         /** @brief Takes a place for a handshake.
 
             Called after the request field checks pass, before
             %onHandshake(), so an accepted or %onHandshake()-rejected
             upgrade holds the place until its responder is destroyed.
-            Returns false when no servlet is attached or the sessions
-            and pending handshakes already reach %maxSockets().
+            Returns false when the sessions and pending handshakes
+            already reach %maxSockets().
         */
         bool reservePending();
 
@@ -445,7 +396,6 @@ class PT_HTTP_API WebSocketService : public Service
 
     private:
         mutable System::Mutex    _mutex;
-        WebSocketServlet*        _servlet;
         std::size_t              _socketCount;
         std::size_t              _pending;
         std::size_t              _maxSockets;
@@ -476,18 +426,18 @@ class BasicWebSocketService : public WebSocketService
         { }
 
     protected:
-        virtual WebSocketSession* onGetSession(Stream& stream,
-                                               const Request& /*request*/,
-                                               const Reply& reply)
+        virtual WebSocketSession* onUpgrade(Stream& stream,
+                                            const Request& /*request*/,
+                                            const Reply& reply)
         {
             void* memory = _alloc.allocate(sizeof(S));
             return new(memory) S(*this, stream, reply);
         }
 
-        virtual void onReleaseSession(WebSocketSession* session)
+        virtual void onReleaseChannel(Channel* channel)
         {
-            session->~WebSocketSession();
-            _alloc.deallocate(session, sizeof(S));
+            channel->~Channel();
+            _alloc.deallocate(channel, sizeof(S));
         }
 
     private:

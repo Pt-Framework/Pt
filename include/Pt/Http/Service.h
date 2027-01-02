@@ -32,6 +32,7 @@
 #include <Pt/Http/Api.h>
 #include <Pt/Http/Responder.h>
 #include <Pt/Http/Stream.h>
+#include <Pt/Http/Channel.h>
 #include <Pt/Types.h>
 #include <Pt/Allocator.h>
 #include <Pt/NonCopyable.h>
@@ -43,14 +44,15 @@ namespace Http {
 class Request;
 class Reply;
 
-/** @brief Factory for request responders.
+/** @brief Factory for request responders and upgraded channels.
 
     %Service is the responder factory in the server model. The server
     does not construct responders itself: when a servlet maps a
     request, the service's %getResponder() calls %onGetResponder(), and
     when the reply has been sent or the exchange has failed,
     %releaseResponder() calls %onReleaseResponder(). The service must
-    remain alive while any responder it created is still in use.
+    remain alive while any responder or upgraded channel it created is
+    still in use.
 
     %BasicService is that factory for a single responder type, using
     an allocator that defaults to %new and %delete. Use a custom
@@ -58,17 +60,19 @@ class Reply;
     when responders are pooled.
 
     A responder upgrades the connection by finishing the reply with
-    status 101. The server keeps the TCP connection and calls
-    %onUpgrade() on the server thread with the %Stream it owns, the
-    request that opened the upgrade, and the reply that finished it.
-    Those two references are valid until the call returns. The
-    responder is released after the call returns. %onUpgrade() returns true
-    when the service keeps the stream. It returns false to decline
-    it, and the server closes it. The stream stays alive until that
-    call returns.
-    %Stream::protocol() is the value of the request's Upgrade header.
-    The stream buffer is %Stream::buffer(). %beginInput() and
-    %beginOutput() transfer that buffer.
+    status 101. The server keeps the TCP connection on the serving
+    thread and calls %upgrade(), which delegates to %onUpgrade(), with
+    the %Stream it owns, the request that opened the upgrade, and the
+    reply that finished it. Those two references are valid until the
+    call returns. The responder is released right after %upgrade()
+    returns. %onUpgrade() binds a %Channel to the stream and returns
+    it; returning null declines the upgrade and the server closes the
+    stream. When the upgraded stream ends or the servlet is removed,
+    the server destroys the stream before calling %releaseChannel(),
+    which delegates to %onReleaseChannel(). %Stream::protocol() is the
+    value of the request's Upgrade header. The stream buffer is
+    %Stream::buffer(). %beginInput() and %beginOutput() transfer that
+    buffer.
 
     The example is the usual factory: a %BasicService for a responder
     type. The equivalent hand-written service implements
@@ -82,8 +86,6 @@ class Reply;
 */
 class PT_HTTP_API Service : private NonCopyable
 {
-    friend class ServerImpl;
-
     public:
         /** @brief Default Constructor.
         */
@@ -101,6 +103,22 @@ class PT_HTTP_API Service : private NonCopyable
         */
         void releaseResponder(Responder*);
 
+        /** @brief Creates a channel for an upgraded connection.
+
+            Delegates to %onUpgrade(). Returns the bound %Channel, or
+            null to decline the upgrade.
+        */
+        Channel* upgrade(Stream& stream,
+                         const Request& request,
+                         const Reply& reply);
+
+        /** @brief Destroys an upgraded channel created by %upgrade().
+
+            Ignores a null pointer and otherwise delegates to
+            %onReleaseChannel().
+        */
+        void releaseChannel(Channel* channel);
+
     protected:
         /** @brief Creates a responder to handle request received by a server.
         */
@@ -112,17 +130,24 @@ class PT_HTTP_API Service : private NonCopyable
 
         /** @brief Called when a 101 reply has upgraded a connection.
 
-            Runs on the server thread with the %Stream the server owns.
-            @a request and @a reply are the exchange that finished the
-            101. They are valid until this call returns. The responder
-            has already been released. Return true when this service
-            keeps @a stream. Return false to decline it. The server
-            then closes the stream. The stream stays alive until this
-            call returns.
+            Runs on the thread serving the connection with the %Stream
+            the server owns. @a request and @a reply are the exchange
+            that finished the 101 and remain valid until this call
+            returns. The responder is released immediately after this
+            call returns. Bind a %Channel to @a stream and return it to
+            accept the upgrade, or return null to decline it so the
+            server closes the stream.
         */
-        virtual bool onUpgrade(Stream& stream,
-                               const Request& request,
-                               const Reply& reply);
+        virtual Channel* onUpgrade(Stream& stream,
+                                   const Request& request,
+                                   const Reply& reply);
+
+        /** @brief Destroys a channel previously returned by %onUpgrade().
+
+            Called on the thread serving the connection after the
+            server has destroyed the %Stream and detached the channel.
+        */
+        virtual void onReleaseChannel(Channel* channel);
 
     private:
         // service specific options need to be set in Service ctor so it can

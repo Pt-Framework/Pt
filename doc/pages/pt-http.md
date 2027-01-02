@@ -82,6 +82,3 @@ This chapter covers:
 
 @subsection Pt-Http-Page-WebSocketService WebSocket Service
 @copydetails Pt::Http::WebSocketService
-
-@subsection Pt-Http-Page-WebSocketServlet WebSocket Servlet
-@copydetails Pt::Http::WebSocketServlet

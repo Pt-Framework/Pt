@@ -198,13 +198,13 @@
     reports the handshake outcome, including a protocol or I/O error
     while waiting for the peer close. In the open state, an I/O or
     protocol error on an active receive reports that receive. When
-    neither reports the end, %closed() runs on the client and
-    %peerClosed() runs on the session. On the client, %closed()
-    releases the stream before emitting, so calling %close() there is
-    optional; call %close() after %endShutdown() completes a local
-    shutdown. On the server session, %close() runs automatically after
-    %peerClosed() or %shutdownReady() returns, and %released() runs
-    once the bind has ended so the servlet can release the session.
+    neither reports the end, %peerClosed() runs on both the client
+    and the session. On the client, %peerClosed() closes the stream
+    before emitting, so calling %close() there is optional; call
+    %close() after %endShutdown() completes a local shutdown. On the
+    server session, %close() runs automatically after %peerClosed()
+    or %shutdownReady() returns, and %closed() runs once the stream
+    has closed before the server releases the session.
 
     A transport I/O error on one direction is retained for subsequent
     begin calls on that same direction without cancelling the other

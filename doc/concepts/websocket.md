@@ -15,15 +15,17 @@ that performs the handshake. After a finished upgrade, the HTTP
 client continues to own the transport connection and the upgraded
 stream; the WebSocket facade only formats messages on that stream.
 
-On the server, the HTTP server owns the connection and the upgraded
-stream (see [http-upgrade-boundary.md](http-upgrade-boundary.md)).
-The WebSocket service acts as the factory and holds endpoint policy,
-subprotocol selection, and session allocation. A separate session
-owner holds the live sessions and must end before the service, so
-remaining sessions are released while the derived service and its
-allocator are still intact. The application derives the session to
-store per-stream domain state; shared state stays on the service or
-in the application domain.
+On the server, the HTTP server owns the connection, the upgraded
+stream, and the live sessions through the mapping servlet (see
+[http-upgrade-boundary.md](http-upgrade-boundary.md)). The WebSocket
+service acts as the factory and holds endpoint policy, subprotocol
+selection, and session allocation. Removing or destroying the mapping
+servlet closes and releases all live sessions across the server and
+its worker threads before returning, so the mapping servlet must end
+before the service while the derived service and its allocator are
+still intact. The application derives the session to store per-stream
+domain state; shared state stays on the service or in the application
+domain.
 
 One accepted stream permits one exclusive bind. The opening HTTP
 request and reply are transient to the upgrade boundary and are not
@@ -97,11 +99,13 @@ responder runs. A rejected handshake opens no stream and leaves the
 HTTP reply available for inspection; neither the HTTP client nor the
 WebSocket facade follows redirects implicitly.
 
-On the server, handshake checks and policy hooks may execute on a
-server worker thread and must remain non-blocking, so shared policy
-state on the service must be thread-safe. Once the upgraded stream is
-bound, all operations and callbacks of that session are serialized on
-one event loop.
+On the server, handshake checks, policy hooks, session factories, and
+upgraded sessions may execute concurrently across server worker
+threads when multiple threads are configured. Handshake hooks must
+remain non-blocking, and shared policy state, session allocators, and
+application state shared across sessions must be thread-safe. All
+operations and callbacks of any single session remain serialized on
+the event loop of the thread serving its connection.
 
 Once the upgrade completes, HTTP request and keep-alive timeouts stop
 for that stream and WebSocket engine clocks take over: inbound idle

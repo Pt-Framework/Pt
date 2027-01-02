@@ -11,7 +11,7 @@
 #include <Pt/Http/Reply.h>
 #include <Pt/Http/Message.h>
 #include <Pt/System/Uri.h>
-#include "WebSocketChannel.h"
+#include "WebSocketImpl.h"
 #include <stdexcept>
 #include <vector>
 
@@ -20,18 +20,20 @@ namespace Pt {
 namespace Http {
 
 WebSocket::WebSocket(Client& client)
-: _client(&client)
-, _channel(new WebSocketChannel())
+: Channel()
+, Pt::Connectable()
+, _client(&client)
+, _impl(new WebSocketImpl())
 , _path("/")
 , _error()
 , _connecting(false)
 {
-    _channel->inputReady() += Pt::slot(*this, &WebSocket::onInputReady);
-    _channel->outputReady() += Pt::slot(*this, &WebSocket::onOutputReady);
-    _channel->pingReady() += Pt::slot(*this, &WebSocket::onPingReady);
-    _channel->shutdownReady() += Pt::slot(*this, &WebSocket::onShutdownReady);
-    _channel->peerClosed() += Pt::slot(*this, &WebSocket::onPeerClosed);
-    _channel->pong() += Pt::slot(*this, &WebSocket::onPong);
+    _impl->inputReady() += Pt::slot(*this, &WebSocket::onInputReady);
+    _impl->outputReady() += Pt::slot(*this, &WebSocket::onOutputReady);
+    _impl->pingReady() += Pt::slot(*this, &WebSocket::onPingReady);
+    _impl->shutdownReady() += Pt::slot(*this, &WebSocket::onShutdownReady);
+    _impl->peerClosed() += Pt::slot(*this, &WebSocket::onPeerClosed);
+    _impl->pong() += Pt::slot(*this, &WebSocket::onPong);
 }
 
 
@@ -43,8 +45,7 @@ WebSocket::~WebSocket()
         _client->replyReceived() -= Pt::slot(*this, &WebSocket::onReply);
     }
 
-    close();
-    delete _channel;
+    delete _impl;
 }
 
 
@@ -89,7 +90,7 @@ void WebSocket::beginConnect(const std::string& url, const std::string& origin)
     if(_connecting)
         throw std::logic_error("WebSocket handshake is still pending");
 
-    if(_channel->isOpen())
+    if( isOpen() )
         throw std::logic_error("WebSocket is already open");
 
     _error = std::exception_ptr();
@@ -110,8 +111,8 @@ void WebSocket::beginConnect(const std::string& url, const std::string& origin)
     request.header().set("Upgrade", "websocket");
     request.header().set("Sec-WebSocket-Version", "13");
 
-    const std::string key = _channel->createKey();
-    _acceptKey = WebSocketChannel::getAcceptKey(key);
+    const std::string key = _impl->createKey();
+    _acceptKey = WebSocketImpl::getAcceptKey(key);
     request.header().set("Sec-WebSocket-Key", key.c_str());
 
     if( ! origin.empty() )
@@ -238,10 +239,13 @@ void WebSocket::onReply(Client& client)
         _protocol = selected;
 
         Stream& stream = client.upgrade();
-        _channel->open(stream, true);
+        openStream(stream);
+
+        _impl->open(stream, true);
     }
     catch(...)
     {
+        close();
         _error = std::current_exception();
     }
 
@@ -264,109 +268,109 @@ void WebSocket::onHandshakeFinished()
 
 WebSocketMessage& WebSocket::incoming()
 {
-    return _channel->incoming();
+    return _impl->incoming();
 }
 
 
 WebSocketMessage& WebSocket::outgoing()
 {
-    return _channel->outgoing();
+    return _impl->outgoing();
 }
 
 
 void WebSocket::beginSend(bool finished)
 {
-    _channel->beginSend(finished);
+    _impl->beginSend(finished);
 }
 
 
 WebSocketProgress WebSocket::endSend()
 {
-    return _channel->endSend();
+    return _impl->endSend();
 }
 
 
 void WebSocket::beginReceive()
 {
-    _channel->beginReceive();
+    _impl->beginReceive();
 }
 
 
 WebSocketProgress WebSocket::endReceive()
 {
-    return _channel->endReceive();
+    return _impl->endReceive();
 }
 
 
 void WebSocket::beginPing(const char* payload, std::size_t n)
 {
-    _channel->beginPing(payload, n);
+    _impl->beginPing(payload, n);
 }
 
 
 void WebSocket::endPing()
 {
-    _channel->endPing();
+    _impl->endPing();
 }
 
 
 void WebSocket::beginShutdown(unsigned code, const std::string& reason)
 {
-    _channel->beginShutdown(code, reason);
+    _impl->beginShutdown(code, reason);
 }
 
 
 void WebSocket::endShutdown()
 {
-    _channel->endShutdown();
-}
-
-
-void WebSocket::close()
-{
-    _channel->close();
+    _impl->endShutdown();
 }
 
 
 unsigned WebSocket::closeCode() const
 {
-    return _channel->closeCode();
+    return _impl->closeCode();
 }
 
 
 const std::string& WebSocket::closeReason() const
 {
-    return _channel->closeReason();
+    return _impl->closeReason();
 }
 
 
 void WebSocket::setMaxMessageSize(std::size_t maxSize)
 {
-    _channel->setMaxMessageSize(maxSize);
+    _impl->setMaxMessageSize(maxSize);
 }
 
 
 void WebSocket::setIdleTimeout(std::size_t ms)
 {
-    _channel->setIdleTimeout(ms);
+    _impl->setIdleTimeout(ms);
 }
 
 
 void WebSocket::setPingInterval(std::size_t ms)
 {
-    _channel->setPingInterval(ms);
+    _impl->setPingInterval(ms);
 }
 
 
 void WebSocket::setPingTimeout(std::size_t ms)
 {
-    _channel->setPingTimeout(ms);
+    _impl->setPingTimeout(ms);
 }
 
 
 void WebSocket::setCloseTimeout(std::size_t ms)
 {
-    _channel->setCloseTimeout(ms);
+    _impl->setCloseTimeout(ms);
+}
+
+
+void WebSocket::onCloseStream()
+{
+    _impl->close();
 }
 
 
@@ -397,7 +401,7 @@ void WebSocket::onShutdownReady()
 void WebSocket::onPeerClosed()
 {
     close();
-    _closed.send(*this);
+    _peerClosed.send(*this);
 }
 
 

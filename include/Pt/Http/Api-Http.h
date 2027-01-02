@@ -53,10 +53,10 @@
     An HTTP connection can be upgraded. After a finished 101 the
     owner keeps the TCP connection and exposes it as a %Stream. The
     server calls %Service::onUpgrade() with that stream, the request,
-    and the reply. A client
-    obtains the stream it already owns with %Client::upgrade().
-    %Service::onUpgrade() returns true when the service keeps the
-    stream. WebSocket is the
+    and the reply. A client obtains the stream it already owns with
+    %Client::upgrade(). %Service::onUpgrade() returns a bound %Channel
+    to accept the upgrade, or null to decline it, and the server later
+    destroys it through %Service::onReleaseChannel(). WebSocket is the
     framed protocol on that path: a handshake that is still HTTP,
     then messages on the same connection for as long as the stream
     lasts.

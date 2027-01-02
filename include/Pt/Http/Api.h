@@ -47,7 +47,6 @@ class WebSocket;
 class WebSocketMessage;
 class WebSocketProgress;
 class WebSocketService;
-class WebSocketServlet;
 class WebSocketSession;
 
 } // namespace Http

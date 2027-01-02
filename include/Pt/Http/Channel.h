@@ -19,17 +19,19 @@ class Stream;
     %Channel is the external peer of one %Stream. The server or the
     client owns the connection, and the connection owns the stream. A channel
     does not own either. It stores a pointer to the stream, and the stream
-    stores a pointer back. One stream has one channel. A second %open() throws
-    %std::logic_error.
+    stores a pointer back. One stream has one channel. A second %openStream()
+    throws %std::logic_error.
 
     Binding is how an upgrade is accepted. On the server,
     %Service::onUpgrade() receives the stream the server already owns,
-    with the request and the reply of the finished 101. A
-    derived channel constructs itself with that stream, or calls %open() from
-    its own accept method. %onUpgrade() returns false to decline the stream,
-    and the server closes it. On the client, %Client::upgrade()
-    returns the stream the client already owns, and the derived channel opens
-    that stream after the 101 reply.
+    with the request and the reply of the finished 101. A derived
+    channel constructs itself with that stream, or calls %openStream()
+    from its own accept method, and %onUpgrade() returns that channel.
+    Returning null declines the stream and the server closes it. When
+    the stream ends, the server destroys the stream before calling
+    %Service::onReleaseChannel(). On the client, %Client::upgrade()
+    returns the stream the client already owns, and the derived channel
+    opens that stream after the 101 reply.
 
     This base does not transfer bytes. The derived type uses the stream it
     holds: %Stream::buffer(), %beginInput(), %beginOutput(), and the ready
@@ -38,14 +40,13 @@ class Stream;
     does not derive this base for WebSocket. The client uses %WebSocket,
     and the server uses %WebSocketSession.
 
-    %open() is protected because the derived type owns the handshake.
+    %openStream() is protected because the derived type owns the handshake.
     %shutdown() on that type writes the shutdown frame. %close() is
     public. It closes the bound stream and does not write a frame.
     The connection deletes that stream. The stream destructor
-    releases this channel through %detachStream(). That call runs
-    %onClose(), drops the stream pointer, and calls %onRelease().
-    It does not close the stream. Neither call emits a protocol
-    signal.
+    releases this channel through %detachStream(). That call drops the
+    stream pointer and calls %onCloseStream(). It does not close the
+    stream and does not emit a protocol signal.
 
     The destructor calls %close(). Destroying the stream calls
     %detachStream(). The channel object stays, and %stream() is null.
@@ -59,6 +60,10 @@ class PT_HTTP_API Channel : private NonCopyable
     friend class Stream;
 
     public:
+        /** @brief Releases the bound stream.
+        */
+        virtual ~Channel();
+
         /** @brief Returns true when a stream is bound.
         */
         bool isOpen() const
@@ -82,29 +87,17 @@ class PT_HTTP_API Channel : private NonCopyable
         */
         explicit Channel(Stream& stream);
 
-        /** @brief Releases the bound stream.
-        */
-        ~Channel();
-
         /** @brief Binds @a stream.
 
             @throw %std::logic_error if this channel is already open,
             or if @a stream already has a channel.
         */
-        void open(Stream& stream);
+        void openStream(Stream& stream);
 
         /** @brief Returns the bound stream, or null.
         */
         Stream* stream() const
         { return _stream; }
-
-        /** @brief Cleans up before the stream pointer is dropped.
-
-            Called by %detachStream() while this channel still holds
-            the stream pointer. Not called when no stream is bound.
-            The stream is still attached to its connection.
-        */
-        virtual void onClose();
 
         /** @brief Notifies that the stream has ended the bind.
 
@@ -112,14 +105,14 @@ class PT_HTTP_API Channel : private NonCopyable
             been dropped. Not called when no stream was bound. Does
             not close the stream.
         */
-        virtual void onRelease();
+        virtual void onCloseStream();
 
     private:
         /** @brief Drops the stream after the stream detaches.
 
-            Does nothing when no stream is bound. Runs %onClose(),
-            drops the stream pointer, and runs %onRelease(). Does
-            not close the stream.
+            Does nothing when no stream is bound. Drops the stream
+            pointer and runs %onCloseStream(). Does not close the
+            stream.
         */
         void detachStream(Stream& stream);
 

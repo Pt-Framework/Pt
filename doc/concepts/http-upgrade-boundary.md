@@ -52,16 +52,15 @@ processing from HTTP messages to a channel:
 4. The handler accepts the stream by binding a channel, or declines it.
 5. The server closes a stream that has no bound channel.
 
-The server owns the connection and the stream. A channel owns neither socket
-nor connection; it binds exclusively to the stream. `Channel::close()` closes
-the stream. The connection deletes that stream. The stream destructor releases
-the channel through `detachStream()`. The channel drops its stream pointer
-there. Neither side closes the other again. Neither call emits `closed()`.
-While that stream is the only stream of the connection, ending it also closes
-the connection. The owner deletes the connection in the `Connection::closed()`
-slot, so that call returns after the connection is gone. Destroying the
-connection deletes its streams and does not send `closed()`. The owner is
-already destroying it.
+The server owns the connection, the stream, and the upgraded channel created by
+the service. A channel owns neither socket nor connection; it binds exclusively
+to the stream. Closing a channel closes the bound stream, which detaches the
+channel without closing the peer again or emitting a protocol-end signal. When
+the last stream of a connection ends, the connection closes and the server
+schedules teardown on the serving event loop, destroying the connection and
+stream before releasing the channel through the service. Removing the mapping
+servlet or cancelling the server tears down active upgraded channels in the
+same order on their serving threads before returning.
 
 ## Protocol Transitions
 

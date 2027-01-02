@@ -28,8 +28,7 @@ namespace Http {
 
     Pass the validator's pointer in the HTTP mapping servlet's constructor
     range. The servlet does not own it. Keep it alive while registered and
-    until its calls have finished. For WebSocket, use the mapping %Servlet,
-    not the %WebSocketServlet that owns sessions.
+    until its calls have finished.
 
     @code{.cpp}
     Pt::Http::OriginValidator policy;

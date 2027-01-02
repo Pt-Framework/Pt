@@ -42,7 +42,7 @@ namespace Http {
 class Request;
 class Reply;
 class Service;
-class Acceptor;
+class ServerSession;
 
 /** @brief Handles one HTTP request and writes the reply.
 
@@ -127,8 +127,8 @@ class PT_HTTP_API Responder
         { return _service; }
 
         //! @internal
-        void setAcceptor(Acceptor& a)
-        { _acceptor = &a; }
+        void setSession(ServerSession& s)
+        { _session = &s; }
 
         /** @brief Called when the request header was received.
         */
@@ -182,8 +182,8 @@ class PT_HTTP_API Responder
         void setFinished(bool isFinished);
 
     private:
-        Service&  _service;
-        Acceptor* _acceptor;
+        Service&       _service;
+        ServerSession* _session;
 };
 
 } // namespace Http

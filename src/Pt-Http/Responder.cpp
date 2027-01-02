@@ -41,6 +41,7 @@ namespace Http {
 
 Responder::Responder(Service& s)
 : _service(s)
+, _session(0)
 {
 }
 
@@ -52,15 +53,15 @@ Responder::~Responder()
 
 void Responder::setReady(bool isFinished)
 {
-    if(_acceptor)
-        _acceptor->setFinished(isFinished);
+    if(_session)
+        _session->setFinished(isFinished);
 }
 
 
 void Responder::setFinished(bool isFinished)
 {
-    if(_acceptor)
-        _acceptor->setFinished(isFinished);
+    if(_session)
+        _session->setFinished(isFinished);
 }
 
 

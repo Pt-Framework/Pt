@@ -63,11 +63,33 @@ void Service::releaseResponder(Responder* responder)
 }
 
 
-bool Service::onUpgrade(Stream& /*stream*/,
-                        const Request& /*request*/,
-                        const Reply& /*reply*/)
+Channel* Service::upgrade(Stream& stream,
+                          const Request& request,
+                          const Reply& reply)
 {
-    return false;
+    return onUpgrade(stream, request, reply);
+}
+
+
+void Service::releaseChannel(Channel* channel)
+{
+    if( ! channel )
+        return;
+
+    onReleaseChannel(channel);
+}
+
+
+Channel* Service::onUpgrade(Stream& /*stream*/,
+                            const Request& /*request*/,
+                            const Reply& /*reply*/)
+{
+    return 0;
+}
+
+
+void Service::onReleaseChannel(Channel* /*channel*/)
+{
 }
 
 }

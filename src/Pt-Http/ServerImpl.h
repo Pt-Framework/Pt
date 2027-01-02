@@ -1,29 +1,6 @@
 /*
- * Copyright (C) 2011-2012 by Marc Boris Duerner
- *
- * This library is free software; you can redistribute it and/or
- * modify it under the terms of the GNU Lesser General Public
- * License as published by the Free Software Foundation; either
- * version 2.1 of the License, or (at your option) any later version.
- *
- * As a special exception, you may use this file as part of a free
- * software library without restriction. Specifically, if other files
- * instantiate templates or use macros or inline functions from this
- * file, or you compile this file and link it with other files to
- * produce an executable, this file does not by itself cause the
- * resulting executable to be covered by the GNU General Public
- * License. This exception does not however invalidate any other
- * reasons why the executable file might be covered by the GNU Library
- * General Public License.
- *
- * This library is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
- * Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public
- * License along with this library; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ * Copyright (C) 2011-2027 by Marc Boris Duerner
+ * SPDX-License-Identifier: LGPL-2.1-or-later WITH mif-exception
  */
 
 #ifndef Pt_Http_ServerImpl_h
@@ -40,6 +17,7 @@
 #include <Pt/Ssl/Context.h>
 #include <Pt/Net/TcpServer.h>
 #include <Pt/System/MainLoop.h>
+#include <Pt/System/Selectable.h>
 #include <Pt/System/Yield.h>
 #include <Pt/System/Thread.h>
 #include <Pt/System/Mutex.h>
@@ -47,6 +25,7 @@
 #include <Pt/Connectable.h>
 #include <Pt/Signal.h>
 
+#include <exception>
 #include <vector>
 #include <deque>
 #include <string>
@@ -57,14 +36,16 @@ namespace Pt {
 
 namespace Http {
 
-class Acceptor;
 class Authorization;
+class Channel;
 class Responder;
 class Servlet;
 class ServerImpl;
+class ServerSession;
 class ServerThread;
+class ServerWorker;
 
-class Acceptor : public Pt::Connectable
+class ServerSession : public Pt::Connectable
 {
     enum State
     {
@@ -75,9 +56,9 @@ class Acceptor : public Pt::Connectable
     };
 
     public:
-        Acceptor(ServerImpl& server, Net::TcpServer& tcpServer);
+        ServerSession(ServerImpl& server, Net::TcpServer& tcpServer);
 
-        ~Acceptor();
+        ~ServerSession();
 
         void setSecure(Ssl::Context& ctx)
         { _conn->setSecure(ctx); }
@@ -93,32 +74,11 @@ class Acceptor : public Pt::Connectable
 
         void beginServe(System::EventLoop& loop);
 
-        Signal<Acceptor&>& finished()
+        Signal<ServerSession&>& finished()
         { return _finished; }
 
-        Signal<Acceptor&>& upgraded()
-        { return _upgraded; }
-
-        Servlet* servlet()
+        Servlet* servlet() const
         { return _servlet; }
-
-        Connection* connection() const
-        { return _conn; }
-
-        Connection* releaseConnection()
-        {
-            Connection* conn = _conn;
-            _conn = 0;
-            return conn;
-        }
-
-        const Request& request() const
-        { return _request; }
-
-        const Reply& reply() const
-        { return _reply; }
-
-        Service* service() const;
 
         ServerImpl& server()
         { return _server; }
@@ -128,6 +88,8 @@ class Acceptor : public Pt::Connectable
     protected:
         void releaseResponder();
 
+        void releaseChannel();
+
         void onRequestReceived(Request& req);
 
         void onAuthorization(Authorization& auth);
@@ -135,6 +97,8 @@ class Acceptor : public Pt::Connectable
         void onRequest(MessageProgress progress);
 
         void onReplySent(Reply& r);
+
+        void onClosed(Connection& conn);
 
         void replyError();
 
@@ -144,60 +108,45 @@ class Acceptor : public Pt::Connectable
         Authorization* _auth;
         Servlet* _servlet;
         Responder* _responder;
+        Channel* _channel;
         Connection* _conn;
         Request _request;
         Reply _reply;
         bool _isReply;
         MessageProgress _requestProgress;
-        Signal<Acceptor&> _finished;
-        Signal<Acceptor&> _upgraded;
+        Signal<ServerSession&> _finished;
 };
 
-class ServerThread : public Connectable
+class ServerWorker : public Pt::Connectable
 {
     public:
-        class AcceptEvent : public Pt::BasicEvent<AcceptEvent>
-        {
-            public:
-                AcceptEvent(Acceptor* conn)
-                : _conn(conn)
-                { }
+        ServerWorker();
 
-                Acceptor* connection() const
-                { return _conn; }
+        ~ServerWorker();
 
-            private:
-                Acceptor* _conn;
-        };
+        void setActive(System::EventLoop& loop);
 
-        class RemoveServletEvent : public Pt::BasicEvent<RemoveServletEvent>
-        {
-            public:
-                RemoveServletEvent(Servlet* s)
-                : _servlet(s)
-                { }
+        void serve(ServerSession* session);
 
-                Servlet* servlet() const
-                { return _servlet; }
+        void removeServlet(Servlet& servlet);
 
-            private:
-                Servlet* _servlet;
-        };
+        bool isServletIdle(Servlet& servlet) const;
 
-        class ServletInfoEvent : public Pt::BasicEvent<ServletInfoEvent>
-        {
-            public:
-                ServletInfoEvent(Servlet* s)
-                : _servlet(s)
-                { }
+        void clear();
 
-                Servlet* servlet() const
-                { return _servlet; }
+    private:
+        void onSessionFinished(ServerSession& session);
 
-            private:
-                Servlet* _servlet;
-        };
+        void onRelease();
 
+    private:
+        System::Yield _release;
+        std::vector<ServerSession*> _sessions;
+        std::vector<ServerSession*> _closingSessions;
+};
+
+class ServerThread : private NonCopyable
+{
     public:
         ServerThread();
 
@@ -205,7 +154,7 @@ class ServerThread : public Connectable
 
         void setSecure(Ssl::Context& ctx);
 
-        void serve(Acceptor* conn);
+        void serve(ServerSession* session);
 
         void stop();
 
@@ -214,33 +163,81 @@ class ServerThread : public Connectable
         bool isServletIdle(Servlet& servlet);
 
     private:
-        void onAccept(const AcceptEvent& ev);
+        class Serve : private Pt::System::Selectable
+        {
+            public:
+                explicit Serve(ServerThread& thread);
 
-        void onReleaseHandlers();
+                ~Serve();
 
-        void onRemoveServlet(const RemoveServletEvent& ev);
+                void setActive(Pt::System::EventLoop& loop)
+                { Selectable::setActive(loop); }
 
-        void onIsServletIdle(const ServletInfoEvent& ev);
+                void cancel()
+                { Selectable::cancel(); }
 
-        void onHandlerFinished(Acceptor& handler);
+                void push(ServerSession* session);
 
-        void onHandlerUpgraded(Acceptor& handler);
+            protected:
+                virtual void onCancel();
+
+                virtual bool onRun();
+
+            private:
+                ServerThread& _thread;
+                System::Mutex _mutex;
+                std::deque<ServerSession*> _sessions;
+        };
+
+        class Invoke : private Pt::System::Selectable
+        {
+            public:
+                typedef void (ServerThread::*Method)();
+
+                explicit Invoke(ServerThread& thread);
+
+                ~Invoke();
+
+                void setActive(Pt::System::EventLoop& loop)
+                { Selectable::setActive(loop); }
+
+                void run(Method method);
+
+            protected:
+                virtual void onCancel();
+
+                virtual bool onRun();
+
+            private:
+                ServerThread& _thread;
+                System::Mutex _mutex;
+                System::Condition _cond;
+                Method _method;
+                bool _done;
+                std::exception_ptr _exception;
+        };
+
+        void onServe(ServerSession* session);
+
+        void onRemoveServlet();
+
+        void onIsServletIdle();
+
+        void onStop();
 
     private:
         Pt::System::MainLoop _loop;
-        Pt::System::Yield _releaseHandlers;
+        ServerWorker _worker;
+        Serve _serve;
+        Invoke _invoke;
 
         bool _ssl;
         Ssl::Context _sslctx;
 
-        Pt::System::AttachedThread _thread;
-        std::vector<Acceptor*> _handlers;
-        std::vector<Acceptor*> _closingHandlers;
-
-        bool _isProcessed;
+        Servlet* _servlet;
         bool _isServletIdle;
-        System::Mutex _invokeMutex;
-        System::Condition _hasProcessed;
+
+        Pt::System::AttachedThread _thread;
 };
 
 class ServerImpl : public Connectable
@@ -257,8 +254,7 @@ class ServerImpl : public Connectable
         void setActive(System::EventLoop& eventLoop)
         {
             _serverSocket.setActive(eventLoop);
-            _upgrade.setActive(eventLoop);
-            _release.setActive(eventLoop);
+            _worker.setActive(eventLoop);
         }
 
         std::size_t timeout() const
@@ -302,25 +298,8 @@ class ServerImpl : public Connectable
 
         Servlet* getServlet(const Request& request);
 
-        // Takes ownership of @a handler. The caller has removed it
-        // from its handler list and must not delete it. The server
-        // thread delivers the upgrade, then deletes the acceptor.
-        void beginUpgrade(Acceptor& handler);
-
-    private:
-        // Posts deletion of a connection closed by its last stream.
-        void onConnectionClosed(Connection& conn);
-
     private:
         void onAccept(Net::TcpServer& server);
-
-        void onUpgrade();
-
-        void onHandlerFinished(Acceptor& conn);
-
-        void onHandlerUpgraded(Acceptor& handler);
-
-        void onRelease();
 
     private:
         struct ServletListEntry
@@ -344,12 +323,9 @@ class ServerImpl : public Connectable
         };
 
         Net::TcpServer _serverSocket;
-        System::Yield _upgrade;
-        System::Yield _release;
+        ServerWorker _worker;
         Ssl::Context* _sslctx;
         std::vector<ServerThread*> _serverThreads;
-        std::vector<Acceptor*> _handlers;
-        std::vector<Acceptor*> _closingHandlers;
         std::size_t _useWorker;
         std::size_t _maxThreads;
         std::size_t _timeout;
@@ -358,11 +334,6 @@ class ServerImpl : public Connectable
         System::ReadWriteMutex _serviceMutex;
         typedef std::vector<ServletListEntry> ServletList;
         ServletList _servlets;
-
-        System::Mutex _upgradeMutex;
-        std::deque<Acceptor*> _pendingUpgrades;
-        std::vector<Connection*> _upgradedConnections;
-        std::vector<Connection*> _closingConnections;
 };
 
 } // namespace Http

@@ -25,11 +25,10 @@ SharedLibrary Pt-Http : Authorizer.cpp
                         Channel.cpp
                         Stream.cpp
                         WebSocket.cpp
-                        WebSocketChannel.cpp
+                        WebSocketImpl.cpp
                         WebSocketMessage.cpp
                         WebSocketResponder.cpp
                         WebSocketService.cpp
-                        WebSocketServlet.cpp
                         WebSocketSession.cpp
                         WebSocketFrame.cpp
                         WebSocketBuffer.cpp

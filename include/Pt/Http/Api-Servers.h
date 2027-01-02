@@ -36,13 +36,15 @@
     and the rest of the request is ignored.
 
     A finished reply with status 101 upgrades the connection. The
-    server keeps the connection and calls %Service::onUpgrade() on
-    the server thread with the %Stream it owns, the request, and the
-    reply. Those two references last until the call returns.
-    %onUpgrade() returns true when the service keeps the stream.
-    It returns false to decline it, and the server closes the
-    stream. %Stream::protocol() is the value of the request's Upgrade
-    header. %Stream::buffer() is the byte buffer of that channel.
+    server keeps the connection on the serving thread and calls
+    %Service::onUpgrade() with the %Stream it owns, the request, and
+    the reply. Those two references last until the call returns.
+    %onUpgrade() returns a bound %Channel to accept the stream, or
+    null to decline it so the server closes the stream. When the
+    stream ends or the servlet is removed, the server destroys the
+    stream and then calls %Service::onReleaseChannel().
+    %Stream::protocol() is the value of the request's Upgrade header.
+    %Stream::buffer() is the byte buffer of that channel.
 
     All server I/O is asynchronous, so the server needs an %EventLoop,
     passed to a constructor or to %setActive(). %listen() binds the

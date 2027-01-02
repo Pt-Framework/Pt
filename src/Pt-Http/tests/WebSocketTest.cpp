@@ -11,10 +11,11 @@
 #include <Pt/Http/OriginValidator.h>
 #include "Pt/Http/Service.h"
 #include "Pt/Http/Responder.h"
+#include "Pt/Http/Channel.h"
+#include "Pt/Http/Stream.h"
 #include "Pt/Http/WebSocket.h"
 #include "Pt/Http/WebSocketMessage.h"
 #include "Pt/Http/WebSocketService.h"
-#include "Pt/Http/WebSocketServlet.h"
 #include "Pt/Http/WebSocketSession.h"
 #include "Pt/Http/WebSocketError.h"
 #include "Pt/Http/Client.h"
@@ -24,6 +25,7 @@
 #include "Pt/Net/Endpoint.h"
 #include "Pt/Net/TcpSocket.h"
 #include "Pt/System/MainLoop.h"
+#include "Pt/System/Mutex.h"
 #include "Pt/System/IOError.h"
 #include "Pt/System/Timer.h"
 #include <Pt/System/Yield.h>
@@ -36,8 +38,10 @@
 #include "Sha1.h"
 
 #include <iterator>
+#include <set>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 #include <string>
 
 class DeclineResponder : public Pt::Http::Responder
@@ -289,7 +293,8 @@ class RecordService : public Pt::Http::WebSocketService
                       bool& closed,
                       Pt::System::EventLoop& loop,
                       unsigned* closeCode = 0,
-                      unsigned* pongs = 0)
+                      unsigned* pongs = 0,
+                      bool exitOnRelease = true)
         : _message(&message)
         , _type(&type)
         , _received(&received)
@@ -297,9 +302,13 @@ class RecordService : public Pt::Http::WebSocketService
         , _loop(&loop)
         , _closeCode(closeCode)
         , _pongs(pongs)
+        , _exitOnRelease(exitOnRelease)
         , _opened(0)
         , _released(0)
         {}
+
+        Pt::Signal<>& sessionReleased()
+        { return _sessionReleased; }
 
         std::size_t opened() const
         { return _opened; }
@@ -311,7 +320,7 @@ class RecordService : public Pt::Http::WebSocketService
         { return _opened - _released; }
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -321,11 +330,13 @@ class RecordService : public Pt::Http::WebSocketService
                                      _closeCode, _pongs);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             ++_released;
             delete session;
-            _loop->exit();
+            _sessionReleased.send();
+            if(_exitOnRelease)
+                _loop->exit();
         }
 
     private:
@@ -336,8 +347,10 @@ class RecordService : public Pt::Http::WebSocketService
         Pt::System::EventLoop* _loop;
         unsigned* _closeCode;
         unsigned* _pongs;
+        bool _exitOnRelease;
         std::size_t _opened;
         std::size_t _released;
+        Pt::Signal<> _sessionReleased;
 };
 
 class CollectSession : public Pt::Http::WebSocketSession
@@ -416,7 +429,7 @@ class CollectService : public Pt::Http::WebSocketService
         {}
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -424,7 +437,7 @@ class CollectService : public Pt::Http::WebSocketService
                                       *_message, *_type, *_received, *_loop);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -504,14 +517,14 @@ class PulseService : public Pt::Http::WebSocketService
         {}
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
             return new PulseSession(*this, stream, reply, *_loop, _receive);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -546,6 +559,7 @@ class IdleService : public Pt::Http::WebSocketService
     public:
         IdleService(Pt::System::EventLoop& loop, bool exitOnAccept = true)
         : _loop(&loop)
+        , _lastLoop(0)
         , _exitOnAccept(exitOnAccept)
         , _opened(0)
         , _released(0)
@@ -557,16 +571,21 @@ class IdleService : public Pt::Http::WebSocketService
         std::size_t opened() const
         { return _opened; }
 
+        Pt::System::EventLoop* lastLoop() const
+        { return _lastLoop; }
+
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
             ++_opened;
-            return new IdleSession(*this, stream, reply, *_loop, _exitOnAccept);
+            IdleSession* session = new IdleSession(*this, stream, reply, *_loop, _exitOnAccept);
+            _lastLoop = session->loop();
+            return session;
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             ++_released;
             delete session;
@@ -574,6 +593,7 @@ class IdleService : public Pt::Http::WebSocketService
 
     private:
         Pt::System::EventLoop* _loop;
+        Pt::System::EventLoop* _lastLoop;
         bool _exitOnAccept;
         std::size_t _opened;
         std::size_t _released;
@@ -683,7 +703,7 @@ class DeferredCloseService : public Pt::Http::WebSocketService
         }
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -697,7 +717,7 @@ class DeferredCloseService : public Pt::Http::WebSocketService
             return _session;
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             _session = 0;
             delete session;
@@ -788,7 +808,7 @@ class PartialCloseService : public Pt::Http::WebSocketService
         {}
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -796,7 +816,7 @@ class PartialCloseService : public Pt::Http::WebSocketService
                                            *_partial, *_finished, *_closed, *_loop);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -897,7 +917,7 @@ class HandshakePolicyService : public Pt::Http::WebSocketService
             return true;
         }
 
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -911,7 +931,7 @@ class HandshakePolicyService : public Pt::Http::WebSocketService
             return new Pt::Http::WebSocketSession(*this, stream, reply);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -971,7 +991,7 @@ class HandshakeHeaderService : public Pt::Http::WebSocketService
             return true;
         }
 
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -979,7 +999,7 @@ class HandshakeHeaderService : public Pt::Http::WebSocketService
                                               _message, _received, *_loop);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -1003,14 +1023,14 @@ class HandshakeHeaderService : public Pt::Http::WebSocketService
 class NullService : public Pt::Http::WebSocketService
 {
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream&,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream&,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply&)
         {
             return 0;
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession*)
+        virtual void onReleaseChannel(Pt::Http::Channel*)
         {}
 };
 
@@ -1029,14 +1049,14 @@ class ThrowSession : public Pt::Http::WebSocketSession
 class ThrowService : public Pt::Http::WebSocketService
 {
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
             return new ThrowSession(*this, stream, reply);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -1329,7 +1349,7 @@ class PongService : public Pt::Http::WebSocketService
         {}
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -1337,7 +1357,7 @@ class PongService : public Pt::Http::WebSocketService
                                    *_payload, *_loop);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -1358,12 +1378,10 @@ class ShutdownSession : public Pt::Http::WebSocketSession
                         Pt::Http::Stream& stream,
                         const Pt::Http::Reply& reply,
                         bool& shutdownReadyFlag,
-                        bool& closedFlag,
-                        Pt::System::EventLoop& exitLoop)
+                        bool& closedFlag)
         : Pt::Http::WebSocketSession(service, stream, reply)
         , _shutdownReady(&shutdownReadyFlag)
         , _closed(&closedFlag)
-        , _exitLoop(&exitLoop)
         {
             shutdownReady() += Pt::slot(*this, &ShutdownSession::onShutdownReady);
             beginShutdown();
@@ -1375,13 +1393,11 @@ class ShutdownSession : public Pt::Http::WebSocketSession
             endShutdown();
             *_shutdownReady = true;
             *_closed = true;
-            _exitLoop->exit();
         }
 
     private:
         bool* _shutdownReady;
         bool* _closed;
-        Pt::System::EventLoop* _exitLoop;
 };
 
 
@@ -1390,29 +1406,34 @@ class ShutdownService : public Pt::Http::WebSocketService
     public:
         ShutdownService(bool& shutdownReady,
                         bool& closed,
-                        Pt::System::EventLoop& loop)
+                        Pt::System::EventLoop& loop,
+                        bool exitOnRelease = true)
         : _shutdownReady(&shutdownReady)
         , _closed(&closed)
         , _loop(&loop)
+        , _exitOnRelease(exitOnRelease)
         {}
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
-            return new ShutdownSession(*this, stream, reply, *_shutdownReady, *_closed, *_loop);
+            return new ShutdownSession(*this, stream, reply, *_shutdownReady, *_closed);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
+            if(_exitOnRelease)
+                _loop->exit();
         }
 
     private:
         bool* _shutdownReady;
         bool* _closed;
         Pt::System::EventLoop* _loop;
+        bool _exitOnRelease;
 };
 
 
@@ -1447,14 +1468,14 @@ class PeerCloseService : public Pt::Http::WebSocketService
         {}
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
             return new PeerCloseSession(*this, stream, reply, _code, _reason);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -1522,7 +1543,7 @@ class ProtocolService : public Pt::Http::WebSocketService
         { return _opened; }
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request& request,
                                                          const Pt::Http::Reply& reply)
         {
@@ -1537,7 +1558,7 @@ class ProtocolService : public Pt::Http::WebSocketService
             return session;
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -1646,7 +1667,7 @@ class AcceptService : public ProtocolService
             return new AcceptResponder(*this);
         }
 
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                         const Pt::Http::Request& request,
                                                         const Pt::Http::Reply& reply)
         {
@@ -1672,7 +1693,7 @@ class AcceptService : public ProtocolService
                 PT_UNIT_ASSERT_EQUALS(count, static_cast<std::size_t>(2));
             }
 
-            return ProtocolService::onGetSession(stream, request, reply);
+            return ProtocolService::onUpgrade(stream, request, reply);
         }
 };
 
@@ -1736,7 +1757,7 @@ class FailService : public Pt::Http::WebSocketService
         {}
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -1744,7 +1765,7 @@ class FailService : public Pt::Http::WebSocketService
                                    *_failed, *_closed, *_code, *_loop);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -1772,14 +1793,14 @@ class CloseNowSession : public Pt::Http::WebSocketSession
 class CloseNowService : public Pt::Http::WebSocketService
 {
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
             return new CloseNowSession(*this, stream, reply);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -1822,14 +1843,14 @@ class DropTcpService : public Pt::Http::WebSocketService
         {}
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
             return new DropTcpSession(*this, stream, reply, *_loop);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -1920,14 +1941,14 @@ class InvalidUtf8SendService : public Pt::Http::WebSocketService
         {}
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
             return new InvalidUtf8SendSession(*this, stream, reply, *_loop);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -1945,14 +1966,14 @@ class OversizedSendService : public Pt::Http::WebSocketService
         {}
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
             return new OversizedSendSession(*this, stream, reply, *_loop);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             delete session;
         }
@@ -2000,8 +2021,11 @@ class ReceiveService : public Pt::Http::WebSocketService
         std::size_t live() const
         { return _opened - _released; }
 
+        Pt::Signal<>& sessionReleased()
+        { return _sessionReleased; }
+
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -2009,15 +2033,17 @@ class ReceiveService : public Pt::Http::WebSocketService
             return new ReceiveSession(*this, stream, reply);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             ++_released;
             delete session;
+            _sessionReleased.send();
         }
 
     private:
         std::size_t _opened;
         std::size_t _released;
+        Pt::Signal<> _sessionReleased;
 };
 
 
@@ -2034,7 +2060,7 @@ class ReadyExceptionService : public Pt::Http::WebSocketService
         { return _opened - _released; }
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -2042,7 +2068,7 @@ class ReadyExceptionService : public Pt::Http::WebSocketService
             return new ReceiveSession(*this, stream, reply);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             ++_released;
             delete session;
@@ -2076,7 +2102,7 @@ class ServerCancelService : public Pt::Http::WebSocketService
         { return _opened - _released; }
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -2085,7 +2111,7 @@ class ServerCancelService : public Pt::Http::WebSocketService
             return new IdleSession(*this, stream, reply, *_loop, false);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             ++_released;
             delete session;
@@ -2140,7 +2166,7 @@ class CloseFromReceiveService : public Pt::Http::WebSocketService
         { return _opened - _released; }
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -2148,7 +2174,7 @@ class CloseFromReceiveService : public Pt::Http::WebSocketService
             return new CloseFromReceiveSession(*this, stream, reply);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             ++_released;
             delete session;
@@ -2195,7 +2221,7 @@ class CloseFromPongService : public Pt::Http::WebSocketService
         { return _opened - _released; }
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -2203,7 +2229,7 @@ class CloseFromPongService : public Pt::Http::WebSocketService
             return new CloseFromPongSession(*this, stream, reply);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             ++_released;
             delete session;
@@ -2251,7 +2277,7 @@ class CloseFromShutdownService : public Pt::Http::WebSocketService
         { return _opened - _released; }
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -2259,7 +2285,7 @@ class CloseFromShutdownService : public Pt::Http::WebSocketService
             return new CloseFromShutdownSession(*this, stream, reply);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             ++_released;
             delete session;
@@ -2305,7 +2331,7 @@ class CloseFromClosedService : public Pt::Http::WebSocketService
         { return _opened - _released; }
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -2313,7 +2339,7 @@ class CloseFromClosedService : public Pt::Http::WebSocketService
             return new CloseFromClosedSession(*this, stream, reply);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             ++_released;
             delete session;
@@ -2361,7 +2387,7 @@ class CloseTwiceService : public Pt::Http::WebSocketService
         { return _opened - _released; }
 
     protected:
-        virtual Pt::Http::WebSocketSession* onGetSession(Pt::Http::Stream& stream,
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
                                                          const Pt::Http::Request&,
                                                          const Pt::Http::Reply& reply)
         {
@@ -2369,7 +2395,7 @@ class CloseTwiceService : public Pt::Http::WebSocketService
             return new CloseTwiceSession(*this, stream, reply);
         }
 
-        virtual void onReleaseSession(Pt::Http::WebSocketSession* session)
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
         {
             ++_released;
             delete session;
@@ -2434,7 +2460,7 @@ class ReceiveTimeoutObserver : public Pt::Connectable
             socket.connected() += Pt::slot(*this, &ReceiveTimeoutObserver::onConnected);
             socket.inputReady() += Pt::slot(*this, &ReceiveTimeoutObserver::onInputReady);
             socket.pingReady() += Pt::slot(*this, &ReceiveTimeoutObserver::onPingReady);
-            socket.closed() += Pt::slot(*this, &ReceiveTimeoutObserver::onClosed);
+            socket.peerClosed() += Pt::slot(*this, &ReceiveTimeoutObserver::onClosed);
         }
 
         bool observed() const
@@ -2510,6 +2536,649 @@ class ReceiveTimeoutObserver : public Pt::Connectable
 };
 
 
+class MtEchoService;
+
+class MtEchoSession : public Pt::Http::WebSocketSession
+{
+    public:
+        MtEchoSession(MtEchoService& service,
+                      Pt::Http::Stream& stream,
+                      const Pt::Http::Reply& reply);
+
+    private:
+        void onInputReady(Pt::Http::WebSocketSession&);
+
+        void onOutputReady(Pt::Http::WebSocketSession&);
+
+        void onReleased(Pt::Http::WebSocketSession&);
+
+    private:
+        MtEchoService* _mtService;
+        std::thread::id _acceptThread;
+};
+
+class MtEchoService : public Pt::Http::WebSocketService
+{
+    public:
+        MtEchoService()
+        : _opened(0)
+        , _released(0)
+        , _releasedSignals(0)
+        , _wrongThread(0)
+        , _targetReleased(0)
+        , _notifyReleased(0)
+        {}
+
+        void setReleaseNotify(std::size_t target, Pt::System::Yield& yield)
+        {
+            Pt::System::MutexLock lock(_mtMutex);
+            _targetReleased = target;
+            _notifyReleased = &yield;
+        }
+
+        std::size_t opened() const
+        {
+            Pt::System::MutexLock lock(_mtMutex);
+            return _opened;
+        }
+
+        std::size_t live() const
+        {
+            Pt::System::MutexLock lock(_mtMutex);
+            return _opened - _released;
+        }
+
+        std::size_t releasedSignals() const
+        {
+            Pt::System::MutexLock lock(_mtMutex);
+            return _releasedSignals;
+        }
+
+        std::size_t wrongThread() const
+        {
+            Pt::System::MutexLock lock(_mtMutex);
+            return _wrongThread;
+        }
+
+        std::size_t distinctLoopCount() const
+        {
+            Pt::System::MutexLock lock(_mtMutex);
+            return _loops.size();
+        }
+
+        void recordReleasedSignal(bool sameThread)
+        {
+            Pt::System::MutexLock lock(_mtMutex);
+            ++_releasedSignals;
+            if( ! sameThread )
+                ++_wrongThread;
+        }
+
+    protected:
+        virtual Pt::Http::WebSocketSession* onUpgrade(Pt::Http::Stream& stream,
+                                                         const Pt::Http::Request&,
+                                                         const Pt::Http::Reply& reply)
+        {
+            MtEchoSession* session = new MtEchoSession(*this, stream, reply);
+
+            Pt::System::MutexLock lock(_mtMutex);
+            ++_opened;
+            if( session->loop() )
+                _loops.insert( session->loop() );
+
+            return session;
+        }
+
+        virtual void onReleaseChannel(Pt::Http::Channel* session)
+        {
+            delete session;
+
+            Pt::System::Yield* notify = 0;
+            {
+                Pt::System::MutexLock lock(_mtMutex);
+                ++_released;
+                if(_notifyReleased && _released == _targetReleased)
+                    notify = _notifyReleased;
+            }
+
+            if(notify)
+                notify->run();
+        }
+
+    private:
+        mutable Pt::System::Mutex _mtMutex;
+        std::size_t _opened;
+        std::size_t _released;
+        std::size_t _releasedSignals;
+        std::size_t _wrongThread;
+        std::set<Pt::System::EventLoop*> _loops;
+        std::size_t _targetReleased;
+        Pt::System::Yield* _notifyReleased;
+};
+
+MtEchoSession::MtEchoSession(MtEchoService& service,
+                             Pt::Http::Stream& stream,
+                             const Pt::Http::Reply& reply)
+: Pt::Http::WebSocketSession(service, stream, reply)
+, _mtService(&service)
+, _acceptThread( std::this_thread::get_id() )
+{
+    inputReady() += Pt::slot(*this, &MtEchoSession::onInputReady);
+    outputReady() += Pt::slot(*this, &MtEchoSession::onOutputReady);
+    closed() += Pt::slot(*this, &MtEchoSession::onReleased);
+    beginReceive();
+}
+
+void MtEchoSession::onInputReady(Pt::Http::WebSocketSession&)
+{
+    Pt::Http::WebSocketProgress progress = endReceive();
+    if( ! progress.finished() )
+    {
+        beginReceive();
+        return;
+    }
+
+    std::ostringstream os;
+    os << incoming().body().rdbuf();
+    incoming().clear();
+
+    outgoing().setType(Pt::Http::WebSocketMessage::Text);
+    outgoing().body() << os.str();
+    beginSend(true);
+    beginReceive();
+}
+
+void MtEchoSession::onOutputReady(Pt::Http::WebSocketSession&)
+{
+    Pt::Http::WebSocketProgress progress = endSend();
+    if( ! progress.finished() )
+        beginSend(true);
+}
+
+void MtEchoSession::onReleased(Pt::Http::WebSocketSession&)
+{
+    _mtService->recordReleasedSignal(std::this_thread::get_id() == _acceptThread);
+}
+
+
+class MtClient : public Pt::Connectable
+{
+    public:
+        MtClient(Pt::System::EventLoop& loop,
+                 const Pt::Net::Endpoint& ep,
+                 const std::string& payload,
+                 bool closeAfterEcho)
+        : _http(loop, ep)
+        , _socket(_http)
+        , _payload(payload)
+        , _closeAfterEcho(closeAfterEcho)
+        , _echoed(false)
+        {
+            _socket.connected() += Pt::slot(*this, &MtClient::onConnected);
+            _socket.outputReady() += Pt::slot(*this, &MtClient::onOutputReady);
+            _socket.inputReady() += Pt::slot(*this, &MtClient::onInputReady);
+            _socket.shutdownReady() += Pt::slot(*this, &MtClient::onShutdownReady);
+        }
+
+        void start()
+        {
+            _socket.beginConnect("/ws");
+        }
+
+        bool echoed() const
+        { return _echoed; }
+
+        const std::string& reply() const
+        { return _reply; }
+
+        Pt::Signal<MtClient&>& done()
+        { return _done; }
+
+    private:
+        void onConnected(Pt::Http::WebSocket& socket)
+        {
+            socket.endConnect();
+            socket.outgoing().setType(Pt::Http::WebSocketMessage::Text);
+            socket.outgoing().body() << _payload;
+            socket.beginSend(true);
+            socket.beginReceive();
+        }
+
+        void onOutputReady(Pt::Http::WebSocket& socket)
+        {
+            Pt::Http::WebSocketProgress progress = socket.endSend();
+            if( ! progress.finished() )
+                socket.beginSend(true);
+        }
+
+        void onInputReady(Pt::Http::WebSocket& socket)
+        {
+            Pt::Http::WebSocketProgress progress = socket.endReceive();
+            if( ! progress.finished() )
+            {
+                socket.beginReceive();
+                return;
+            }
+
+            std::ostringstream os;
+            os << socket.incoming().body().rdbuf();
+            socket.incoming().clear();
+            _reply = os.str();
+            _echoed = (_reply == _payload);
+
+            if(_closeAfterEcho)
+                socket.beginShutdown(1000);
+            else
+                _done.send(*this);
+        }
+
+        void onShutdownReady(Pt::Http::WebSocket& socket)
+        {
+            socket.endShutdown();
+            socket.close();
+            _done.send(*this);
+        }
+
+    private:
+        Pt::Http::Client _http;
+        Pt::Http::WebSocket _socket;
+        std::string _payload;
+        std::string _reply;
+        bool _closeAfterEcho;
+        bool _echoed;
+        Pt::Signal<MtClient&> _done;
+};
+
+
+class MtMultiRunner : public Pt::Connectable
+{
+    public:
+        MtMultiRunner(Pt::System::EventLoop& loop,
+                      std::size_t expectedClients,
+                      bool waitServerRelease)
+        : _loop(&loop)
+        , _expectedClients(expectedClients)
+        , _doneClients(0)
+        , _waitServerRelease(waitServerRelease)
+        , _serverReleased(false)
+        {
+            _releaseYield.ready() += Pt::slot(*this, &MtMultiRunner::onServerReleased);
+            _releaseYield.setActive(loop);
+        }
+
+        ~MtMultiRunner()
+        {
+            _releaseYield.detach();
+        }
+
+        Pt::System::Yield& releaseYield()
+        { return _releaseYield; }
+
+        void onClientDone(MtClient&)
+        {
+            ++_doneClients;
+            checkExit();
+        }
+
+    private:
+        void onServerReleased()
+        {
+            _serverReleased = true;
+            checkExit();
+        }
+
+        void checkExit()
+        {
+            if(_doneClients < _expectedClients)
+                return;
+
+            if(_waitServerRelease && ! _serverReleased)
+                return;
+
+            _loop->exit();
+        }
+
+    private:
+        Pt::System::EventLoop* _loop;
+        Pt::System::Yield _releaseYield;
+        std::size_t _expectedClients;
+        std::size_t _doneClients;
+        bool _waitServerRelease;
+        bool _serverReleased;
+};
+
+
+class RawUpgradeService;
+
+class RawEchoChannel : public Pt::Http::Channel
+                     , public Pt::Connectable
+{
+    public:
+        RawEchoChannel(RawUpgradeService& service, Pt::Http::Stream& stream);
+
+    protected:
+        virtual void onCloseStream() final;
+
+    private:
+        void onInput();
+
+        void onOutput();
+
+    private:
+        RawUpgradeService* _service;
+        std::thread::id _acceptThread;
+};
+
+class RawUpgradeResponder : public Pt::Http::Responder
+{
+    public:
+        explicit RawUpgradeResponder(Pt::Http::Service& s)
+        : Pt::Http::Responder(s)
+        {}
+
+    protected:
+        virtual void onBeginRequest(Pt::Http::Request&, Pt::Http::Reply&,
+                                    Pt::System::EventLoop&)
+        {
+            setReady(false);
+        }
+
+        virtual void onReadRequest(Pt::Http::Request&, Pt::Http::Reply&,
+                                   Pt::System::EventLoop&)
+        {
+            setReady(false);
+        }
+
+        virtual void onBeginReply(const Pt::Http::Request&, Pt::Http::Reply& reply,
+                                  Pt::System::EventLoop&)
+        {
+            reply.setStatus(Pt::Http::Reply::SwitchingProtocols, "Switching Protocols");
+            reply.header().setUpgrade();
+            reply.header().set("Upgrade", "echo");
+            setReady(true);
+        }
+
+        virtual void onWriteReply(const Pt::Http::Request&, Pt::Http::Reply&,
+                                  Pt::System::EventLoop&)
+        {}
+};
+
+class RawUpgradeService : public Pt::Http::Service
+{
+    public:
+        RawUpgradeService()
+        : _opened(0)
+        , _closed(0)
+        , _released(0)
+        , _wrongThread(0)
+        {}
+
+        std::size_t opened() const
+        {
+            Pt::System::MutexLock lock(_mutex);
+            return _opened;
+        }
+
+        std::size_t live() const
+        {
+            Pt::System::MutexLock lock(_mutex);
+            return _opened - _released;
+        }
+
+        std::size_t closed() const
+        {
+            Pt::System::MutexLock lock(_mutex);
+            return _closed;
+        }
+
+        std::size_t wrongThread() const
+        {
+            Pt::System::MutexLock lock(_mutex);
+            return _wrongThread;
+        }
+
+        std::size_t distinctLoopCount() const
+        {
+            Pt::System::MutexLock lock(_mutex);
+            return _loops.size();
+        }
+
+        void recordClose(bool sameThread)
+        {
+            Pt::System::MutexLock lock(_mutex);
+            ++_closed;
+            if( ! sameThread )
+                ++_wrongThread;
+        }
+
+    protected:
+        virtual Pt::Http::Responder* onGetResponder(const Pt::Http::Request&)
+        {
+            return new RawUpgradeResponder(*this);
+        }
+
+        virtual void onReleaseResponder(Pt::Http::Responder* responder)
+        {
+            delete responder;
+        }
+
+        virtual Pt::Http::Channel* onUpgrade(Pt::Http::Stream& stream,
+                                             const Pt::Http::Request&,
+                                             const Pt::Http::Reply&)
+        {
+            RawEchoChannel* ch = new RawEchoChannel(*this, stream);
+            Pt::System::MutexLock lock(_mutex);
+            ++_opened;
+            if( stream.loop() )
+                _loops.insert( stream.loop() );
+
+            return ch;
+        }
+
+        virtual void onReleaseChannel(Pt::Http::Channel* channel)
+        {
+            delete channel;
+            Pt::System::MutexLock lock(_mutex);
+            ++_released;
+        }
+
+    private:
+        mutable Pt::System::Mutex _mutex;
+        std::size_t _opened;
+        std::size_t _closed;
+        std::size_t _released;
+        std::size_t _wrongThread;
+        std::set<Pt::System::EventLoop*> _loops;
+};
+
+RawEchoChannel::RawEchoChannel(RawUpgradeService& service, Pt::Http::Stream& stream)
+: Pt::Http::Channel(stream)
+, _service(&service)
+, _acceptThread( std::this_thread::get_id() )
+{
+    stream.inputReady() += Pt::slot(*this, &RawEchoChannel::onInput);
+    stream.outputReady() += Pt::slot(*this, &RawEchoChannel::onOutput);
+    stream.beginInput();
+}
+
+void RawEchoChannel::onCloseStream()
+{
+    const bool closedOnSameThread = ( ! isOpen() )
+        && (std::this_thread::get_id() == _acceptThread);
+    _service->recordClose(closedOnSameThread);
+}
+
+void RawEchoChannel::onInput()
+{
+    Pt::Http::Stream* s = stream();
+    if( ! s )
+        return;
+
+    try
+    {
+        s->endInput();
+    }
+    catch(const Pt::System::IOError&)
+    {
+        close();
+        return;
+    }
+
+    std::streambuf* sb = s->buffer();
+    std::streamsize avail = sb ? sb->in_avail() : 0;
+    if(avail <= 0)
+    {
+        close();
+        return;
+    }
+
+    char buf[128];
+    std::streamsize toRead = avail < static_cast<std::streamsize>(sizeof(buf))
+                           ? avail
+                           : static_cast<std::streamsize>(sizeof(buf));
+    std::streamsize n = sb->sgetn(buf, toRead);
+    if(n > 0)
+    {
+        sb->sputn(buf, n);
+        s->beginOutput();
+    }
+}
+
+void RawEchoChannel::onOutput()
+{
+    Pt::Http::Stream* s = stream();
+    if( ! s )
+        return;
+
+    try
+    {
+        s->endOutput();
+        s->beginInput();
+    }
+    catch(const Pt::System::IOError&)
+    {
+        close();
+    }
+}
+
+
+class RawUpgradeClient : public Pt::Connectable
+{
+    public:
+        RawUpgradeClient(Pt::System::EventLoop& loop,
+                         const Pt::Net::Endpoint& ep,
+                         const std::string& payload)
+        : _socket(loop)
+        , _ep(ep)
+        , _payload(payload)
+        , _upgraded(false)
+        , _echoed(false)
+        {
+            _socket.connected() += Pt::slot(*this, &RawUpgradeClient::onConnected);
+            _socket.outputReady() += Pt::slot(*this, &RawUpgradeClient::onOutput);
+            _socket.inputReady() += Pt::slot(*this, &RawUpgradeClient::onInput);
+        }
+
+        void start()
+        {
+            _socket.beginConnect(_ep);
+        }
+
+        bool echoed() const
+        { return _echoed; }
+
+        Pt::Signal<RawUpgradeClient&>& done()
+        { return _done; }
+
+    private:
+        void onConnected(Pt::Net::TcpSocket& sock)
+        {
+            sock.endConnect();
+            _out = "GET /raw HTTP/1.1\r\n"
+                   "Host: 127.0.0.1\r\n"
+                   "Connection: Upgrade\r\n"
+                   "Upgrade: echo\r\n\r\n";
+            _socket.beginWrite(_out.data(), _out.size());
+        }
+
+        void onOutput(Pt::System::IODevice& dev)
+        {
+            dev.endWrite();
+            _socket.beginRead(_buf, sizeof(_buf));
+        }
+
+        void onInput(Pt::System::IODevice& dev)
+        {
+            std::size_t n = dev.endRead();
+            if(n == 0)
+                return;
+
+            _in.append(_buf, n);
+
+            if( ! _upgraded )
+            {
+                std::size_t pos = _in.find("\r\n\r\n");
+                if(pos == std::string::npos)
+                {
+                    _socket.beginRead(_buf, sizeof(_buf));
+                    return;
+                }
+
+                if(_in.find("101") != std::string::npos)
+                {
+                    _upgraded = true;
+                    _in.erase(0, pos + 4);
+                    _socket.beginWrite(_payload.data(), _payload.size());
+                }
+                return;
+            }
+
+            if(_in.size() >= _payload.size())
+            {
+                _echoed = (_in == _payload);
+                _done.send(*this);
+                return;
+            }
+
+            _socket.beginRead(_buf, sizeof(_buf));
+        }
+
+    private:
+        Pt::Net::TcpSocket _socket;
+        Pt::Net::Endpoint _ep;
+        std::string _payload;
+        std::string _out;
+        std::string _in;
+        char _buf[256];
+        bool _upgraded;
+        bool _echoed;
+        Pt::Signal<RawUpgradeClient&> _done;
+};
+
+
+class RawUpgradeRunner : public Pt::Connectable
+{
+    public:
+        RawUpgradeRunner(Pt::System::EventLoop& loop, std::size_t expected)
+        : _loop(&loop)
+        , _expected(expected)
+        , _doneCount(0)
+        {}
+
+        void onClientDone(RawUpgradeClient&)
+        {
+            ++_doneCount;
+            if(_doneCount >= _expected)
+                _loop->exit();
+        }
+
+    private:
+        Pt::System::EventLoop* _loop;
+        std::size_t _expected;
+        std::size_t _doneCount;
+};
+
+
 class WebSocketTest : public Pt::Unit::TestSuite
                     , public Pt::Connectable
 {
@@ -2554,11 +3223,16 @@ class WebSocketTest : public Pt::Unit::TestSuite
                            &WebSocketTest::ServiceKeepalivePong);
             registerMethod("Text", *this, &WebSocketTest::Text);
             registerMethod("Accepted", *this, &WebSocketTest::Accepted);
-            registerMethod("NoScope", *this, &WebSocketTest::NoScope);
             registerMethod("Scope", *this, &WebSocketTest::Scope);
-            registerMethod("SecondScope", *this, &WebSocketTest::SecondScope);
-            registerMethod("BindLoop", *this, &WebSocketTest::BindLoop);
+            registerMethod("SessionLoop", *this, &WebSocketTest::SessionLoop);
             registerMethod("DetachReleases", *this, &WebSocketTest::DetachReleases);
+            registerMethod("MultiThreadSessions", *this, &WebSocketTest::MultiThreadSessions);
+            registerMethod("MultiThreadRemoveServlet", *this,
+                           &WebSocketTest::MultiThreadRemoveServlet);
+            registerMethod("MultiThreadServerCancel", *this,
+                           &WebSocketTest::MultiThreadServerCancel);
+            registerMethod("MultiThreadCustomChannelUpgrade", *this,
+                           &WebSocketTest::MultiThreadCustomChannelUpgrade);
             registerMethod("PeerClose", *this, &WebSocketTest::PeerClose);
             registerMethod("AutoRelease", *this, &WebSocketTest::AutoRelease);
             registerMethod("DataBeforeClose", *this, &WebSocketTest::DataBeforeClose);
@@ -2779,7 +3453,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
             service.setPingInterval(50);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -2798,7 +3471,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             PT_UNIT_ASSERT( ! _declined );
             PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(1));
             PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(1));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(1));
             _ioWait = 0;
         }
 
@@ -2810,7 +3482,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             RecordService service(_message, _type, _received, _closed, *_loop, &closeCode);
             service.setPingInterval(50);
             service.setPingTimeout(200);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -2828,7 +3499,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             PT_UNIT_ASSERT_EQUALS(closeCode, 1006u);
             PT_UNIT_ASSERT_EQUALS(service.released(), static_cast<std::size_t>(1));
             PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
         }
 
         void ServiceKeepaliveSendOnly()
@@ -2837,7 +3507,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             PulseService service(*_loop, false);
             service.setPingInterval(50);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -2857,7 +3526,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             PT_UNIT_ASSERT( ! _message.empty() );
             PT_UNIT_ASSERT(_status >= 2);
             PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(1));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(1));
             _ioWait = 0;
         }
 
@@ -2869,14 +3537,13 @@ class WebSocketTest : public Pt::Unit::TestSuite
             RecordService service(_message, _type, _received, _closed, *_loop, 0, &pongs);
             service.setPingInterval(50);
             service.setPingTimeout(200);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
             Pt::Http::Client http(*_loop, ep);
             Pt::Http::WebSocket socket(http);
             socket.connected() += Pt::slot(*this, &WebSocketTest::onServiceKeepaliveConnected);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -2886,7 +3553,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             PT_UNIT_ASSERT( ! _received );
             PT_UNIT_ASSERT(pongs >= 2);
             PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(1));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(1));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(1));
         }
 
         void ServiceKeepaliveReceivePause()
@@ -2895,7 +3562,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             DeferredCloseService service(_message, _type, _received, _closed, *_loop, true);
             service.setPingInterval(50);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -2921,7 +3587,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             PT_UNIT_ASSERT_EQUALS(_type, Pt::Http::WebSocketMessage::Text);
             PT_UNIT_ASSERT(_status >= 2);
             PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(1));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(1));
             _keepalivePeer = 0;
             _deferredCloseService = 0;
             _ioWait = 0;
@@ -3033,7 +3698,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             RecordService service(_message, _type, _received, _closed, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3066,7 +3730,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3078,36 +3741,12 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             _loop->run();
 
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(1));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(1));
         }
 
         void onConnectedIdle(Pt::Http::WebSocket& socket)
         {
             socket.endConnect();
-        }
-
-    protected:
-        void NoScope()
-        {
-            Pt::Net::Endpoint ep("127.0.0.1", 8031);
-
-            Pt::Http::Server server(*_loop, ep);
-            IdleService service(*_loop, false);
-
-            Pt::Http::MapUrl mapUrl("/ws", service);
-            server.addServlet(mapUrl);
-
-            Pt::Http::Client http(*_loop, ep);
-            _limitClient = &http;
-            Pt::Http::WebSocket socket(http);
-            socket.connected() += Pt::slot(*this, &WebSocketTest::onLimitRejected);
-            socket.beginConnect("/ws");
-
-            _loop->run();
-
-            PT_UNIT_ASSERT_EQUALS(_status, 503u);
-            PT_UNIT_ASSERT_EQUALS(service.opened(), static_cast<std::size_t>(0));
-            _limitClient = 0;
         }
 
     protected:
@@ -3121,7 +3760,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::WebSocket socket(http);
 
             {
-                Pt::Http::WebSocketServlet sockets(service);
                 Pt::Http::MapUrl mapUrl("/ws", service);
                 server.addServlet(mapUrl);
 
@@ -3130,7 +3768,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
                 _loop->run();
 
-                PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(1));
+                PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(1));
                 PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(1));
             }
 
@@ -3138,43 +3776,42 @@ class WebSocketTest : public Pt::Unit::TestSuite
         }
 
     protected:
-        void SecondScope()
-        {
-            IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
-
-            PT_UNIT_ASSERT_THROW(createScope(service), std::logic_error);
-        }
-
-        void createScope(Pt::Http::WebSocketService& service)
-        {
-            Pt::Http::WebSocketServlet scope(service);
-        }
-
-    protected:
-        void BindLoop()
+        void SessionLoop()
         {
             Pt::Net::Endpoint ep("127.0.0.1", 8202);
 
             Pt::Http::Server server(*_loop, ep);
-            IdleService service(*_loop);
-            Pt::Http::WebSocketServlet sockets(service);
-
-            PT_UNIT_ASSERT( ! sockets.loop() );
-            PT_UNIT_ASSERT( service.hasServlet() );
+            IdleService service(*_loop, false);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
+            PT_UNIT_ASSERT( mapUrl.isIdle() );
 
             Pt::Http::Client http(*_loop, ep);
             Pt::Http::WebSocket socket(http);
-            socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedIdle);
+            PT_UNIT_ASSERT( ! socket.isOpen() );
+            socket.connected() += Pt::slot(*this, &WebSocketTest::onSessionLoopConnected);
             socket.beginConnect("/ws");
 
             _loop->run();
 
-            PT_UNIT_ASSERT(sockets.loop() == _loop);
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(1));
+            PT_UNIT_ASSERT( socket.isOpen() );
+            PT_UNIT_ASSERT(service.lastLoop() == _loop);
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(1));
+            PT_UNIT_ASSERT( ! mapUrl.isIdle() );
+
+            socket.close();
+            PT_UNIT_ASSERT( ! socket.isOpen() );
+
+            mapUrl.detach();
+            PT_UNIT_ASSERT( mapUrl.isIdle() );
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
+        }
+
+        void onSessionLoopConnected(Pt::Http::WebSocket& socket)
+        {
+            socket.endConnect();
+            _loop->exit();
         }
 
         void DetachReleases()
@@ -3183,7 +3820,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3195,12 +3831,13 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             _loop->run();
 
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(1));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(1));
+            PT_UNIT_ASSERT( ! mapUrl.isIdle() );
 
-            sockets.detach();
+            mapUrl.detach();
 
-            PT_UNIT_ASSERT( ! sockets.loop() );
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT( mapUrl.isIdle() );
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
             PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
         }
 
@@ -3210,8 +3847,9 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8013);
 
             Pt::Http::Server server(*_loop, ep);
-            RecordService service(_message, _type, _received, _closed, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
+            RecordService service(_message, _type, _received, _closed, *_loop, 0, 0, false);
+            _peerReleased = false;
+            service.sessionReleased() += Pt::slot(*this, &WebSocketTest::onPeerCloseReleased);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3219,7 +3857,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Client http(*_loop, ep);
             Pt::Http::WebSocket socket(http);
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedClose);
-            socket.shutdownReady() += Pt::slot(*this, &WebSocketTest::onShutdownReady);
+            socket.shutdownReady() += Pt::slot(*this, &WebSocketTest::onPeerCloseShutdownReady);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -3227,7 +3865,23 @@ class WebSocketTest : public Pt::Unit::TestSuite
             PT_UNIT_ASSERT(_closed);
             PT_UNIT_ASSERT(_shutdownReady);
             PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
+        }
+
+        void onPeerCloseReleased()
+        {
+            _peerReleased = true;
+            if(_shutdownReady)
+                _loop->exit();
+        }
+
+        void onPeerCloseShutdownReady(Pt::Http::WebSocket& socket)
+        {
+            socket.endShutdown();
+            socket.close();
+            _shutdownReady = true;
+            if(_peerReleased)
+                _loop->exit();
         }
 
         void AutoRelease()
@@ -3236,25 +3890,42 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             ReceiveService service;
+            service.sessionReleased() += Pt::slot(*this, &WebSocketTest::onAutoReleaseSession);
 
             {
-                Pt::Http::WebSocketServlet sockets(service);
                 Pt::Http::MapUrl mapUrl("/ws", service);
                 server.addServlet(mapUrl);
 
                 Pt::Http::Client http(*_loop, ep);
                 Pt::Http::WebSocket socket(http);
                 socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedClose);
-                socket.shutdownReady() += Pt::slot(*this, &WebSocketTest::onAutoReleaseShutdown);
+                socket.shutdownReady() += Pt::slot(*this, &WebSocketTest::onAutoReleaseShutdownWait);
                 socket.beginConnect("/ws");
 
                 _loop->run();
 
                 PT_UNIT_ASSERT(_shutdownReady);
-                PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
+                PT_UNIT_ASSERT(_closed);
+                PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
             }
 
             PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
+        }
+
+        void onAutoReleaseShutdownWait(Pt::Http::WebSocket& socket)
+        {
+            socket.endShutdown();
+            socket.close();
+            _shutdownReady = true;
+            if(_closed)
+                _loop->exit();
+        }
+
+        void onAutoReleaseSession()
+        {
+            _closed = true;
+            if(_shutdownReady)
+                _loop->exit();
         }
 
         void onAutoReleaseShutdown(Pt::Http::WebSocket& socket)
@@ -3285,7 +3956,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             DeferredCloseService service(_message, _type, _received, _closed, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3343,7 +4013,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             PartialCloseService service(_partial, _finished, _closed, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3400,7 +4069,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
         void onDeclineConnected(Pt::Http::WebSocket& socket)
         {
             socket.endConnect();
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onDeclineClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onDeclineClosed);
             socket.beginReceive();
         }
 
@@ -3418,7 +4087,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             NullService service;
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3440,7 +4108,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             ThrowService service;
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3462,7 +4129,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             PushService service;
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3503,7 +4169,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             PushService service;
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3538,7 +4203,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             TwoFeedService service;
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3590,7 +4254,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             DataThenCloseService service;
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3600,7 +4263,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _limitSocket = &socket;
             socket.connected() += Pt::slot(*this, &WebSocketTest::onDeferredReceiveConnected);
             socket.inputReady() += Pt::slot(*this, &WebSocketTest::onUnreadBeforeCloseInput);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onUnreadBeforeCloseClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onUnreadBeforeCloseClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -3633,7 +4296,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             TwoFeedThenCloseService service;
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3644,7 +4306,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _partial = true;
             socket.connected() += Pt::slot(*this, &WebSocketTest::onDeferredReceiveConnected);
             socket.inputReady() += Pt::slot(*this, &WebSocketTest::onDeferredReceiveCloseInput);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onUnreadBeforeCloseClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onUnreadBeforeCloseClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -3709,7 +4371,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             RecordService service(_message, _type, _received, _closed, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3766,7 +4427,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3793,7 +4453,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             PongService service(_pong, _pingReady, _inputReady, _message, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3824,7 +4483,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             ShutdownService service(_shutdownReady, _closed, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3838,7 +4496,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             PT_UNIT_ASSERT(_shutdownReady);
             PT_UNIT_ASSERT(_closed);
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
         }
 
         void onConnectedSessionShutdown(Pt::Http::WebSocket& socket)
@@ -3855,7 +4513,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
             service.setMaxSockets(1);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3875,7 +4532,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _loop->run();
 
             PT_UNIT_ASSERT_EQUALS(_status, 503u);
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(1));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(1));
             _limitSocket = 0;
             _limitClient = 0;
         }
@@ -3917,7 +4574,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             ServiceT service;
             service.setMaxSockets(1);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -3944,7 +4600,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
         void onSlotFirstConnected(Pt::Http::WebSocket& socket)
         {
             socket.endConnect();
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onSlotFirstClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onSlotFirstClosed);
             socket.beginReceive();
         }
 
@@ -3985,7 +4641,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8313);
             Pt::Http::Server server(*_loop, ep);
             HandshakePolicyService service(HandshakePolicyService::Unavailable);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -4023,7 +4678,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8316);
             Pt::Http::Server server(*_loop, ep);
             HandshakeHeaderService service(_message, _received, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -4048,7 +4702,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8317);
             Pt::Http::Server server(*_loop, ep);
             HandshakePolicyService service(HandshakePolicyService::Framed);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -4075,7 +4728,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             HandshakePolicyService service(HandshakePolicyService::Accept);
             service.setMaxSockets(1);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -4101,7 +4753,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8319);
             Pt::Http::Server server(*_loop, ep);
             HandshakePolicyService service(HandshakePolicyService::Throw);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -4121,7 +4772,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", port);
             Pt::Http::Server server(*_loop, ep);
             HandshakePolicyService service(decision);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -4268,7 +4918,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
             service.setMaxSockets(1);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4292,7 +4941,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             PT_UNIT_ASSERT_EQUALS(observer.count(), static_cast<std::size_t>(1));
             PT_UNIT_ASSERT_EQUALS(invalid.reply().statusCode(), 400u);
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(1));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(1));
             _limitClient = 0;
         }
 
@@ -4309,7 +4958,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             RecordService service(_message, _type, _received, _closed, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4341,7 +4989,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             CollectService service(_message, _type, _received, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4372,7 +5019,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             CollectService service(_message, _type, _received, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4425,7 +5071,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             RecordService service(_message, _type, _received, _closed, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4453,7 +5098,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             PeerCloseService service(1001, "going away");
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4496,7 +5140,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4532,7 +5175,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4562,7 +5204,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             CloseFromReceiveService service(*_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4575,7 +5216,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _loop->run();
 
             PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
         }
 
         void DestroyFromReceive()
@@ -4584,7 +5225,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             PushService service;
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4608,7 +5248,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             CloseFromPongService service(*_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4621,7 +5260,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _loop->run();
 
             PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
         }
 
         void CloseFromShutdown()
@@ -4630,7 +5269,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             CloseFromShutdownService service(*_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4643,7 +5281,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _loop->run();
 
             PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
         }
 
         void CloseFromClosed()
@@ -4652,7 +5290,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             CloseFromClosedService service(*_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4666,7 +5303,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _loop->run();
 
             PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
         }
 
         void CloseTwice()
@@ -4675,7 +5312,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             CloseTwiceService service(*_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4688,7 +5324,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _loop->run();
 
             PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
         }
 
     protected:
@@ -4698,7 +5334,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4727,7 +5362,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             RecordService service(_message, _type, _received, _closed, *_loop, &_status);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4757,7 +5391,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4787,7 +5420,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4819,7 +5451,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4864,7 +5495,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
             service.addProtocol("superchat");
             service.addProtocol("chat");
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4899,7 +5529,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4925,7 +5554,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
             service.addProtocol("chat");
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -4949,7 +5577,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
             service.addProtocol("chat");
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -5122,7 +5749,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8332);
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/chat", service);
             server.addServlet(mapUrl);
 
@@ -5216,7 +5842,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8333);
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl rootUrl("/", service);
             Pt::Http::MapUrl chatUrl("/chat", service);
             server.addServlet(rootUrl);
@@ -5258,7 +5883,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8180);
             Pt::Http::Server server(*_loop, ep);
             AcceptService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -5326,7 +5950,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8190);
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -5368,7 +5991,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -5392,7 +6014,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             CloseNowService service;
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -5406,13 +6027,12 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             PT_UNIT_ASSERT(_closed);
             PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
         }
 
         void onConnectedEndAfterClosed(Pt::Http::WebSocket& socket)
         {
             socket.endConnect();
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onClientEndAfterClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onClientEndAfterClosed);
             socket.beginReceive();
         }
 
@@ -5447,7 +6067,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8182);
             Pt::Http::Server server(*_loop, ep);
             AcceptService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -5509,7 +6128,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", port);
             Pt::Http::Server server(*_loop, ep);
             AcceptService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -5543,7 +6161,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8193);
             Pt::Http::Server server(*_loop, ep);
             AcceptService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -5569,7 +6186,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8334);
             Pt::Http::Server server(*_loop, ep);
             AcceptService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -5650,7 +6266,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8183);
             Pt::Http::Server server(*_loop, ep);
             AcceptService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -5674,7 +6289,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8184);
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -5762,7 +6376,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", port);
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -5806,7 +6419,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", port);
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -5860,7 +6472,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
                 validator.setRequired(false);
             if( ! sameOrigin )
                 validator.setSameOrigin(false);
-            Pt::Http::WebSocketServlet sockets(service);
             std::vector<Pt::Http::Validator*> validators;
             if(attach)
                 validators.push_back(&validator);
@@ -5977,7 +6588,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             HandshakePolicyService service(HandshakePolicyService::Unavailable);
             Pt::Http::OriginValidator validator;
             validator.addOrigin("https://example.test");
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::Validator* validators[] = {&validator};
             Pt::Http::MapUrl mapping("/ws", service,
                                     std::begin(validators), std::end(validators));
@@ -6058,7 +6668,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8102);
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -6083,7 +6692,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8103);
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -6166,7 +6774,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
             service.addProtocol("chat");
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -6193,7 +6800,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8118);
             Pt::Http::Server server(*_loop, ep);
             PushService service;
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -6216,7 +6822,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8119);
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -6262,7 +6867,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             ProtocolService service(_message, _offered, _copied, _handshake, _upgraded, *_loop);
             service.addProtocol("chat");
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -6290,7 +6894,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6330,7 +6933,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
             service.setPingInterval(0);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6339,7 +6941,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::WebSocket socket(http);
             socket.setIdleTimeout(200);
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedIdleReceive);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onIdleClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onIdleClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -6385,7 +6987,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             PushService service;
             service.setPingInterval(0);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -6411,7 +7012,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
             service.setPingInterval(0);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -6420,7 +7020,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _limitSocket = &socket;
             socket.setPingTimeout(50);
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedHttpTimeout);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -6437,7 +7037,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6447,7 +7046,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::WebSocket socket(http);
             _limitSocket = &socket;
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedHttpTimeout);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -6489,7 +7088,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
             service.setPingInterval(0);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6503,7 +7101,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             socket.setIdleTimeout(200);
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedIdleSend);
             socket.outputReady() += Pt::slot(*this, &WebSocketTest::onIdleSendOutput);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onIdleClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onIdleClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -6554,7 +7152,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
             service.setPingInterval(0);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6564,7 +7161,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             socket.setPingTimeout(200);
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedPingTimeout);
             socket.pingReady() += Pt::slot(*this, &WebSocketTest::onPingTimeoutReady);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onIdleClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onIdleClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -6592,7 +7189,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             bool serverClosed = false;
             RecordService service(_message, _type, _received, serverClosed, *_loop);
             service.setPingInterval(0);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6603,7 +7199,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             socket.setPingTimeout(50);
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedPingPongWait);
             socket.pingReady() += Pt::slot(*this, &WebSocketTest::onPingTimeoutReady);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -6629,7 +7225,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6675,7 +7270,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8223);
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -6738,8 +7332,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8053);
 
             Pt::Http::Server server(*_loop, ep);
-            RecordService service(_message, _type, _received, _closed, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
+            ReceiveService service;
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6748,7 +7341,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::WebSocket socket(http);
             socket.setCloseTimeout(200);
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedCloseTimeout);
-            socket.shutdownReady() += Pt::slot(*this, &WebSocketTest::onShutdownReady);
+            socket.shutdownReady() += Pt::slot(*this, &WebSocketTest::onAutoReleaseShutdown);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -6763,7 +7356,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             FeedService service;
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6820,7 +7412,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             FailService service(_rejected, _closed, _status, *_loop);
             service.setMaxMessageSize(16);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6852,7 +7443,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             OversizedSendService service(*_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6903,7 +7493,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             InvalidUtf8SendService service(*_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6929,7 +7518,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             OversizedSendService service(*_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6972,7 +7560,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             ReadyExceptionService service(*_loop);
             service.setMaxMessageSize(16);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -6985,7 +7572,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _loop->run();
 
             PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
         }
 
     protected:
@@ -6995,7 +7582,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             ServerCancelService service(*_loop, server);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -7008,7 +7594,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             PT_UNIT_ASSERT_EQUALS(service.opened(), static_cast<std::size_t>(1));
             PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
-            PT_UNIT_ASSERT_EQUALS(sockets.size(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
             PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
         }
 
@@ -7020,7 +7606,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
             service.setPingInterval(0);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -7060,7 +7645,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             RecordService service(_message, _type, _received, _closed, *_loop);
             service.setPingInterval(0);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -7072,7 +7656,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedIntervalReceive);
             socket.pong() += Pt::slot(*this, &WebSocketTest::onIntervalPong);
             socket.pingReady() += Pt::slot(*this, &WebSocketTest::onIntervalPingReady);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -7113,7 +7697,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
             service.setPingInterval(0);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -7123,7 +7706,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             socket.setPingInterval(50);
             socket.setPingTimeout(200);
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedIntervalReceive);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onIdleClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onIdleClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -7140,7 +7723,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
             service.setPingInterval(0);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -7151,7 +7733,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             socket.setPingTimeout(50);
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedIntervalNoReceive);
             socket.pingReady() += Pt::slot(*this, &WebSocketTest::onIntervalPingReady);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -7175,7 +7757,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8224);
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -7185,7 +7766,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _limitSocket->setPingTimeout(50);
             _limitSocket->connected() +=
                 Pt::slot(*this, &WebSocketTest::onConnectedIntervalNoReceive);
-            _limitSocket->closed() += Pt::slot(*this, &WebSocketTest::onDestroyKeepaliveClosed);
+            _limitSocket->peerClosed() += Pt::slot(*this, &WebSocketTest::onDestroyKeepaliveClosed);
             _limitSocket->pingReady() += Pt::slot(*this, &WebSocketTest::onIntervalPingReady);
             _limitSocket->beginConnect("/ws");
 
@@ -7216,7 +7797,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             bool serverClosed = false;
             RecordService service(_message, _type, _received, serverClosed, *_loop);
             service.setPingInterval(0);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -7232,7 +7812,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             socket.inputReady() += Pt::slot(*this, &WebSocketTest::onDeferredIntervalInput);
             socket.pong() += Pt::slot(*this, &WebSocketTest::onDeferredIntervalPong);
             socket.pingReady() += Pt::slot(*this, &WebSocketTest::onIntervalPingReady);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -7285,7 +7865,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Http::Server server(*_loop, ep);
             PulseService service(*_loop);
             service.setPingInterval(0);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -7297,7 +7876,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedIntervalPulse);
             socket.inputReady() += Pt::slot(*this, &WebSocketTest::onIntervalPulseInput);
             socket.pong() += Pt::slot(*this, &WebSocketTest::onIntervalPulsePong);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -7335,7 +7914,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             RecordService service(_message, _type, _received, _closed, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
 
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
@@ -7347,7 +7925,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             socket.connected() += Pt::slot(*this, &WebSocketTest::onConnectedIntervalYield);
             socket.pingReady() += Pt::slot(*this, &WebSocketTest::onPingReady);
             socket.pong() += Pt::slot(*this, &WebSocketTest::onIntervalYieldPong);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onHttpTimeoutClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -7383,7 +7961,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             PushService service;
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -7422,7 +7999,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             IdleService service(*_loop, false);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -7461,7 +8037,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             LongPushService service;
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -7501,7 +8076,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             DropTcpService service(*_loop);
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -7513,7 +8087,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
             _limitSocket = &socket;
             socket.connected() += Pt::slot(*this, &WebSocketTest::onDeadPeerConnected);
             socket.shutdownReady() += Pt::slot(*this, &WebSocketTest::onShutdownWriteReady);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onDeadPeerClosed);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onDeadPeerClosed);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -7573,7 +8147,6 @@ class WebSocketTest : public Pt::Unit::TestSuite
 
             Pt::Http::Server server(*_loop, ep);
             PushService service;
-            Pt::Http::WebSocketServlet sockets(service);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
@@ -7621,15 +8194,14 @@ class WebSocketTest : public Pt::Unit::TestSuite
             Pt::Net::Endpoint ep("127.0.0.1", 8114);
 
             Pt::Http::Server server(*_loop, ep);
-            ShutdownService service(_shutdownReady, _closed, *_loop);
-            Pt::Http::WebSocketServlet sockets(service);
+            ShutdownService service(_shutdownReady, _closed, *_loop, false);
             Pt::Http::MapUrl mapUrl("/ws", service);
             server.addServlet(mapUrl);
 
             Pt::Http::Client http(*_loop, ep);
             Pt::Http::WebSocket socket(http);
             socket.connected() += Pt::slot(*this, &WebSocketTest::onPushConnected);
-            socket.closed() += Pt::slot(*this, &WebSocketTest::onPeerCloseOnce);
+            socket.peerClosed() += Pt::slot(*this, &WebSocketTest::onPeerCloseOnce);
             socket.beginConnect("/ws");
 
             _loop->run();
@@ -7643,6 +8215,178 @@ class WebSocketTest : public Pt::Unit::TestSuite
             ++_status;
             _closed = true;
             _loop->exit();
+        }
+
+    protected:
+        void MultiThreadSessions()
+        {
+            Pt::Net::Endpoint ep("127.0.0.1", 8340);
+
+            Pt::Http::Server server(*_loop);
+            server.setMaxThreads(4);
+            server.listen(ep);
+
+            MtEchoService service;
+            Pt::Http::MapUrl mapUrl("/ws", service);
+            server.addServlet(mapUrl);
+
+            MtMultiRunner runner(*_loop, 4, true);
+            service.setReleaseNotify(4, runner.releaseYield());
+
+            MtClient c0(*_loop, ep, "msg-0", true);
+            MtClient c1(*_loop, ep, "msg-1", true);
+            MtClient c2(*_loop, ep, "msg-2", true);
+            MtClient c3(*_loop, ep, "msg-3", true);
+
+            c0.done() += Pt::slot(runner, &MtMultiRunner::onClientDone);
+            c1.done() += Pt::slot(runner, &MtMultiRunner::onClientDone);
+            c2.done() += Pt::slot(runner, &MtMultiRunner::onClientDone);
+            c3.done() += Pt::slot(runner, &MtMultiRunner::onClientDone);
+
+            c0.start();
+            c1.start();
+            c2.start();
+            c3.start();
+
+            _loop->run();
+
+            PT_UNIT_ASSERT( c0.echoed() );
+            PT_UNIT_ASSERT( c1.echoed() );
+            PT_UNIT_ASSERT( c2.echoed() );
+            PT_UNIT_ASSERT( c3.echoed() );
+            PT_UNIT_ASSERT( mapUrl.isIdle() );
+            PT_UNIT_ASSERT_EQUALS(service.opened(), static_cast<std::size_t>(4));
+            PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.releasedSignals(), static_cast<std::size_t>(4));
+            PT_UNIT_ASSERT_EQUALS(service.wrongThread(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT(service.distinctLoopCount() >= 2);
+        }
+
+        void MultiThreadRemoveServlet()
+        {
+            Pt::Net::Endpoint ep("127.0.0.1", 8341);
+
+            Pt::Http::Server server(*_loop);
+            server.setMaxThreads(3);
+            server.listen(ep);
+
+            MtEchoService service;
+            Pt::Http::MapUrl mapUrl("/ws", service);
+            server.addServlet(mapUrl);
+
+            MtMultiRunner runner(*_loop, 3, false);
+
+            MtClient c0(*_loop, ep, "live-0", false);
+            MtClient c1(*_loop, ep, "live-1", false);
+            MtClient c2(*_loop, ep, "live-2", false);
+
+            c0.done() += Pt::slot(runner, &MtMultiRunner::onClientDone);
+            c1.done() += Pt::slot(runner, &MtMultiRunner::onClientDone);
+            c2.done() += Pt::slot(runner, &MtMultiRunner::onClientDone);
+
+            c0.start();
+            c1.start();
+            c2.start();
+
+            _loop->run();
+
+            PT_UNIT_ASSERT( c0.echoed() );
+            PT_UNIT_ASSERT( c1.echoed() );
+            PT_UNIT_ASSERT( c2.echoed() );
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(3));
+            PT_UNIT_ASSERT( ! mapUrl.isIdle() );
+            PT_UNIT_ASSERT(service.distinctLoopCount() >= 2);
+
+            server.removeServlet(mapUrl);
+
+            PT_UNIT_ASSERT( mapUrl.isIdle() );
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.releasedSignals(), static_cast<std::size_t>(3));
+            PT_UNIT_ASSERT_EQUALS(service.wrongThread(), static_cast<std::size_t>(0));
+        }
+
+        void MultiThreadServerCancel()
+        {
+            Pt::Net::Endpoint ep("127.0.0.1", 8342);
+
+            Pt::Http::Server server(*_loop);
+            server.setMaxThreads(3);
+            server.listen(ep);
+
+            MtEchoService service;
+            Pt::Http::MapUrl mapUrl("/ws", service);
+            server.addServlet(mapUrl);
+
+            MtMultiRunner runner(*_loop, 3, false);
+
+            MtClient c0(*_loop, ep, "cancel-0", false);
+            MtClient c1(*_loop, ep, "cancel-1", false);
+            MtClient c2(*_loop, ep, "cancel-2", false);
+
+            c0.done() += Pt::slot(runner, &MtMultiRunner::onClientDone);
+            c1.done() += Pt::slot(runner, &MtMultiRunner::onClientDone);
+            c2.done() += Pt::slot(runner, &MtMultiRunner::onClientDone);
+
+            c0.start();
+            c1.start();
+            c2.start();
+
+            _loop->run();
+
+            PT_UNIT_ASSERT( c0.echoed() );
+            PT_UNIT_ASSERT( c1.echoed() );
+            PT_UNIT_ASSERT( c2.echoed() );
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(3));
+            PT_UNIT_ASSERT(service.distinctLoopCount() >= 2);
+
+            server.cancel();
+
+            PT_UNIT_ASSERT_EQUALS(service.socketCount(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.releasedSignals(), static_cast<std::size_t>(3));
+            PT_UNIT_ASSERT_EQUALS(service.wrongThread(), static_cast<std::size_t>(0));
+        }
+
+        void MultiThreadCustomChannelUpgrade()
+        {
+            Pt::Net::Endpoint ep("127.0.0.1", 8343);
+
+            Pt::Http::Server server(*_loop);
+            server.setMaxThreads(2);
+            server.listen(ep);
+
+            RawUpgradeService service;
+            Pt::Http::MapUrl mapUrl("/raw", service);
+            server.addServlet(mapUrl);
+
+            RawUpgradeRunner runner(*_loop, 2);
+
+            RawUpgradeClient c0(*_loop, ep, "raw-0");
+            RawUpgradeClient c1(*_loop, ep, "raw-1");
+
+            c0.done() += Pt::slot(runner, &RawUpgradeRunner::onClientDone);
+            c1.done() += Pt::slot(runner, &RawUpgradeRunner::onClientDone);
+
+            c0.start();
+            c1.start();
+
+            _loop->run();
+
+            PT_UNIT_ASSERT( c0.echoed() );
+            PT_UNIT_ASSERT( c1.echoed() );
+            PT_UNIT_ASSERT_EQUALS(service.opened(), static_cast<std::size_t>(2));
+            PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(2));
+            PT_UNIT_ASSERT_EQUALS(service.distinctLoopCount(), static_cast<std::size_t>(2));
+            PT_UNIT_ASSERT( ! mapUrl.isIdle() );
+
+            server.removeServlet(mapUrl);
+
+            PT_UNIT_ASSERT( mapUrl.isIdle() );
+            PT_UNIT_ASSERT_EQUALS(service.live(), static_cast<std::size_t>(0));
+            PT_UNIT_ASSERT_EQUALS(service.closed(), static_cast<std::size_t>(2));
+            PT_UNIT_ASSERT_EQUALS(service.wrongThread(), static_cast<std::size_t>(0));
         }
 
     private:
@@ -7663,6 +8407,7 @@ class WebSocketTest : public Pt::Unit::TestSuite
         bool _inputReady;
         bool _pingReady;
         bool _shutdownReady;
+        bool _peerReleased;
         bool _handshake;
         bool _upgraded;
         bool _rejected;

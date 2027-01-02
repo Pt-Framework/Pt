@@ -1,29 +1,6 @@
 /*
- * Copyright (C) 2011-2012 by Marc Boris Duerner
- *
- * This library is free software; you can redistribute it and/or
- * modify it under the terms of the GNU Lesser General Public
- * License as published by the Free Software Foundation; either
- * version 2.1 of the License, or (at your option) any later version.
- *
- * As a special exception, you may use this file as part of a free
- * software library without restriction. Specifically, if other files
- * instantiate templates or use macros or inline functions from this
- * file, or you compile this file and link it with other files to
- * produce an executable, this file does not by itself cause the
- * resulting executable to be covered by the GNU General Public
- * License. This exception does not however invalidate any other
- * reasons why the executable file might be covered by the GNU Library
- * General Public License.
- *
- * This library is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
- * Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public
- * License along with this library; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ * Copyright (C) 2011-2027 by Marc Boris Duerner
+ * SPDX-License-Identifier: LGPL-2.1-or-later WITH mif-exception
  */
 
 #include "ServerImpl.h"
@@ -46,24 +23,26 @@ namespace Pt {
 
 namespace Http {
 
-Acceptor::Acceptor(ServerImpl& server, Net::TcpServer& tcpServer)
+ServerSession::ServerSession(ServerImpl& server, Net::TcpServer& tcpServer)
 : _server(server)
 , _state(OnBeginRequest)
 , _auth(0)
 , _servlet(0)
 , _responder(0)
+, _channel(0)
 , _conn(new Connection())
 , _request(*_conn)
 , _reply(*_conn)
 , _isReply(false)
 {
     _conn->accept(tcpServer);
-    _request.inputReceived() += Pt::slot(*this, &Acceptor::onRequestReceived);
-    _reply.outputSent() += Pt::slot(*this, &Acceptor::onReplySent);
+
+    _request.inputReceived() += Pt::slot(*this, &ServerSession::onRequestReceived);
+    _reply.outputSent() += Pt::slot(*this, &ServerSession::onReplySent);
 }
 
 
-Acceptor::~Acceptor()
+ServerSession::~ServerSession()
 {
     releaseResponder();
 
@@ -72,35 +51,50 @@ Acceptor::~Acceptor()
         assert(_servlet);
         assert(_servlet->authorizer());
         _servlet->authorizer()->cancelAuthorization(_auth);
+        _auth = 0;
+        _servlet = 0;
     }
 
-    if (_conn)
-        delete _conn;
+    delete _conn;
+    _conn = 0;
+
+    releaseChannel();
 }
 
 
-Service* Acceptor::service() const
+void ServerSession::releaseResponder()
 {
-    return _servlet ? _servlet->service() : 0;
-}
+    PT_LOG_TRACE("ServerSession::releaseResponder " << _responder);
 
-
-void Acceptor::releaseResponder()
-{
-    PT_LOG_TRACE("Acceptor::releaseResponder " << _responder);
     if( _responder )
     {
         assert(_servlet);
         _servlet->service()->releaseResponder(_responder);
-        _servlet = 0;
+
         _responder = 0;
+
+        if( ! _channel )
+            _servlet = 0;
     }
 }
 
 
-void Acceptor::beginServe(System::EventLoop& loop)
+void ServerSession::releaseChannel()
 {
-    PT_LOG_TRACE("Acceptor::beginServe");
+    PT_LOG_TRACE("ServerSession::releaseChannel " << _channel);
+    if( _channel )
+    {
+        assert(_servlet);
+        _servlet->service()->releaseChannel(_channel);
+        _channel = 0;
+        _servlet = 0;
+    }
+}
+
+
+void ServerSession::beginServe(System::EventLoop& loop)
+{
+    PT_LOG_TRACE("ServerSession::beginServe");
 
     _conn->setActive(loop);
 
@@ -110,9 +104,9 @@ void Acceptor::beginServe(System::EventLoop& loop)
 }
 
 
-void Acceptor::onRequestReceived(Request& req)
+void ServerSession::onRequestReceived(Request& req)
 {
-    PT_LOG_TRACE("Acceptor::onRequestReceived");
+    PT_LOG_TRACE("ServerSession::onRequestReceived");
 
     try
     {
@@ -154,7 +148,7 @@ void Acceptor::onRequestReceived(Request& req)
                 {
                     PT_LOG_DEBUG("authorization started");
                     _auth->beginAuthorize(_request, _reply);
-                    _auth->finished() += Pt::slot(*this, &Acceptor::onAuthorization);
+                    _auth->finished() += Pt::slot(*this, &ServerSession::onAuthorization);
                     return;
                 }
 
@@ -192,9 +186,9 @@ void Acceptor::onRequestReceived(Request& req)
 }
 
 
-void Acceptor::onAuthorization(Authorization& auth)
+void ServerSession::onAuthorization(Authorization& auth)
 {
-    PT_LOG_TRACE("Acceptor::onAuthorization");
+    PT_LOG_TRACE("ServerSession::onAuthorization");
 
     try
     {
@@ -230,9 +224,9 @@ void Acceptor::onAuthorization(Authorization& auth)
 }
 
 
-void Acceptor::onRequest(MessageProgress progress)
+void ServerSession::onRequest(MessageProgress progress)
 {
-    PT_LOG_TRACE("Acceptor::onRequest");
+    PT_LOG_TRACE("ServerSession::onRequest");
 
     try
     {
@@ -256,7 +250,7 @@ void Acceptor::onRequest(MessageProgress progress)
             _responder = _servlet->service()->getResponder( _request );
             assert(_responder);
 
-            _responder->setAcceptor(*this);
+            _responder->setSession(*this);
             _responder->beginRequest( _request, _reply, *_conn->loop() );
             return;
         }
@@ -331,9 +325,9 @@ void Acceptor::onRequest(MessageProgress progress)
 }
 
 
-void Acceptor::onReplySent(Reply& r)
+void ServerSession::onReplySent(Reply& r)
 {
-    PT_LOG_TRACE("Acceptor::onReplySent");
+    PT_LOG_TRACE("ServerSession::onReplySent");
 
     try
     {
@@ -351,16 +345,50 @@ void Acceptor::onReplySent(Reply& r)
         {
             PT_LOG_DEBUG("reply finished");
 
-            // 101 Switching Protocols hands the connection to the main
-            // thread. WebSocket is one protocol that uses this status.
             if( r.statusCode() == Reply::SwitchingProtocols )
             {
                 PT_LOG_DEBUG("upgrade connection");
 
-                if(_conn)
-                    _conn->detach();
+                const char* upgradeHeader = _request.header().get("Upgrade");
+                const std::string protocol = upgradeHeader ? upgradeHeader : "";
 
-                _upgraded.send(*this);
+                _conn->setTimeout(Connection::WaitInfinite);
+                _conn->setKeepAliveTimeout(Connection::WaitInfinite);
+
+                Stream& stream = _conn->openStream(protocol);
+                Service* service = _servlet ? _servlet->service() : 0;
+
+                if(service)
+                {
+                    try
+                    {
+                        _channel = service->upgrade(stream, _request, _reply);
+                    }
+                    catch(const std::exception& e)
+                    {
+                        PT_LOG_WARN("upgrade failed (" << protocol << "): " << e.what());
+                    }
+                }
+
+                releaseResponder();
+                _reply.clear();
+                _request.clear();
+
+                if( ! _channel || ! _channel->isOpen() )
+                {
+                    if( ! _conn->streams().empty() )
+                        _conn->closeStream( *_conn->streams().back() );
+                    else
+                        _conn->close();
+
+                    releaseChannel();
+                    _servlet = 0;
+
+                    _finished.send(*this);
+                    return;
+                }
+
+                _conn->closed() += Pt::slot(*this, &ServerSession::onClosed);
                 return;
             }
 
@@ -416,7 +444,14 @@ void Acceptor::onReplySent(Reply& r)
 }
 
 
-void Acceptor::setFinished(bool isFinished)
+void ServerSession::onClosed(Connection&)
+{
+    PT_LOG_TRACE("ServerSession::onClosed");
+    _finished.send(*this);
+}
+
+
+void ServerSession::setFinished(bool isFinished)
 {
     if(_state == OnBeginRequest || _state == OnReadRequest)
     {
@@ -427,7 +462,6 @@ void Acceptor::setFinished(bool isFinished)
             return;
         }
 
-        bool isRequestFinished = _request.isFinished();
         if( ! _request.isFinished() )
         {
             _request.beginReceive();
@@ -447,7 +481,7 @@ void Acceptor::setFinished(bool isFinished)
 }
 
 
-void Acceptor::replyError()
+void ServerSession::replyError()
 {
     _reply.clear();
 
@@ -460,20 +494,274 @@ void Acceptor::replyError()
 }
 
 
+ServerWorker::ServerWorker()
+{
+    _release.ready() += Pt::slot(*this, &ServerWorker::onRelease);
+}
+
+
+ServerWorker::~ServerWorker()
+{
+    clear();
+}
+
+
+void ServerWorker::setActive(System::EventLoop& loop)
+{
+    _release.setActive(loop);
+}
+
+
+void ServerWorker::serve(ServerSession* session)
+{
+    System::EventLoop* loop = _release.loop();
+    if( ! loop )
+    {
+        delete session;
+        throw std::logic_error("http server has no event loop");
+    }
+
+    _sessions.push_back(session);
+
+    session->finished() += Pt::slot(*this, &ServerWorker::onSessionFinished);
+    session->beginServe(*loop);
+}
+
+
+void ServerWorker::removeServlet(Servlet& servlet)
+{
+    std::vector<ServerSession*>::iterator it = _sessions.begin();
+    while( it != _sessions.end() )
+    {
+        ServerSession* session = *it;
+        if( session->servlet() == &servlet )
+        {
+            _closingSessions.push_back(session);
+            it = _sessions.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+
+    onRelease();
+}
+
+
+bool ServerWorker::isServletIdle(Servlet& servlet) const
+{
+    std::vector<ServerSession*>::const_iterator it;
+    for( it = _sessions.begin(); it != _sessions.end(); ++it )
+    {
+        if( (*it)->servlet() == &servlet )
+            return false;
+    }
+
+    for( it = _closingSessions.begin(); it != _closingSessions.end(); ++it )
+    {
+        if( (*it)->servlet() == &servlet )
+            return false;
+    }
+
+    return true;
+}
+
+
+void ServerWorker::clear()
+{
+    _release.cancel();
+
+    while( ! _sessions.empty() )
+    {
+        ServerSession* session = _sessions.back();
+        _sessions.pop_back();
+        delete session;
+    }
+
+    onRelease();
+}
+
+
+void ServerWorker::onSessionFinished(ServerSession& session)
+{
+    std::vector<ServerSession*>::iterator it =
+        std::find(_sessions.begin(), _sessions.end(), &session);
+
+    if( it == _sessions.end() )
+        return;
+
+    _closingSessions.reserve(_closingSessions.size() + 1);
+    _closingSessions.push_back(&session);
+    _sessions.erase(it);
+
+    if( _release.loop() )
+        _release.run();
+}
+
+
+void ServerWorker::onRelease()
+{
+    while( ! _closingSessions.empty() )
+    {
+        ServerSession* session = _closingSessions.back();
+        _closingSessions.pop_back();
+        delete session;
+    }
+}
+
+
+ServerThread::Serve::Serve(ServerThread& thread)
+: _thread(thread)
+{
+}
+
+
+ServerThread::Serve::~Serve()
+{
+    cancel();
+}
+
+
+void ServerThread::Serve::push(ServerSession* session)
+{
+    System::MutexLock lock(_mutex);
+    _sessions.push_back(session);
+    lock.unlock();
+
+    post();
+}
+
+
+void ServerThread::Serve::onCancel()
+{
+    System::MutexLock lock(_mutex);
+
+    while( ! _sessions.empty() )
+    {
+        ServerSession* session = _sessions.front();
+        _sessions.pop_front();
+        lock.unlock();
+
+        delete session;
+        lock.lock();
+    }
+}
+
+
+bool ServerThread::Serve::onRun()
+{
+    System::MutexLock lock(_mutex);
+
+    while( ! _sessions.empty() )
+    {
+        ServerSession* session = _sessions.front();
+        _sessions.pop_front();
+        lock.unlock();
+
+        _thread.onServe(session);
+        lock.lock();
+    }
+
+    return true;
+}
+
+
+ServerThread::Invoke::Invoke(ServerThread& thread)
+: _thread(thread)
+, _method(0)
+, _done(false)
+{
+}
+
+
+ServerThread::Invoke::~Invoke()
+{
+    cancel();
+}
+
+
+void ServerThread::Invoke::run(Method method)
+{
+    System::MutexLock lock(_mutex);
+
+    _method = method;
+    _done = false;
+    _exception = std::exception_ptr();
+    lock.unlock();
+
+    post();
+
+    lock.lock();
+
+    while( ! _done )
+        _cond.wait(lock);
+
+    _method = 0;
+
+    std::exception_ptr ex = _exception;
+    _exception = std::exception_ptr();
+    lock.unlock();
+
+    if(ex)
+        std::rethrow_exception(ex);
+}
+
+
+void ServerThread::Invoke::onCancel()
+{
+    System::MutexLock lock(_mutex);
+
+    if(_method && ! _done)
+    {
+        _done = true;
+        _cond.signal();
+    }
+}
+
+
+bool ServerThread::Invoke::onRun()
+{
+    System::MutexLock lock(_mutex);
+
+    if( ! _method || _done )
+        return true;
+
+    Method method = _method;
+    lock.unlock();
+
+    std::exception_ptr ex;
+
+    try
+    {
+        (_thread.*method)();
+    }
+    catch(...)
+    {
+        ex = std::current_exception();
+    }
+
+    lock.lock();
+
+    _exception = ex;
+    _done = true;
+    _cond.signal();
+
+    return true;
+}
 
 
 ServerThread::ServerThread()
-: _ssl(false)
-, _thread(_loop)
-, _isProcessed(false)
+: _serve(*this)
+, _invoke(*this)
+, _ssl(false)
+, _servlet(0)
 , _isServletIdle(false)
+, _thread(_loop)
 {
-    _loop.eventReceived() += Pt::slot(*this, &ServerThread::onAccept);
-    _loop.eventReceived() += Pt::slot(*this, &ServerThread::onRemoveServlet);
-    _loop.eventReceived() += Pt::slot(*this, &ServerThread::onIsServletIdle);
-
-    _releaseHandlers.ready() += Pt::slot(*this, &ServerThread::onReleaseHandlers);
-    _releaseHandlers.setActive(_loop);
+    _worker.setActive(_loop);
+    _serve.setActive(_loop);
+    _invoke.setActive(_loop);
 
     _thread.start();
 }
@@ -492,184 +780,67 @@ void ServerThread::setSecure(Ssl::Context& ctx)
 }
 
 
-void ServerThread::serve(Acceptor* conn)
+void ServerThread::serve(ServerSession* session)
 {
-    AcceptEvent ev(conn);
-    _loop.commitEvent(ev);
+    _serve.push(session);
 }
 
 
 void ServerThread::stop()
 {
-    _loop.exit();
-
     if( _thread.isJoinable() )
+    {
+        _invoke.run(&ServerThread::onStop);
         _thread.join();
-
-    _releaseHandlers.cancel();
-
-    while( ! _handlers.empty() )
-    {
-        Acceptor* handler = _handlers.back();
-        _handlers.pop_back();
-        delete handler;
     }
 
-    while( ! _closingHandlers.empty() )
-    {
-        Acceptor* handler = _closingHandlers.back();
-        _closingHandlers.pop_back();
-        delete handler;
-    }
+    _serve.cancel();
+    _worker.clear();
 }
 
 
 void ServerThread::removeServlet(Servlet& servlet)
 {
-    System::MutexLock lock(_invokeMutex);
-    _isProcessed = false;
-
-    RemoveServletEvent ev(&servlet);
-    _loop.commitEvent(ev);
-
-    while( ! _isProcessed )
-        _hasProcessed.wait(lock);
+    _servlet = &servlet;
+    _invoke.run(&ServerThread::onRemoveServlet);
 }
 
 
 bool ServerThread::isServletIdle(Servlet& servlet)
 {
-    System::MutexLock lock(_invokeMutex);
-
+    _servlet = &servlet;
     _isServletIdle = false;
-    _isProcessed = false;
-
-    ServletInfoEvent ev(&servlet);
-    _loop.commitEvent(ev);
-
-    while( ! _isProcessed )
-        _hasProcessed.wait(lock);
-
+    _invoke.run(&ServerThread::onIsServletIdle);
     return _isServletIdle;
 }
 
 
-void ServerThread::onAccept(const AcceptEvent& ev)
+void ServerThread::onServe(ServerSession* session)
 {
-    Acceptor* handler = ev.connection();
-
-    _handlers.push_back(handler);
-    handler->finished() += Pt::slot(*this, &ServerThread::onHandlerFinished);
-    handler->upgraded() += Pt::slot(*this, &ServerThread::onHandlerUpgraded);
-
     if(_ssl)
-        handler->setSecure(_sslctx);
+        session->setSecure(_sslctx);
 
-    handler->beginServe(_loop);
+    _worker.serve(session);
 }
 
 
-void ServerThread::onReleaseHandlers()
+void ServerThread::onRemoveServlet()
 {
-    while( ! _closingHandlers.empty() )
-    {
-        Acceptor* handler = _closingHandlers.back();
-        _closingHandlers.pop_back();
-        delete handler;
-    }
+    _worker.removeServlet(*_servlet);
 }
 
 
-void ServerThread::onRemoveServlet(const RemoveServletEvent& ev)
+void ServerThread::onIsServletIdle()
 {
-    std::vector<Acceptor*>::iterator it = _handlers.begin();
-    while( it != _handlers.end() )
-    {
-        Acceptor* rh = *it;
-        if( rh->servlet() == ev.servlet() )
-        {
-            it = _handlers.erase(it);
-            delete rh;
-        }
-        else
-        {
-            ++it;
-        }
-    }
-
-    onReleaseHandlers();
-
-    System::MutexLock lock(_invokeMutex);
-    _isProcessed = true;
-    _hasProcessed.signal();
+    _isServletIdle = _worker.isServletIdle(*_servlet);
 }
 
 
-void ServerThread::onIsServletIdle(const ServletInfoEvent& ev)
+void ServerThread::onStop()
 {
-    bool idle = true;
-
-    std::vector<Acceptor*>::iterator it;
-    for( it = _handlers.begin(); it != _handlers.end(); ++it )
-    {
-        if( (*it)->servlet() == ev.servlet() )
-        {
-            idle = false;
-            break;
-        }
-    }
-
-    if(idle)
-    {
-        for( it = _closingHandlers.begin(); it != _closingHandlers.end(); ++it )
-        {
-            if( (*it)->servlet() == ev.servlet() )
-            {
-                idle = false;
-                break;
-            }
-        }
-    }
-
-    System::MutexLock lock(_invokeMutex);
-
-    _isServletIdle = idle;
-
-    _isProcessed = true;
-    _hasProcessed.signal();
-}
-
-
-void ServerThread::onHandlerUpgraded(Acceptor& handler)
-{
-    std::vector<Acceptor*>::iterator it;
-    for(it = _handlers.begin(); it != _handlers.end(); ++it)
-    {
-        if(*it == &handler)
-        {
-            _handlers.erase(it);
-            break;
-        }
-    }
-
-    handler.server().beginUpgrade(handler);
-}
-
-
-void ServerThread::onHandlerFinished(Acceptor& handler)
-{
-    std::vector<Acceptor*>::iterator it =
-        std::find(_handlers.begin(), _handlers.end(), &handler);
-
-    if( it == _handlers.end() )
-        return;
-
-    _closingHandlers.reserve(_closingHandlers.size() + 1);
-    _closingHandlers.push_back(&handler);
-    _handlers.erase(it);
-
-    if( _releaseHandlers.loop() )
-        _releaseHandlers.run();
+    _serve.cancel();
+    _worker.clear();
+    _loop.exit();
 }
 
 
@@ -682,8 +853,6 @@ ServerImpl::ServerImpl()
 , _maxRequestSize( std::numeric_limits<std::size_t>::max() )
 {
     _serverSocket.connectionPending() += Pt::slot(*this, &ServerImpl::onAccept);
-    _upgrade.ready() += Pt::slot(*this, &ServerImpl::onUpgrade);
-    _release.ready() += Pt::slot(*this, &ServerImpl::onRelease);
 }
 
 
@@ -740,48 +909,7 @@ void ServerImpl::cancel()
 
     _serverThreads.clear();
 
-    _upgrade.cancel();
-
-    {
-        System::MutexLock lock(_upgradeMutex);
-
-        while( ! _pendingUpgrades.empty() )
-        {
-            Acceptor* handler = _pendingUpgrades.front();
-            _pendingUpgrades.pop_front();
-            delete handler;
-        }
-    }
-
-    _release.cancel();
-
-    while( ! _upgradedConnections.empty() )
-    {
-        Connection* conn = _upgradedConnections.back();
-        _upgradedConnections.pop_back();
-        delete conn;
-    }
-
-    while( ! _closingConnections.empty() )
-    {
-        Connection* conn = _closingConnections.back();
-        _closingConnections.pop_back();
-        delete conn;
-    }
-
-    while( ! _handlers.empty() )
-    {
-        Acceptor* handler = _handlers.back();
-        _handlers.pop_back();
-        delete handler;
-    }
-
-    while( ! _closingHandlers.empty() )
-    {
-        Acceptor* handler = _closingHandlers.back();
-        _closingHandlers.pop_back();
-        delete handler;
-    }
+    _worker.clear();
 }
 
 
@@ -810,51 +938,14 @@ void ServerImpl::removeServlet(Servlet& servlet)
 
     serviceLock.unlock();
 
-    {
-        System::MutexLock lock(_upgradeMutex);
-        std::deque<Acceptor*>::iterator pending = _pendingUpgrades.begin();
-        while(pending != _pendingUpgrades.end())
-        {
-            if( (*pending)->servlet() == &servlet )
-            {
-                delete *pending;
-                pending = _pendingUpgrades.erase(pending);
-            }
-            else
-            {
-                ++pending;
-            }
-        }
-    }
+    // close all sessions in this thread which use the servlet
+    _worker.removeServlet(servlet);
 
-    // close all connections in this thread, which use the servlet
-    std::vector<Acceptor*>::iterator hit = _handlers.begin();
-    while( hit != _handlers.end() )
-    {
-        Acceptor* handler = *hit;
-        if( handler->servlet() == &servlet )
-        {
-            hit = _handlers.erase(hit);
-            delete handler;
-        }
-        else
-        {
-            ++hit;
-        }
-    }
-
-    while( ! _closingHandlers.empty() )
-    {
-        Acceptor* handler = _closingHandlers.back();
-        _closingHandlers.pop_back();
-        delete handler;
-    }
-
-    // close all connections in the worker threads which use the servlet
+    // close all sessions in the worker threads which use the servlet
     std::vector<ServerThread*>::iterator threadIt;
     for(threadIt = _serverThreads.begin(); threadIt != _serverThreads.end(); ++threadIt)
     {
-        // returns when all connections using the service are closed
+        // returns when all sessions using the servlet are closed
         (*threadIt)->removeServlet(servlet);
     }
 
@@ -880,44 +971,13 @@ void ServerImpl::shutdownServlet(Servlet& servlet, bool shutdown)
 
 bool ServerImpl::isServletIdle(Servlet& servlet)
 {
-    // check all connections in this thread
-    std::vector<Acceptor*>::iterator it;
-    for( it = _handlers.begin(); it != _handlers.end(); ++it)
-    {
-        if( (*it)->servlet() == &servlet )
-        {
-            return false;
-        }
-    }
+    if( ! _worker.isServletIdle(servlet) )
+        return false;
 
-    for( it = _closingHandlers.begin(); it != _closingHandlers.end(); ++it )
-    {
-        if( (*it)->servlet() == &servlet )
-        {
-            return false;
-        }
-    }
-
-    {
-        System::MutexLock lock(_upgradeMutex);
-        std::deque<Acceptor*>::iterator pending;
-        for( pending = _pendingUpgrades.begin(); pending != _pendingUpgrades.end(); ++pending )
-        {
-            if( (*pending)->servlet() == &servlet )
-            {
-                return false;
-            }
-        }
-    }
-
-    // check all worker threads
     std::vector<ServerThread*>::iterator thread;
     for(thread = _serverThreads.begin(); thread != _serverThreads.end(); ++thread)
     {
-        // returns when all connections using the service are closed
-        bool idle = (*thread)->isServletIdle(servlet);
-
-        if( ! idle)
+        if( ! (*thread)->isServletIdle(servlet) )
             return false;
     }
 
@@ -951,187 +1011,30 @@ void ServerImpl::onAccept(Net::TcpServer& server)
     PT_LOG_TRACE("Server::onAccept");
 
     // TODO: we should only pass the TcpSocket to the worker thread so that
-    // an Acceptor can be constructed with an event loop there
+    // a ServerSession can be constructed with an event loop there
 
-    Pt::AutoPtr<Acceptor> handler( new Acceptor(*this, server) );
+    Pt::AutoPtr<ServerSession> session( new ServerSession(*this, server) );
 
-    PT_LOG_DEBUG("handler timeouts: " << _timeout << ", " << _keepAliveTimeout);
-    handler->setTimeout(_timeout);
-    handler->setKeepAliveTimeout(_keepAliveTimeout);
-    handler->setMaxReadSize(_maxRequestSize);
+    PT_LOG_DEBUG("session timeouts: " << _timeout << ", " << _keepAliveTimeout);
+    session->setTimeout(_timeout);
+    session->setKeepAliveTimeout(_keepAliveTimeout);
+    session->setMaxReadSize(_maxRequestSize);
 
     if( _useWorker < _serverThreads.size() ) // worker thread
     {
-        _serverThreads[_useWorker]->serve( handler.release() );
+        _serverThreads[_useWorker]->serve( session.release() );
         ++_useWorker;
     }
     else // this thread
     {
         if(_sslctx)
-            handler->setSecure(*_sslctx);
+            session->setSecure(*_sslctx);
 
-        System::EventLoop* loop = this->loop();
-        if( ! loop)
-        {
-            // NOTE: this can not really happen, because the signal is only
-            // sent when a loop is present
-            throw std::logic_error("http server has no event loop");
-        }
-
-        handler->beginServe(*loop);
-        handler->finished() += Pt::slot(*this, &ServerImpl::onHandlerFinished);
-        handler->upgraded() += Pt::slot(*this, &ServerImpl::onHandlerUpgraded);
-        _handlers.push_back( handler.get() );
-        handler.release();
-
+        _worker.serve( session.release() );
         _useWorker = 0;
     }
 
     _serverSocket.beginAccept();
-}
-
-
-void ServerImpl::beginUpgrade(Acceptor& handler)
-{
-    if( ! _upgrade.loop() )
-    {
-        delete &handler;
-        return;
-    }
-
-    System::MutexLock lock(_upgradeMutex);
-    _pendingUpgrades.push_back(&handler);
-    lock.unlock();
-
-    // Notify main server loop thread
-    _upgrade.run();
-}
-
-
-void ServerImpl::onUpgrade()
-{
-    while( true )
-    {
-        System::MutexLock lock(_upgradeMutex);
-
-        if( _pendingUpgrades.empty() )
-            return;
-
-        Acceptor* handler = _pendingUpgrades.front();
-        _pendingUpgrades.pop_front();
-        lock.unlock();
-
-        Connection* conn = handler->releaseConnection();
-        Service* service = handler->service();
-        const char* upgradeHeader = handler->request().header().get("Upgrade");
-        const std::string protocol = upgradeHeader ? upgradeHeader : "";
-
-        System::EventLoop* eventLoop = this->loop();
-        if( ! eventLoop || ! conn || ! service )
-        {
-            delete conn;
-            delete handler;
-            continue;
-        }
-
-        conn->setActive(*eventLoop);
-        conn->setTimeout(Connection::WaitInfinite);
-        conn->setKeepAliveTimeout(Connection::WaitInfinite);
-
-        bool accepted = false;
-
-        try
-        {
-            Stream& stream = conn->openStream(protocol);
-            accepted = service->onUpgrade(stream,
-                                          handler->request(),
-                                          handler->reply());
-        }
-        catch(const std::exception& e)
-        {
-            PT_LOG_WARN( "upgrade failed " << protocol << "): " << e.what() );
-        }
-
-        if( ! accepted )
-        {
-            delete conn;
-            delete handler;
-            continue;
-        }
-
-        delete handler;
-
-        conn->closed() += Pt::slot(*this, &ServerImpl::onConnectionClosed);
-        _upgradedConnections.push_back(conn);
-    }
-}
-
-
-void ServerImpl::onConnectionClosed(Connection& conn)
-{
-    std::vector<Connection*>::iterator it =
-        std::find(_upgradedConnections.begin(), _upgradedConnections.end(), &conn);
-
-    if( it == _upgradedConnections.end() )
-        return;
-
-    _closingConnections.reserve(_closingConnections.size() + 1);
-    _closingConnections.push_back(&conn);
-    _upgradedConnections.erase(it);
-
-    if( _release.loop() )
-        _release.run();
-}
-
-
-void ServerImpl::onHandlerUpgraded(Acceptor& handler)
-{
-    std::vector<Acceptor*>::iterator it;
-    for(it = _handlers.begin(); it != _handlers.end(); ++it)
-    {
-        if(*it == &handler)
-        {
-            _handlers.erase(it);
-            break;
-        }
-    }
-
-    beginUpgrade(handler);
-}
-
-
-void ServerImpl::onHandlerFinished(Acceptor& handler)
-{
-    std::vector<Acceptor*>::iterator it =
-        std::find(_handlers.begin(), _handlers.end(), &handler);
-
-    if( it == _handlers.end() )
-        return;
-
-    _closingHandlers.reserve(_closingHandlers.size() + 1);
-    _closingHandlers.push_back(&handler);
-    _handlers.erase(it);
-
-    if( _release.loop() )
-        _release.run();
-}
-
-
-void ServerImpl::onRelease()
-{
-    while( ! _closingHandlers.empty() )
-    {
-        Acceptor* handler = _closingHandlers.back();
-        _closingHandlers.pop_back();
-        delete handler;
-    }
-
-    while( ! _closingConnections.empty() )
-    {
-        Connection* conn = _closingConnections.back();
-        _closingConnections.pop_back();
-        delete conn;
-    }
 }
 
 } // namespace Http

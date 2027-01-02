@@ -42,8 +42,8 @@ class Channel;
     A %Channel is the external peer. The stream stores one channel
     pointer, and the channel stores one stream pointer. Binding that
     peer accepts the upgrade. A second bind throws %std::logic_error.
-    On the server, %Service::onUpgrade() returns false to decline
-    the stream, and the server closes it.
+    On the server, %Service::onUpgrade() binds a %Channel and returns
+    it, or returns null to decline the stream so the server closes it.
     A WebSocket formats frames into %buffer(). The bind is internal
     to that protocol. Application code uses %WebSocket on the client
     and %WebSocketSession on the server.
@@ -54,8 +54,10 @@ class Channel;
     its streams the same way and does not send %Connection::closed().
     While this stream is the only stream of the connection, ending
     it also closes the connection. The server deletes that connection
-    on its event loop, after the close that requested it has returned.
-    The channel object stays, and its stream pointer is null.
+    on the serving event loop after the close that requested it has
+    returned, and then releases the channel through
+    %Service::onReleaseChannel(). The channel object stays alive
+    during detach with a null stream pointer.
 
     %buffer() is the stream buffer of the connection. A channel
     formats into that buffer and extracts from it. The stream does not
@@ -71,18 +73,20 @@ class Channel;
     the stream. That timeout stays stopped. %setTimeout() bounds
     stream I/O for a channel that sets it.
 
-    The example accepts the upgrade by opening a channel on
-    the stream. A service that does not bind a channel declines it.
+    The example accepts the upgrade by creating and returning a
+    %Channel bound to the stream. Returning null declines the upgrade.
 
     @code{.cpp}
-    bool onUpgrade(Pt::Http::Stream& stream,
-                   const Pt::Http::Request&,
-                   const Pt::Http::Reply&)
+    Pt::Http::Channel* onUpgrade(Pt::Http::Stream& stream,
+                                 const Pt::Http::Request&,
+                                 const Pt::Http::Reply&)
     {
-        _channel.open(stream);
-        stream.inputReady() += Pt::slot(onInput);
-        stream.beginInput();
-        return true;
+        return new MyChannel(stream);
+    }
+
+    void onReleaseChannel(Pt::Http::Channel* channel)
+    {
+        delete channel;
     }
     @endcode
 

@@ -3,13 +3,13 @@
    SPDX-License-Identifier: LGPL-2.1-or-later WITH mif-exception
 */
 
-#ifndef PT_HTTP_WEBSOCKETCHANNEL_H
-#define PT_HTTP_WEBSOCKETCHANNEL_H
+#ifndef PT_HTTP_WEBSOCKETIMPL_H
+#define PT_HTTP_WEBSOCKETIMPL_H
 
-#include <Pt/Http/Channel.h>
 #include <Pt/Http/WebSocketMessage.h>
 #include "WebSocketBuffer.h"
 #include <Pt/Connectable.h>
+#include <Pt/NonCopyable.h>
 #include <Pt/IOError.h>
 #include <Pt/Signal.h>
 #include <Pt/System/Timer.h>
@@ -26,13 +26,13 @@ class Stream;
 
 /** @internal Message engine of one upgraded HTTP stream.
 */
-class WebSocketChannel : public Channel
-                       , public Connectable
+class WebSocketImpl : public Connectable
+                    , private NonCopyable
 {
     public:
-        WebSocketChannel();
+        WebSocketImpl();
 
-        ~WebSocketChannel();
+        ~WebSocketImpl();
 
         static std::string getAcceptKey(const std::string& key);
 
@@ -49,6 +49,8 @@ class WebSocketChannel : public Channel
         void setCloseTimeout(std::size_t ms);
 
         void open(Stream& stream, bool clientMask);
+
+        void close();
 
         WebSocketMessage& incoming()
         { return _receive.message(); }
@@ -95,14 +97,6 @@ class WebSocketChannel : public Channel
 
         Signal<>& peerClosed()
         { return _close.peerClosed(); }
-
-        Signal<>& released()
-        { return _released; }
-
-    protected:
-        virtual void onClose();
-
-        virtual void onRelease();
 
     private:
         class Sentry;
@@ -281,7 +275,7 @@ class WebSocketChannel : public Channel
         class Receive : public Input
         {
             public:
-                explicit Receive(WebSocketChannel& channel);
+                explicit Receive(WebSocketImpl& impl);
 
                 WebSocketMessage& message()
                 { return _message; }
@@ -299,7 +293,7 @@ class WebSocketChannel : public Channel
                 virtual void onFrame(const Frame& frame);
 
             private:
-                WebSocketChannel& _channel;
+                WebSocketImpl&    _impl;
                 WebSocketBuffer*  _wsbuf;
                 WebSocketMessage  _message;
                 WebSocketProgress _progress;
@@ -348,7 +342,7 @@ class WebSocketChannel : public Channel
                              , public Connectable
         {
             public:
-                explicit CloseHandshake(WebSocketChannel& channel);
+                explicit CloseHandshake(WebSocketImpl& impl);
 
                 unsigned closeCode() const
                 { return _closeCode; }
@@ -406,7 +400,7 @@ class WebSocketChannel : public Channel
                 void complete();
 
             private:
-                WebSocketChannel&  _channel;
+                WebSocketImpl&     _impl;
                 State              _state;
                 unsigned           _closeCode;
                 std::string        _closeReason;
@@ -418,7 +412,7 @@ class WebSocketChannel : public Channel
         class Send : public Output
         {
             public:
-                explicit Send(WebSocketChannel& channel);
+                explicit Send(WebSocketImpl& impl);
 
                 WebSocketMessage& message()
                 { return _message; }
@@ -434,7 +428,7 @@ class WebSocketChannel : public Channel
                 virtual void onSent();
 
             private:
-                WebSocketChannel& _channel;
+                WebSocketImpl&    _impl;
                 WebSocketMessage  _message;
                 WebSocketProgress _progress;
                 bool              _inMessage;
@@ -445,37 +439,37 @@ class WebSocketChannel : public Channel
         class PingInput : public Input
         {
             public:
-                explicit PingInput(WebSocketChannel& channel);
+                explicit PingInput(WebSocketImpl& impl);
 
                 virtual void onFrame(const Frame& frame);
 
             private:
-                WebSocketChannel& _channel;
+                WebSocketImpl& _impl;
         };
 
         class PongInput : public Input
         {
             public:
-                explicit PongInput(WebSocketChannel& channel);
+                explicit PongInput(WebSocketImpl& impl);
 
                 virtual void onFrame(const Frame& frame);
 
             private:
-                WebSocketChannel& _channel;
+                WebSocketImpl& _impl;
         };
 
         class Ping : public Output
         {
             public:
-                explicit Ping(WebSocketChannel& channel);
+                explicit Ping(WebSocketImpl& impl);
 
                 void begin(const char* payload, std::size_t n);
 
                 void end();
 
             private:
-                WebSocketChannel& _channel;
-                char              _buf[Frame::MaxControlPayload];
+                WebSocketImpl& _impl;
+                char           _buf[Frame::MaxControlPayload];
         };
 
         class AutoPing : public Output
@@ -504,7 +498,7 @@ class WebSocketChannel : public Channel
         class KeepAlive : public Connectable
         {
             public:
-                explicit KeepAlive(WebSocketChannel& channel);
+                explicit KeepAlive(WebSocketImpl& impl);
 
                 void attach(System::EventLoop& loop);
 
@@ -534,11 +528,11 @@ class WebSocketChannel : public Channel
                 void onExpired();
 
             private:
-                WebSocketChannel& _channel;
-                bool              _active;
-                Timeout           _idleTimeout;
-                Timeout           _pingDelay;
-                Timeout           _pingTimeout;
+                WebSocketImpl& _impl;
+                bool           _active;
+                Timeout        _idleTimeout;
+                Timeout        _pingDelay;
+                Timeout        _pingTimeout;
         };
 
     private:
@@ -582,6 +576,7 @@ class WebSocketChannel : public Channel
         static const std::size_t MaxOpcodes = 16;
         static const std::size_t MaxOutputSlots = 5;
 
+        Stream*                    _stream;
         Sentry*                    _sentry;
         bool                       _clientMask;
         System::Random             _random;
@@ -609,7 +604,6 @@ class WebSocketChannel : public Channel
         CloseInput                 _closeIn;
         CloseOutput                _closeOut;
         Signal<const std::string&> _pongReceived;
-        Signal<>                   _released;
 };
 
 } // namespace Http

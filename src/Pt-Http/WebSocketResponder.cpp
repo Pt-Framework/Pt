@@ -4,7 +4,7 @@
 */
 
 #include "WebSocketResponder.h"
-#include "WebSocketChannel.h"
+#include "WebSocketImpl.h"
 
 #include <Pt/Http/WebSocketService.h>
 #include <Pt/Http/Request.h>
@@ -208,7 +208,7 @@ void WebSocketResponder::onWriteReply(const Pt::Http::Request& request, Pt::Http
     reply.header().set("Upgrade", "websocket");
 
     const std::string keyText(keyValue.data(), keyValue.size());
-    const std::string accept = WebSocketChannel::getAcceptKey(keyText);
+    const std::string accept = WebSocketImpl::getAcceptKey(keyText);
     reply.header().set("Sec-WebSocket-Accept", accept.c_str());
 
     setReady(true);

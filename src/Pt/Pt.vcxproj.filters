@@ -3057,9 +3057,6 @@
     <ClInclude Include="..\..\include\Pt\Http\WebSocketService.h">
       <Filter>Pt-Http</Filter>
     </ClInclude>
-    <ClInclude Include="..\..\include\Pt\Http\WebSocketServlet.h">
-      <Filter>Pt-Http</Filter>
-    </ClInclude>
     <ClInclude Include="..\..\include\Pt\Http\WebSocketSession.h">
       <Filter>Pt-Http</Filter>
     </ClInclude>
@@ -5785,7 +5782,7 @@
     <ClCompile Include="..\Pt-Http\WebSocket.cpp">
       <Filter>Pt-Http</Filter>
     </ClCompile>
-    <ClCompile Include="..\Pt-Http\WebSocketConnection.cpp">
+    <ClCompile Include="..\Pt-Http\WebSocketImpl.cpp">
       <Filter>Pt-Http</Filter>
     </ClCompile>
     <ClCompile Include="Sha1.cpp">
@@ -5840,9 +5837,6 @@
       <Filter>Pt-Http</Filter>
     </ClCompile>
     <ClCompile Include="..\Pt-Http\WebSocketService.cpp">
-      <Filter>Pt-Http</Filter>
-    </ClCompile>
-    <ClCompile Include="..\Pt-Http\WebSocketServlet.cpp">
       <Filter>Pt-Http</Filter>
     </ClCompile>
     <ClCompile Include="..\Pt-Http\WebSocketSession.cpp">

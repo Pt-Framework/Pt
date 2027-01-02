@@ -9,7 +9,7 @@
 #include <Pt/Http/Stream.h>
 #include <Pt/System/IOError.h>
 #include <Pt/SmartPtr.h>
-#include "WebSocketChannel.h"
+#include "WebSocketImpl.h"
 #include <Pt/Http/Message.h>
 
 #include <stdexcept>
@@ -42,119 +42,125 @@ std::string selectedProtocol(const Reply& reply)
 WebSocketSession::WebSocketSession(WebSocketService& service,
                                    Stream& stream,
                                    const Reply& reply)
-: _service(&service)
-, _channel(0)
+: Channel()
+, Connectable()
+, _service(&service)
+, _impl(0)
 , _protocol(selectedProtocol(reply))
 {
-    Pt::AutoPtr<WebSocketChannel> guard( new WebSocketChannel() );
+    Pt::AutoPtr<WebSocketImpl> impl( new WebSocketImpl() );
 
-    _channel = guard.get();
-    _channel->open(stream, false);
-    _channel->setMaxMessageSize(_service->maxMessageSize());
-    _channel->setIdleTimeout(_service->idleTimeout());
-    _channel->setPingInterval(_service->pingInterval());
-    _channel->setPingTimeout(_service->pingTimeout());
-    _channel->setCloseTimeout(_service->closeTimeout());
+    impl->setMaxMessageSize(_service->maxMessageSize());
+    impl->setIdleTimeout(_service->idleTimeout());
+    impl->setPingInterval(_service->pingInterval());
+    impl->setPingTimeout(_service->pingTimeout());
+    impl->setCloseTimeout(_service->closeTimeout());
 
-    _channel->inputReady() += Pt::slot(*this, &WebSocketSession::onInputReady);
-    _channel->outputReady() += Pt::slot(*this, &WebSocketSession::onOutputReady);
-    _channel->pingReady() += Pt::slot(*this, &WebSocketSession::onPingReady);
-    _channel->shutdownReady() += Pt::slot(*this, &WebSocketSession::onShutdownReady);
-    _channel->peerClosed() += Pt::slot(*this, &WebSocketSession::onPeerClosed);
-    _channel->released() += Pt::slot(*this, &WebSocketSession::onReleased);
-    _channel->pong() += Pt::slot(*this, &WebSocketSession::onPong);
+    impl->inputReady() += Pt::slot(*this, &WebSocketSession::onInputReady);
+    impl->outputReady() += Pt::slot(*this, &WebSocketSession::onOutputReady);
+    impl->pingReady() += Pt::slot(*this, &WebSocketSession::onPingReady);
+    impl->shutdownReady() += Pt::slot(*this, &WebSocketSession::onShutdownReady);
+    impl->peerClosed() += Pt::slot(*this, &WebSocketSession::onPeerClosed);
+    impl->pong() += Pt::slot(*this, &WebSocketSession::onPong);
 
-    guard.release();
+    openStream(stream);
+    impl->open(stream, false);
+
+    _service->addSession();
+    _impl = impl.release();
 }
 
 
 WebSocketSession::~WebSocketSession()
 {
-    delete _channel;
+    delete _impl;
+    _service->removeSession();
+}
+
+
+System::EventLoop* WebSocketSession::loop() const
+{
+    Stream* s = stream();
+    return s ? s->loop() : 0;
 }
 
 
 WebSocketMessage& WebSocketSession::incoming()
 {
-    return _channel->incoming();
+    return _impl->incoming();
 }
 
 
 WebSocketMessage& WebSocketSession::outgoing()
 {
-    return _channel->outgoing();
+    return _impl->outgoing();
 }
 
 
 void WebSocketSession::beginSend(bool finished)
 {
-    _channel->beginSend(finished);
+    _impl->beginSend(finished);
 }
 
 
 WebSocketProgress WebSocketSession::endSend()
 {
-    return _channel->endSend();
+    return _impl->endSend();
 }
 
 
 void WebSocketSession::beginReceive()
 {
-    _channel->beginReceive();
+    _impl->beginReceive();
 }
 
 
 WebSocketProgress WebSocketSession::endReceive()
 {
-    return _channel->endReceive();
+    return _impl->endReceive();
 }
 
 
 void WebSocketSession::beginPing(const char* payload, std::size_t n)
 {
-    _channel->beginPing(payload, n);
+    _impl->beginPing(payload, n);
 }
 
 
 void WebSocketSession::endPing()
 {
-    _channel->endPing();
+    _impl->endPing();
 }
 
 
 void WebSocketSession::beginShutdown(unsigned code, const std::string& reason)
 {
-    _channel->beginShutdown(code, reason);
+    _impl->beginShutdown(code, reason);
 }
 
 
 void WebSocketSession::endShutdown()
 {
-    _channel->endShutdown();
-}
-
-
-void WebSocketSession::close()
-{
-    _channel->close();
+    _impl->endShutdown();
 }
 
 
 unsigned WebSocketSession::closeCode() const
 {
-    return _channel->closeCode();
+    return _impl->closeCode();
 }
 
 
 const std::string& WebSocketSession::closeReason() const
 {
-    return _channel->closeReason();
+    return _impl->closeReason();
 }
 
 
-bool WebSocketSession::isOpen() const
+void WebSocketSession::onCloseStream()
 {
-    return _channel && _channel->isOpen();
+    _impl->close();
+    _closed.send(*this);
 }
 
 
@@ -223,22 +229,6 @@ void WebSocketSession::onPeerClosed()
     }
 
     close();
-}
-
-
-void WebSocketSession::onReleased()
-{
-    try
-    {
-        _released.send(*this);
-    }
-    catch(...)
-    {
-        _service->onSessionClosed(*this);
-        throw;
-    }
-
-    _service->onSessionClosed(*this);
 }
 
 

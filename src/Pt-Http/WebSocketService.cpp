@@ -4,7 +4,6 @@
 */
 
 #include <Pt/Http/WebSocketService.h>
-#include <Pt/Http/WebSocketServlet.h>
 #include "WebSocketResponder.h"
 #include <Pt/Http/Request.h>
 #include <Pt/Http/Reply.h>
@@ -19,8 +18,7 @@ namespace Pt {
 namespace Http {
 
 WebSocketService::WebSocketService()
-: _servlet(0)
-, _socketCount(0)
+: _socketCount(0)
 , _pending(0)
 , _maxSockets(1024)
 , _idleTimeout(0)
@@ -34,39 +32,6 @@ WebSocketService::WebSocketService()
 
 WebSocketService::~WebSocketService()
 {
-}
-
-
-void WebSocketService::attach(WebSocketServlet& servlet)
-{
-    System::MutexLock lock(_mutex);
-
-    if(_servlet)
-        throw std::logic_error("WebSocket service already has a servlet");
-
-    _servlet = &servlet;
-}
-
-
-void WebSocketService::detach(WebSocketServlet& servlet)
-{
-    System::MutexLock lock(_mutex);
-
-    if(_servlet == &servlet)
-        _servlet = 0;
-}
-
-
-bool WebSocketService::hasServlet() const
-{
-    return servlet() != 0;
-}
-
-
-WebSocketServlet* WebSocketService::servlet() const
-{
-    System::MutexLock lock(_mutex);
-    return _servlet;
 }
 
 
@@ -213,12 +178,25 @@ bool WebSocketService::selectProtocol(const MessageHeader& header, std::string& 
 }
 
 
-bool WebSocketService::reservePending()
+void WebSocketService::addSession()
+{
+    System::MutexLock lock(_mutex);
+    ++_socketCount;
+}
+
+
+void WebSocketService::removeSession()
 {
     System::MutexLock lock(_mutex);
 
-    if( ! _servlet )
-        return false;
+    if(_socketCount > 0)
+        --_socketCount;
+}
+
+
+bool WebSocketService::reservePending()
+{
+    System::MutexLock lock(_mutex);
 
     if(_maxSockets != 0 && _socketCount + _pending >= _maxSockets)
         return false;
@@ -237,44 +215,6 @@ void WebSocketService::releasePending()
 }
 
 
-WebSocketSession* WebSocketService::getSession(Stream& stream,
-                                               const Request& request,
-                                               const Reply& reply)
-{
-    WebSocketSession* session = onGetSession(stream, request, reply);
-    if(session)
-    {
-        System::MutexLock lock(_mutex);
-        ++_socketCount;
-    }
-
-    return session;
-}
-
-
-void WebSocketService::releaseSession(WebSocketSession* session)
-{
-    if( ! session )
-        return;
-
-    onReleaseSession(session);
-
-    System::MutexLock lock(_mutex);
-    if(_socketCount > 0)
-        --_socketCount;
-}
-
-
-void WebSocketService::onSessionClosed(WebSocketSession& session)
-{
-    WebSocketServlet* servlet = this->servlet();
-    if( ! servlet )
-        return;
-
-    servlet->onSessionClosed(session);
-}
-
-
 bool WebSocketService::onHandshake(const Request&, Reply&)
 {
     return true;
@@ -290,18 +230,6 @@ Responder* WebSocketService::onGetResponder(const Request&)
 void WebSocketService::onReleaseResponder(Responder* responder)
 {
     delete responder;
-}
-
-
-bool WebSocketService::onUpgrade(Stream& stream,
-                                 const Request& request,
-                                 const Reply& reply)
-{
-    WebSocketServlet* servlet = this->servlet();
-    if( ! servlet )
-        return false;
-
-    return servlet->accept(stream, request, reply);
 }
 
 } // namespace Http

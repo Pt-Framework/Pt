@@ -26,7 +26,7 @@ description: "HTTP WebSocket"
   `include/Pt/Http/Servlet.h`
 - Server-side session, receive loop, pong processing and timeout renewal:
   `include/Pt/Http/WebSocketSession.h`
-- Endpoint policy and owner of the sessions a WebSocket service creates:
-  `include/Pt/Http/WebSocketServlet.h`
+- Channel base class binding a protocol facade to an upgraded HTTP stream:
+  `include/Pt/Http/Channel.h`
 - Stream of an upgraded HTTP connection:
   `include/Pt/Http/Stream.h`

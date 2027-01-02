@@ -20,7 +20,7 @@ Channel::Channel()
 Channel::Channel(Stream& stream)
 : _stream(0)
 {
-    open(stream);
+    openStream(stream);
 }
 
 
@@ -30,7 +30,7 @@ Channel::~Channel()
 }
 
 
-void Channel::open(Stream& stream)
+void Channel::openStream(Stream& stream)
 {
     if(_stream)
         throw std::logic_error("HTTP channel is already open");
@@ -54,19 +54,12 @@ void Channel::detachStream(Stream&)
     if( ! _stream )
         return;
 
-    onClose();
-
     _stream = 0;
-    onRelease();
+    onCloseStream();
 }
 
 
-void Channel::onClose()
-{
-}
-
-
-void Channel::onRelease()
+void Channel::onCloseStream()
 {
 }
 

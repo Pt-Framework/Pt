@@ -7,6 +7,7 @@
 #define PT_HTTP_WEBSOCKET_H
 
 #include <Pt/Http/Api.h>
+#include <Pt/Http/Channel.h>
 #include <Pt/Http/WebSocketMessage.h>
 #include <Pt/Connectable.h>
 #include <Pt/Signal.h>
@@ -22,7 +23,7 @@ namespace Http {
 class Client;
 class MessageHeader;
 class Reply;
-class WebSocketChannel;
+class WebSocketImpl;
 
 
 /** @brief Client handshake and messages on an upgraded stream.
@@ -134,7 +135,7 @@ class WebSocketChannel;
     @ref Pt-Http-Page-WebSocket.
 
     When the protocol ends without an outstanding local shutdown,
-    %closed() runs after the stream has already been released, so
+    %peerClosed() runs after the stream has already been closed, so
     calling %close() there is optional and %closeCode()/%closeReason()
     remain readable. When a local shutdown completes through
     %shutdownReady(), call %endShutdown() and then %close(). %close()
@@ -165,7 +166,8 @@ class WebSocketChannel;
 
     @ingroup Pt-Http-WebSocket-Client
 */
-class PT_HTTP_API WebSocket : public Pt::Connectable
+class PT_HTTP_API WebSocket : public Channel
+                            , public Pt::Connectable
 {
     public:
         /** @brief Creates a WebSocket that handshakes through @a client.
@@ -214,7 +216,7 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
             Origin header. Upgrade fields and the protocol offer are
             set by the socket; body-framing fields are reset for the
             empty GET. Call %close() first if a stream is still bound.
-            %closed() releases the stream before emitting, so no
+            %peerClosed() closes the stream before emitting, so no
             %close() is required afterward.
 
             @throw %std::logic_error if a handshake is still pending
@@ -379,16 +381,6 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
         */
         void endShutdown();
 
-        /** @brief Releases the stream and writes no frame.
-
-            Does not block and emits nothing. The destructor calls
-            this. Safe to call from a ready slot. %beginSend() and
-            %beginReceive() then throw. No close frame leaves
-            %closeCode() at 1006. A later %beginConnect() starts a
-            new handshake on this socket.
-        */
-        void close();
-
         /** @brief Returns the close status code of the handshake that ended the stream.
 
             This is the code of the close frame received from the peer,
@@ -435,11 +427,11 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
         /** @brief Returns the signal emitted when the engine has ended the protocol.
 
             No local shutdown is outstanding. The stream is already
-            released when the signal is emitted. %closeCode() and
+            closed when the signal is emitted. %closeCode() and
             %closeReason() remain readable; calling %close() is optional.
         */
-        Pt::Signal<WebSocket&>& closed()
-        { return _closed; }
+        Pt::Signal<WebSocket&>& peerClosed()
+        { return _peerClosed; }
 
         /** @brief Returns the signal emitted for a received pong.
 
@@ -484,6 +476,8 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
         void setCloseTimeout(std::size_t ms);
 
     private:
+        virtual void onCloseStream() final;
+
         void parseUrl(const std::string& url);
 
         void onRequestSent(Client& client);
@@ -506,7 +500,7 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
 
     private:
         Client*                  _client;
-        WebSocketChannel*        _channel;
+        WebSocketImpl*           _impl;
         std::string              _path;
         std::string              _protocol;
         std::string              _acceptKey;
@@ -518,7 +512,7 @@ class PT_HTTP_API WebSocket : public Pt::Connectable
         Pt::Signal<WebSocket&>   _outputReady;
         Pt::Signal<WebSocket&>   _pingReady;
         Pt::Signal<WebSocket&>   _shutdownReady;
-        Pt::Signal<WebSocket&>   _closed;
+        Pt::Signal<WebSocket&>   _peerClosed;
         Pt::Signal<WebSocket&, const std::string&> _pong;
 };
 

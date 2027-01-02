@@ -6,6 +6,7 @@
 #define PT_HTTP_WEBSOCKETSESSION_H
 
 #include <Pt/Http/Api.h>
+#include <Pt/Http/Channel.h>
 #include <Pt/Http/WebSocketMessage.h>
 #include <Pt/Connectable.h>
 #include <Pt/Signal.h>
@@ -14,20 +15,24 @@
 
 namespace Pt {
 
+namespace System {
+class EventLoop;
+}
+
 namespace Http {
 
 class Stream;
 class WebSocketService;
-class WebSocketChannel;
+class WebSocketImpl;
 
 /** @brief Server facade of one accepted WebSocket stream.
 
     %WebSocketSession is the per-stream application object in the
     @ref Pt-Http-Page-WebSocket-Server model. Derive from it to keep
     state that survives across messages while the HTTP %Server keeps
-    ownership of the connection and %Stream. A server session writes
-    unmasked frames and exposes the same message and control-frame
-    surface as %WebSocket (see @ref Pt-Http-Page-WebSocket).
+    ownership of the connection, %Stream, and session. A server
+    session writes unmasked frames and exposes the same message and
+    control-frame surface as %WebSocket (see @ref Pt-Http-Page-WebSocket).
 
     @par Construction and lifetime
     The service factory constructs a session with its %WebSocketService,
@@ -36,21 +41,21 @@ class WebSocketChannel;
     token from the reply (throwing %HttpError if the reply contains
     more than one value), binds the stream, and copies the service's
     idle, ping-interval, ping, and close timeouts and data-message
-    limit onto the channel. The reply is not stored.
+    limit onto the session. The reply is not stored.
 
     There is no separate accept callback: when the derived constructor
     body runs, the stream is already bound. Connect ready slots there
     and start the initial %beginReceive() or %beginSend(). Use
-    %service() to access shared endpoint state and %protocol() for the
-    negotiated subprotocol.
+    %service() to access shared endpoint state, %protocol() for the
+    negotiated subprotocol, and %loop() for the event loop serving this
+    session.
 
     If a derived constructor throws, the base destructor closes the
     stream so no accepted stream is left without an owner. Calling
     %close() during construction closes the stream cleanly, and the
-    servlet releases the session after construction returns without
-    adding it to its live list. The session does not own the stream or
-    the connection; its destructor unbinds the stream without
-    releasing the session a second time.
+    server releases the session immediately after construction returns.
+    The session does not own the stream or the connection; its
+    destructor unbinds the stream without emitting %closed().
 
     @par Signals and error handling
     %inputReady(), %outputReady(), %pingReady(), and %shutdownReady()
@@ -64,12 +69,21 @@ class WebSocketChannel;
     outstanding; the stream stays bound during the call and closes
     automatically after it returns. Likewise, the session closes
     automatically after %shutdownReady() returns. Closing ends the
-    bind and emits %released() once the stream is gone, after which
-    the %WebSocketServlet destroys the session on a later event-loop
-    turn. A session that connects no slots is still released.
-    %peerClosed(), %released(), and %pong() are notifications rather
-    than transfer completions; those slots must not throw. Calling
-    %close() from any ready slot of the session is safe.
+    bind and emits %closed() once the stream is gone, after which
+    the server destroys the session via %WebSocketService::onReleaseChannel()
+    on a later turn of the serving event loop (or immediately when the
+    servlet is removed or the server is cancelled). A session that
+    connects no slots is still released. %peerClosed(), %closed(),
+    and %pong() are notifications rather than transfer completions;
+    those slots must not throw. Calling %close() from any ready slot of
+    the session is safe.
+
+    @par Threading
+    Each session runs on the %Pt::System::EventLoop of the server
+    thread that accepted its connection. When %Server::maxThreads() is
+    greater than 1, different sessions can execute concurrently on
+    different threads. Use %loop() to attach timers or dispatch
+    cross-thread events onto the session's own loop.
 
     @par Receive loop and timers
     Incoming frames remain buffered in the stream until %beginReceive()
@@ -85,14 +99,13 @@ class WebSocketChannel;
 
     @ingroup Pt-Http-WebSocket-Server
 */
-class PT_HTTP_API WebSocketSession : public Connectable
+class PT_HTTP_API WebSocketSession : public Channel
+                                   , public Connectable
 {
-    friend class WebSocketService;
-
     public:
         /** @brief Binds @a stream for @a service.
 
-            The active %WebSocketServlet owns this session. @a reply
+            The server owns this session through @a service. @a reply
             is the opening handshake reply and is valid for this
             call. The selected subprotocol is copied from it. The
             reply is not stored.
@@ -103,8 +116,7 @@ class PT_HTTP_API WebSocketSession : public Connectable
             @throw %HttpError if Sec-WebSocket-Protocol is
             not one protocol token.
         */
-        WebSocketSession(WebSocketService& service,
-                         Stream& stream,
+        WebSocketSession(WebSocketService& service, Stream& stream,
                          const Reply& reply);
 
         /** @brief Closes the stream.
@@ -120,6 +132,12 @@ class PT_HTTP_API WebSocketSession : public Connectable
         */
         const WebSocketService& service() const
         { return *_service; }
+
+        /** @brief Returns the event loop serving this session, or null.
+
+            Returns null when no stream is bound.
+        */
+        System::EventLoop* loop() const;
 
         /** @brief Returns the protocol name selected on the 101.
 
@@ -234,16 +252,6 @@ class PT_HTTP_API WebSocketSession : public Connectable
         */
         void endShutdown();
 
-        /** @brief Closes the stream and writes no frame.
-
-            Does not block and emits nothing. The stream ends the
-            bind, and the servlet releases this session. Safe to call
-            from a ready slot of this session. %beginSend() and
-            %beginReceive() then throw. No close frame leaves
-            %closeCode() at 1006.
-        */
-        void close();
-
         /** @brief Returns the close status code of the handshake that ended the stream.
 
             This is the code of the close frame received from the peer,
@@ -261,12 +269,6 @@ class PT_HTTP_API WebSocketSession : public Connectable
             %beginShutdown() sent a reason.
         */
         const std::string& closeReason() const;
-
-        /** @brief Returns true when a stream is bound.
-
-            False after %close() and during %released().
-        */
-        bool isOpen() const;
 
         /** @brief Returns the signal emitted when data bytes were received.
         */
@@ -303,15 +305,16 @@ class PT_HTTP_API WebSocketSession : public Connectable
         Pt::Signal<WebSocketSession&>& peerClosed()
         { return _peerClosed; }
 
-        /** @brief Returns the signal emitted when the bind has ended.
+        /** @brief Returns the signal emitted when the stream has closed.
 
-            The stream is gone. After this signal returns, the servlet
-            releases this session. A local %close(), a ready-slot
-            error, and destruction of the connection emit it. The
-            slot does not throw.
+            The stream is gone. After this signal returns, the server
+            releases this session via %WebSocketService::onReleaseChannel().
+            A local %close(), a ready-slot error, servlet removal, and
+            destruction of the connection emit it. The slot does not
+            throw.
         */
-        Pt::Signal<WebSocketSession&>& released()
-        { return _released; }
+        Pt::Signal<WebSocketSession&>& closed()
+        { return _closed; }
 
         /** @brief Returns the signal emitted for a received pong.
 
@@ -324,6 +327,8 @@ class PT_HTTP_API WebSocketSession : public Connectable
         { return _pong; }
 
     private:
+        virtual void onCloseStream() final;
+
         void onInputReady();
 
         void onOutputReady();
@@ -334,20 +339,18 @@ class PT_HTTP_API WebSocketSession : public Connectable
 
         void onPeerClosed();
 
-        void onReleased();
-
         void onPong(const std::string& payload);
 
     private:
         WebSocketService* _service;
-        WebSocketChannel* _channel;
+        WebSocketImpl* _impl;
         std::string _protocol;
         Pt::Signal<WebSocketSession&> _inputReady;
         Pt::Signal<WebSocketSession&> _outputReady;
         Pt::Signal<WebSocketSession&> _pingReady;
         Pt::Signal<WebSocketSession&> _shutdownReady;
         Pt::Signal<WebSocketSession&> _peerClosed;
-        Pt::Signal<WebSocketSession&> _released;
+        Pt::Signal<WebSocketSession&> _closed;
         Pt::Signal<WebSocketSession&, const std::string&> _pong;
 };
 

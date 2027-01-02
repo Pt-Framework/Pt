@@ -16,7 +16,7 @@ namespace Pt {
 
 namespace Http {
 
-class WebSocketChannel;
+class WebSocketImpl;
 
 
 /** @internal
@@ -176,7 +176,7 @@ class WebSocketProgress
 */
 class PT_HTTP_API WebSocketMessage : private NonCopyable
 {
-    friend class WebSocketChannel;
+    friend class WebSocketImpl;
 
     public:
         /** @brief Creates an empty message.
